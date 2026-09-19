@@ -93,6 +93,7 @@ private:
     ReportsWidget *m_ClassesInHTMLFilesWidget;
     ReportsWidget *m_StylesInCSSFilesWidget;
     ReportsWidget *m_CharactersInHTMLFilesWidget;
+    ReportsWidget *m_ChessReportWidget;   // ChessBook
 
     Ui::Reports ui;
 };

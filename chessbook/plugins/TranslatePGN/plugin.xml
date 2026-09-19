@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+<name>TranslatePGN</name>
+<type>input</type>
+<author>ChessBook Studio</author>
+<description>Traduz comentários de PGN em lote (Google Translate, sem chave), preservando a notação, com memória de tradução, glossário e relatório de QA.</description>
+<engine>python3.4</engine>
+<version>0.2.0</version>
+<autostart>false</autostart>
+<autoclose>false</autoclose>
+<oslist>osx,win,unx</oslist>
+</plugin>

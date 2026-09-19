@@ -609,6 +609,31 @@ int main(int argc, char *argv[])
         }
         app.installTranslator(&sigilTranslator);
 
+        // ChessBook Studio's own translations, in a second catalogue.
+        //
+        // Not merged into sigil_<lang>.ts: regenerating base.ts to pick up the
+        // chess strings rewrites all eighteen of upstream's .ts files, and
+        // keeping the diff against upstream small is the whole strategy of this
+        // fork -- see chessbook/ROADMAP.md, "Arquivos existentes que serão
+        // modificados". A second QTranslator costs these twelve lines and
+        // nothing else; Qt asks each installed translator in turn, so a string
+        // found here and a string found in Sigil's catalogue behave the same.
+        //
+        // A missing chessbook_<lang>.qm is the normal case for a language
+        // nobody has translated yet: load() fails, nothing is installed, and
+        // the source strings show through in English.
+        QTranslator chessbookTranslator;
+        const QString qm_name_chessbook =
+            QString("chessbook_%1").arg(settings.uiLanguage());
+        foreach(QString path, UILanguage::GetPossibleTranslationPaths()) {
+            if (QDir(path).exists()) {
+                if (chessbookTranslator.load(qm_name_chessbook, path)) {
+                    app.installTranslator(&chessbookTranslator);
+                    break;
+                }
+            }
+        }
+
 #ifdef Q_OS_MAC
         // QApplication::setStyle("macOS");
         QStyle* astyle = QStyleFactory::create("macOS");

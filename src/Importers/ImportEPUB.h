@@ -50,13 +50,17 @@ public:
     // and returns the created Book
     virtual QSharedPointer<Book> GetBook(bool extract_metaata=true);
 
-private:
+// ChessBook: protected rather than private, and ExtractContainer virtual, so
+// ImportPGN can put a book it generated where the unzip would have put one and
+// inherit the rest of the EPUB import unchanged. Two words; everything else
+// about this class is untouched.
+protected:
     /**
      * Extracts the EPUB file to a temporary folder.
      * The path to the the temp folder with the extracted files
      * is stored in m_ExtractedFolderPath.
      */
-    void ExtractContainer();
+    virtual void ExtractContainer();
 
     /**
      * Locates the OPF file in the extracted folder.

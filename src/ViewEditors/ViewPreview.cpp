@@ -104,6 +104,7 @@ ViewPreview::ViewPreview(QWidget *parent, bool setbackground)
       c_jQuery(Utility::ReadUnicodeTextFile(":/javascript/jquery-3.6.4.min.js")),
       c_jQueryScrollTo(Utility::ReadUnicodeTextFile(":/javascript/jquery.scrollTo-2.1.2-min.js")),
       c_GetCaretLocation(Utility::ReadUnicodeTextFile(":/javascript/book_view_current_location.js")),
+      c_ChessBookPreview(Utility::ReadUnicodeTextFile(":/javascript/chessbook_preview.js")),   // ChessBook
       m_CaretLocationUpdate(QString()),
       m_CustomSetDocumentInProgress(false),
       m_pendingScrollToFragment(QString()),
@@ -358,6 +359,7 @@ void ViewPreview::WebPageJavascriptOnLoad()
     DBG qDebug() << "WebPageJavascriptOnLoad start";
     page()->runJavaScript(c_jQuery, QWebEngineScript::ApplicationWorld);
     page()->runJavaScript(c_jQueryScrollTo, QWebEngineScript::ApplicationWorld);
+    page()->runJavaScript(c_ChessBookPreview, QWebEngineScript::ApplicationWorld);   // ChessBook
     DBG qDebug() << "WebPageJavascriptOnLoad end";
     DBG qDebug() << "WebPageJavascriptOnLoad with m_CustomSetDocumentInProgress: " << m_CustomSetDocumentInProgress;
     m_isLoadFinished = true;

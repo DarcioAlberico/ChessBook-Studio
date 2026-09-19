@@ -1,0 +1,100 @@
+name: ChessBook core
+
+# The chess domain has no Qt dependency by design, so it is tested on its own
+# and on every push. A break here is a break in the product's foundation and
+# should not wait for a full application build to surface.
+
+on:
+  push:
+    paths:
+      - 'src/Resource_Files/python3lib/sigil_chess/**'
+      - 'chessbook/tests/**'
+      - 'chessbook/tools/vision_benchmark.py'
+      - 'pyproject.toml'
+      - '.github/workflows/chessbook-core.yml'
+  pull_request:
+    paths:
+      - 'src/Resource_Files/python3lib/sigil_chess/**'
+      - 'chessbook/tests/**'
+      - 'chessbook/tools/vision_benchmark.py'
+      - 'pyproject.toml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ['3.11', '3.14']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: python -m ruff check .
+
+      - name: Check native CMake manifest
+        run: python chessbook/tools/check_native_manifest.py
+
+      - name: Test
+        run: python -m pytest --cov=sigil_chess --cov-report=term-missing
+
+      - name: Enforce coverage floor
+        # SPEC.md section 11.1 sets 95% for core/. Dropping below it silently is
+        # how a domain stops being trustworthy.
+        run: python -m pytest --cov=sigil_chess --cov-fail-under=95 -q
+
+  recognition:
+    # SPEC.md section 6.6: "Regressão nas metas quebra o build." A recogniser
+    # whose accuracy is only ever measured by hand is one that quietly gets
+    # worse, and the failures are silent by nature -- a misread diagram is a
+    # plausible diagram of a different position.
+    #
+    # One platform, because the measurement is of the algorithm and not of the
+    # operating system, and because cairo has to be installed to rasterise the
+    # corpus at all. The font-based scenarios need chess fonts that a runner
+    # does not have; the benchmark reports what it could measure and skips the
+    # rest rather than failing over a missing font.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install cairo
+        run: sudo apt-get update && sudo apt-get install -y libcairo2
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" cairosvg
+
+      - name: Test with a rasteriser present
+        # The vision tests skip themselves when cairo is missing, which is
+        # right for a developer's machine and wrong for the build: with the
+        # other jobs unable to rasterise, this is the only place they actually
+        # run, and the decorated-diagram cases they cover -- a board inside a
+        # frame, coordinates, a side-to-move marker -- are the ones a real book
+        # is full of.
+        run: python -m pytest chessbook/tests/test_vision.py -q
+
+      - name: Measure diagram recognition
+        # Exits non-zero if any scenario falls below its target. The corpus is
+        # rendered from a fixed seed and degraded from a seeded generator, so
+        # the same code scores the same number every run: without that a build
+        # gate would fail on a bad day's luck and pass a real regression on a
+        # good one.
+        run: python chessbook/tools/vision_benchmark.py --positions 40

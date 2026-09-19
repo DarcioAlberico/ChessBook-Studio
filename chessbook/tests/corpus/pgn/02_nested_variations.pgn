@@ -1,0 +1,5 @@
+[Event "Deep Variations"]
+[Result "*"]
+
+1. e4 (1. d4 d5 (1... Nf6 2. c4 e6 (2... g6 3. Nc3 d5 (3... Bg7 4. e4) 4. cxd5)
+3. Nc3) 2. c4 c6 (2... e6 3. Nc3)) 1... c5 2. Nf3 *

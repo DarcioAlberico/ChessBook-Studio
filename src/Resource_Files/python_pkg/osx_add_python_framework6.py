@@ -53,6 +53,14 @@ site_packages = [ ('lxml', 'd'),
                   ('css_parser', 'd'),
                   ('webencodings', 'd'), # needed by html5lib
                   ('chardet', 'd'),
+                  # ChessBook Studio. This list is what gets *packaged*; the
+                  # requirements file is only what pip installs into the build
+                  # environment. A dependency added there and not here is
+                  # present all through development -- it sits in the system
+                  # Python -- and missing from every copy a user installs.
+                  ('chess', 'd'),
+                  ('fontTools', 'd'),
+                  ('numpy', 'd'),
                   ('shiboken6', 'd'),
                   ('PySide6', 'd')]
 

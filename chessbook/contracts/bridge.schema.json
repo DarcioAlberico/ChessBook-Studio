@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chessbook-studio.local/contracts/bridge.schema.json",
+  "title": "ChessBook Studio bridge envelope",
+  "description": "Envelope comum retornado por sigil_chess.bridge.",
+  "type": "object",
+  "required": ["ok", "schema"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "schema": {"type": "integer", "const": 1},
+    "error": {"type": "string"},
+    "detail": {"type": "string"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"ok": {"const": false}}},
+      "then": {"required": ["error"]}
+    }
+  ],
+  "additionalProperties": true
+}

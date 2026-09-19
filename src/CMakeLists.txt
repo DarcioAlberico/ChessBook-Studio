@@ -65,6 +65,8 @@ set( RESOURCE_OBJECT_FILES
     ResourceObjects/PdfResource.h
     ResourceObjects/MiscTextResource.cpp
     ResourceObjects/MiscTextResource.h
+    ResourceObjects/PgnResource.cpp
+    ResourceObjects/PgnResource.h
     ResourceObjects/SVGResource.cpp
     ResourceObjects/SVGResource.h
     ResourceObjects/FontResource.cpp
@@ -200,6 +202,8 @@ set( DIALOG_FILES
     Dialogs/ReportsWidgets/StylesInCSSFilesWidget.h
     Dialogs/ReportsWidgets/CharactersInHTMLFilesWidget.cpp
     Dialogs/ReportsWidgets/CharactersInHTMLFilesWidget.h
+    Dialogs/ReportsWidgets/ChessReportWidget.cpp
+    Dialogs/ReportsWidgets/ChessReportWidget.h
     Dialogs/ReportsWidgets/ReportsWidget.h
     Dialogs/LinkStylesheets.cpp
     Dialogs/LinkStylesheets.h
@@ -292,6 +296,8 @@ set( IMPORTER_FILES
     Importers/ImportHTML.h
     Importers/ImportTXT.cpp
     Importers/ImportTXT.h
+    Importers/ImportPGN.cpp
+    Importers/ImportPGN.h
     )
 
 set ( QUERY_FILES
@@ -347,6 +353,44 @@ set( EMBEDPYTHON_FILES
     EmbedPython/EmbeddedPython.cpp
     EmbedPython/PythonRoutines.h
     EmbedPython/PythonRoutines.cpp
+    EmbedPython/ChessRoutines.h
+    EmbedPython/ChessRoutines.cpp
+    )
+
+# ChessBook Studio: the native chess interface. New code in a new directory,
+# so a rebase against upstream Sigil never touches it.
+set( CHESS_FILES
+    Chess/BoardWidget.h
+    Chess/BoardWidget.cpp
+    Chess/MoveListWidget.h
+    Chess/MoveListWidget.cpp
+    Chess/ChessDock.h
+    Chess/ChessDock.cpp
+    Chess/InsertDiagramDialog.h
+    Chess/InsertDiagramDialog.cpp
+    Chess/ImageRegionSelector.h
+    Chess/ImageRegionSelector.cpp
+    Chess/DiagramOCRDialog.h
+    Chess/DiagramOCRDialog.cpp
+    Chess/DiagramBatchDialog.h
+    Chess/DiagramBatchDialog.cpp
+    Chess/BookExporter.h
+    Chess/BookExporter.cpp
+    Chess/BookSettingsWidget.h
+    Chess/BookSettingsWidget.cpp
+    Chess/BookStyleDesigner.h
+    Chess/BookStyleDesigner.cpp
+    Chess/PgnImportWizard.h
+    Chess/PgnImportWizard.cpp
+    Chess/ChessFontManager.h
+    Chess/ChessFontManager.cpp
+    Chess/EngineSettings.h
+    Chess/EngineSettings.cpp
+    Chess/EnginePanel.h
+    Chess/EnginePanel.cpp
+    Chess/GameAnalysisDialog.h
+    Chess/GameAnalysisDialog.cpp
+    Chess/ChessIntegration.cpp
     )
 
 set( MISC_FILES
@@ -381,6 +425,8 @@ set( MISC_FILES
     Misc/CSSHighlighter.h
     Misc/JSONHighlighter.cpp
     Misc/JSONHighlighter.h
+    Misc/PgnHighlighter.cpp
+    Misc/PgnHighlighter.h
     Misc/PythonHighlighter.cpp
     Misc/PythonHighlighter.h
     Misc/HTMLEncodingResolver.cpp
@@ -549,6 +595,8 @@ set( TAB_FILES
     Tabs/ImageTab.h
     Tabs/MiscTextTab.cpp
     Tabs/MiscTextTab.h
+    Tabs/PgnTab.cpp
+    Tabs/PgnTab.h
     Tabs/SVGTab.cpp
     Tabs/SVGTab.h
     Tabs/OPFTab.cpp
@@ -675,6 +723,16 @@ if ( APPLE )
 endif()
 
 file( GLOB TS_FILES Resource_Files/ts/sigil_*.ts )
+
+# ChessBook Studio's own catalogue, kept separate from upstream's.
+#
+# Merging the chess strings into base.ts would rewrite all eighteen sigil_*.ts
+# files on every extraction, which is the conflict this fork's whole strategy
+# avoids. A second catalogue and a second QTranslator (see src/main.cpp) cost
+# nothing and keep the two sets independent. chessbook_base.ts is the source
+# catalogue and is deliberately excluded: it has no translations in it.
+file( GLOB CHESSBOOK_TS_FILES Resource_Files/ts/chessbook_*.ts )
+list( FILTER CHESSBOOK_TS_FILES EXCLUDE REGEX "chessbook_base\\.ts$" )
 
 file( GLOB DIC_FILES Resource_Files/dictionaries/* )
 

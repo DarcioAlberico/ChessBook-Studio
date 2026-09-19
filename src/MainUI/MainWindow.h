@@ -69,6 +69,8 @@ class PreviewWindow;
 class SearchEditor;
 class ClipEditor;
 class ClipsWindow;
+class ChessDock;   // ChessBook Studio
+class PgnTab;      // ChessBook Studio
 class SelectCharacter;
 class ViewImage;
 class FlowTab;
@@ -327,6 +329,158 @@ protected:
      * @param event The close event.
      */
     void closeEvent(QCloseEvent *event);
+
+private slots:
+
+    // -- ChessBook Studio --------------------------------------------------
+    // Defined in Chess/ChessIntegration.cpp, not MainWindow.cpp.
+
+    /** Chess > Diagnostics: report what the embedded chess core can load. */
+    void ChessDiagnostics();
+
+    /** Insert a diagram for the position on the board at the cursor. */
+    void ChessInsertDiagram();
+
+    /** Turn a selected FEN or run of moves into a diagram. */
+    void ChessSelectionToDiagram();
+
+    /** Import a PGN file, choosing the games and the design. */
+    void ChessImportPgn();
+
+    /** Write the book's games back out as a PGN file. */
+    void ChessExportPgn();
+
+    /** Rebuild the book from the PGN it carries. */
+    void ChessBuildBook();
+
+    /** Translate the prose of the open book in place, chess-aware. */
+    void ChessTranslateBook();
+
+    /** Convert the notation of the selection: language, figurine, castling. */
+    void ChessConvertNotation();
+
+    /** Render every diagram in the book again with the current settings. */
+    void ChessRegenerateDiagrams();
+
+    /** Read a position out of a picture and insert it as a real diagram. */
+    void ChessReadDiagram();
+
+    /** Read every image in the book, least certain first. */
+    void ChessReadAllDiagrams();
+
+private:
+    /**
+     * Render a position and add the SVG to the book; returns its basename.
+     * Defined in Chess/ChessIntegration.cpp.
+     */
+    QString ChessDiagramFileFor(const QString &fen, QString *altText);
+
+    /** Point every use of a raster image at a real diagram instead. */
+    int ChessReplaceImageWithDiagram(const QString &imageBookPath,
+                                     const QString &fen);
+
+private slots:
+
+    /** Which chess fonts are here, and whether each will actually render. */
+    void ChessManageFonts();
+
+    /** Change the book's design, with a sample page to judge it by. */
+    void ChessBookStyle();
+
+    /** Check the chess in the book and report it in the validation pane. */
+    void ChessValidate();
+
+    /** Copy the position on the board as a FEN. */
+    void ChessCopyFen();
+
+    /** The cursor moved in a code view; follow it on the board. */
+    void ChessFollowCursor();
+
+    /** The board moved; put the cursor on the matching move in the document. */
+    void ChessLocateInDocument(const QString &fen);
+
+    // -- Engine (Phase 6) --------------------------------------------------
+
+    /** Show the chess pane with the engine running on the current position. */
+    void ChessAnalysePosition();
+
+    /** Run the engine over the whole game and offer what it found. */
+    void ChessAnalyseGame();
+
+    /** Choose which engine to use and how hard to work it. */
+    void ChessEngineSetup();
+
+    // -- Export (Phase 7) --------------------------------------------------
+
+    /** Save the book as one self-contained HTML file. */
+    void ChessExportHtml();
+
+    /** Save the book as a folder of HTML, without the EPUB packaging. */
+    void ChessExportHtmlFolder();
+
+    /** Save the book as a PDF, printed from the same HTML. */
+    void ChessExportPdf();
+
+private:
+
+    // -- ChessBook Studio helpers ------------------------------------------
+    // Also in Chess/ChessIntegration.cpp.
+
+    /** The book's `chess/project.json`, or an empty object if it has none. */
+    QJsonObject ChessProjectSpec() const;
+
+    /** Write settings back into `chess/project.json`, adding it if absent. */
+    bool ChessWriteProjectSpec(const QJsonObject &spec);
+
+    /** One game out of the book, to typeset as a sample. Empty if it has none. */
+    QString ChessSampleGame() const;
+
+    /**
+     * The game the engine should look at: the one the caret is in, when a PGN
+     * tab is open, otherwise whatever the chess pane is showing.
+     *
+     * When it came from a tab, *source* receives it and *start* and *length*
+     * where the game sits in the document, so an accepted annotation can be
+     * written back rather than only shown.
+     */
+    QJsonObject ChessGameToAnalyse(PgnTab **source, int *start, int *length);
+
+    /**
+     * Ask the core whether this machine has a usable engine, and show or hide
+     * the analysis interface accordingly.
+     *
+     * Called once after the window is up and again whenever the engine
+     * settings change. A machine with no engine gets no analysis menu and no
+     * evaluation bar rather than entries that fail when pressed -- see
+     * chessbook/ROADMAP.md Phase 6.
+     */
+    void ChessRefreshEngine();
+
+    // -- Automate steps ----------------------------------------------------
+    // These are the same work as the menu actions, minus the dialogs: an
+    // automated pipeline has nobody to click OK. Each returns false when
+    // something is wrong, so the pipeline stops rather than carrying on and
+    // publishing it.
+
+    /**
+     * Ask the core about the book's chess and turn the answer into results.
+     *
+     * Shared by the menu action and the Automate step so there is one
+     * implementation of what "valid" means. `error_count` is optional.
+     */
+    QList<ValidationResult> ChessCollectValidation(int *error_count);
+
+    /** Run a ChessBook plugin by name. False when it is absent or failed. */
+    bool RunChessPlugin(const QString &name);
+
+    /** True when the book's chess has no errors. Warnings do not stop a run. */
+    bool ChessValidateForAutomate();
+
+    /** Render every diagram again. */
+    bool ChessRegenerateForAutomate();
+
+    /** Rebuild the chapters, diagrams and indexes from the carried PGN. */
+    bool ChessRebuildForAutomate();
 
 private slots:
 
@@ -687,6 +841,13 @@ private slots:
 
     void GoToLinkedStyleDefinition(const QString &element_name, const QString &style_class_name);
 
+    /**
+     * ChessBook Studio: build the chess dock and the Chess menu.
+     *
+     * Called once from CreateDocks. Implemented in Chess/ChessIntegration.cpp.
+     */
+    void CreateChessInterface();
+
     void ViewImageDialog(const QUrl &url);
 
     void BookmarkLocation();
@@ -984,6 +1145,31 @@ private:
     ValidationResultsView *m_ValidationResultsView;
 
     PreviewWindow *m_PreviewWindow;
+
+    /**
+     * ChessBook Studio: the board, the move tree and the Chess menu.
+     *
+     * Everything behind this pointer is implemented in Chess/ChessIntegration.cpp
+     * rather than in MainWindow.cpp, so rebasing against upstream Sigil touches
+     * three lines of this file instead of three hundred.
+     */
+    ChessDock *m_ChessDock;
+
+    /**
+     * ChessBook Studio: the Analysis submenu, hidden on a machine with no
+     * UCI engine installed. Held so that installing one and pointing the
+     * setup dialog at it makes the menu appear without a restart.
+     */
+    QMenu *m_ChessAnalysisMenu;
+
+    /**
+     * ChessBook Studio: set while one half of the document/board pair is
+     * moving the other, so neither chases the other around the chapter.
+     */
+    bool m_ChessSyncing;
+
+    /** What the last chess validation found, for the status bar. */
+    QString m_ChessValidationSummary;
 
     /**
      * The lable that displays the cursor position.

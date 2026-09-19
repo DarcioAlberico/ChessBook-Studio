@@ -287,6 +287,7 @@ private:
     QStandardItem *m_MiscFolderItem;   /**< The Misc folder item. */
     QStandardItem *m_AudioFolderItem;
     QStandardItem *m_VideoFolderItem;
+    QStandardItem *m_ChessFolderItem;  /**< ChessBook: the games the book was built from. */
 };
 
 

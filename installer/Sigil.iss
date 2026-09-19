@@ -56,6 +56,12 @@ Name: dicon; Description: "Create a desktop icon"; Types: full custom
 ; File associations
 Name: afiles; Description: "Associate ebook files with {#AppName}"
 Name: afiles\epub; Description: "EPUB"
+; ChessBook Studio: opening a .pgn builds a book from it, so the association is
+; the whole point of the fork rather than a convenience. Off by default all the
+; same -- somebody who edits PGN in this program almost certainly also has a
+; chess program that wants the extension, and taking it without asking is how
+; an editor makes an enemy on the first run.
+Name: afiles\pgn; Description: "PGN (chess games)"
 
 [Registry]
 ; Add Sigil as a global file handler for EPUB and HTML.
@@ -64,6 +70,9 @@ Root: HKA; Subkey: "Software\Classes\.epub\OpenWithList\{#AppName}.exe"; Flags: 
 Root: HKA; Subkey: "Software\Classes\.htm\OpenWithList\{#AppName}.exe"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\.html\OpenWithList\{#AppName}.exe"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\.xhtml\OpenWithList\{#AppName}.exe"; Flags: uninsdeletekey
+; ChessBook Studio: "Open with" for PGN, always. This only adds the program to
+; the list somebody sees on right-click; it does not take the extension.
+Root: HKA; Subkey: "Software\Classes\.pgn\OpenWithList\{#AppName}.exe"; Flags: uninsdeletekey
 
 ; Associate EPUB files if requested.
 ; HKLM if admin, HKCU if not
@@ -73,8 +82,16 @@ Components: afiles\epub; Root: HKA; Subkey: "Software\Classes\.epub\OpenWithProg
 Components: afiles\epub; Root: HKA; Subkey: "Software\Classes\{#AppName}EPUB\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppName}.exe,0"; Flags: uninsdeletekey
 Components: afiles\epub; Root: HKA; Subkey: "Software\Classes\{#AppName}EPUB\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppName}.exe"" ""%1"""; Flags: uninsdeletekey
 
+; ChessBook Studio: the same six lines as EPUB above, for PGN.
+Components: afiles\pgn; Root: HKA; Subkey: "Software\Classes\.pgn"; ValueType: string; ValueName: ""; ValueData: "{#AppName}PGN"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Components: afiles\pgn; Root: HKA; Subkey: "Software\Classes\{#AppName}PGN"; ValueType: string; ValueName: ""; ValueData: "Chess games (PGN)"; Flags: uninsdeletekey
+Components: afiles\pgn; Root: HKA; Subkey: "Software\Classes\.pgn\OpenWithProgids"; ValueType: string; ValueName: "{#AppName}PGN"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Components: afiles\pgn; Root: HKA; Subkey: "Software\Classes\{#AppName}PGN\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppName}.exe,0"; Flags: uninsdeletekey
+Components: afiles\pgn; Root: HKA; Subkey: "Software\Classes\{#AppName}PGN\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppName}.exe"" ""%1"""; Flags: uninsdeletekey
+
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppName}.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}: a cross-platform EPUB editor"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppName}.exe\SupportedTypes"; ValueType: string; ValueName: ".epub"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppName}.exe\SupportedTypes"; ValueType: string; ValueName: ".pgn"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppName}.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppName}.exe,0"
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppName}.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppName}.exe"" ""%1"""
 

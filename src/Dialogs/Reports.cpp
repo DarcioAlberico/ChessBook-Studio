@@ -35,6 +35,7 @@
 #include "ReportsWidgets/ClassesInHTMLFilesWidget.h"
 #include "ReportsWidgets/StylesInCSSFilesWidget.h"
 #include "ReportsWidgets/CharactersInHTMLFilesWidget.h"
+#include "ReportsWidgets/ChessReportWidget.h"   // ChessBook
 
 static const QStringList REPORT_TYPES = QStringList() << "AllFiles"
                                                       << "HTMLFiles" 
@@ -43,7 +44,8 @@ static const QStringList REPORT_TYPES = QStringList() << "AllFiles"
                                                       << "CSSFiles"
                                                       << "ClassesInHTMLFiles"
                                                       << "StylesInCSSFiles"
-                                                      << "CharactersInHTMLFiles";
+                                                      << "CharactersInHTMLFiles"
+                                                      << "Chess";   // ChessBook
 
 static const QString SETTINGS_GROUP = "reports_dialog";
 
@@ -56,7 +58,8 @@ Reports::Reports(QWidget *parent)
       m_CSSFilesWidget(new CSSFilesWidget()),
       m_ClassesInHTMLFilesWidget(new ClassesInHTMLFilesWidget()),
       m_StylesInCSSFilesWidget(new StylesInCSSFilesWidget()),
-      m_CharactersInHTMLFilesWidget(new CharactersInHTMLFilesWidget())
+      m_CharactersInHTMLFilesWidget(new CharactersInHTMLFilesWidget()),
+      m_ChessReportWidget(new ChessReportWidget())   // ChessBook
 {
     ui.setupUi(this);
     setWindowFlags(windowFlags() | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint);
@@ -68,6 +71,7 @@ Reports::Reports(QWidget *parent)
     appendReportsWidget(m_StylesInCSSFilesWidget);
     appendReportsWidget(m_LinksWidget);
     appendReportsWidget(m_CharactersInHTMLFilesWidget);
+    appendReportsWidget(m_ChessReportWidget);   // ChessBook
 
     connectSignalsSlots();
     readSettings();
@@ -114,6 +118,11 @@ Reports::~Reports()
     if (m_CharactersInHTMLFilesWidget) {
         delete m_CharactersInHTMLFilesWidget;
         m_CharactersInHTMLFilesWidget = 0;
+    }
+
+    if (m_ChessReportWidget) {   // ChessBook
+        delete m_ChessReportWidget;
+        m_ChessReportWidget = 0;
     }
 }
 
@@ -170,6 +179,10 @@ void Reports::CreateReport(QSharedPointer<Book> book, QString report)
     }
     if (report == "CharactersInHTMLFiles") {
         m_CharactersInHTMLFilesWidget->CreateReport(book);
+        return;
+    }
+    if (report == "Chess") {   // ChessBook
+        m_ChessReportWidget->CreateReport(book);
         return;
     }
 }

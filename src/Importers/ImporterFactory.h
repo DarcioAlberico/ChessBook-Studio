@@ -45,6 +45,7 @@ private:
     Importer *m_importer_html;
     Importer *m_importer_epub;
     Importer *m_importer_txt;
+    Importer *m_importer_pgn;   // ChessBook
 };
 
 #endif // IMPORTERFACTORY_H

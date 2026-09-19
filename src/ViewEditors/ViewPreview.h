@@ -230,6 +230,13 @@ private:
     const QString c_GetCaretLocation;
 
     /**
+     * ChessBook Studio: clicking a move puts that position on the board, and
+     * a chess font the book names but does not carry is called out. Runs in
+     * the preview only -- see the file for why neither belongs in a reader.
+     */
+    const QString c_ChessBookPreview;
+
+    /**
      * Stores the JavaScript source code for the
      * caret location update.
      */

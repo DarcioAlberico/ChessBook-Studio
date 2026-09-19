@@ -39,6 +39,11 @@ const QStringList SMIL_EXTENSIONS      = QStringList() << "smil";
 const QStringList JPG_EXTENSIONS       = QStringList() << "jpg"   << "jpeg";
 const QStringList TIFF_EXTENSIONS      = QStringList() << "tif"   << "tiff";
 const QStringList MISC_TEXT_EXTENSIONS = QStringList() << "txt"   << "js" << "json";
+// ChessBook: game notation and positions carried inside the book. None of
+// these are EPUB core media types, so they travel as foreign resources.
+const QStringList CHESS_EXTENSIONS      = QStringList() << "pgn"   << "fen" << "epd";
+const QStringList CHESS_MIMETYPES       = QStringList() << "application/x-chess-pgn"
+                                                       << "text/x-fen" << "text/x-epd";
 const QStringList MISC_XML_EXTENSIONS  = QStringList() << "smil"  << "xpgt" << "pls" << "xml";
 const QStringList FONT_EXTENSIONS      = QStringList() << "ttf"   << "ttc"  << "otf" << "woff" << "woff2";
 const QStringList TEXT_EXTENSIONS      = QStringList() << "xhtml" << "html" << "htm";
@@ -222,6 +227,9 @@ void MediaTypes::SetExtToMTypeMap()
     m_ExtToMType[ "opf"   ] = "application/oebps-package+xml";
     m_ExtToMType[ "opus"  ] = "audio/opus";
     m_ExtToMType[ "otf"   ] = "font/otf";
+    m_ExtToMType[ "pgn"   ] = "application/x-chess-pgn";
+    m_ExtToMType[ "fen"   ] = "text/x-fen";
+    m_ExtToMType[ "epd"   ] = "text/x-epd";
     m_ExtToMType[ "pls"   ] = "application/pls+xml";
     m_ExtToMType[ "pdf"   ] = "application/pdf";
     m_ExtToMType[ "png"   ] = "image/png";
@@ -326,6 +334,15 @@ void MediaTypes::SetMTypeToGroupMap()
 
     m_MTypeToGroup[ "text/plain"                              ] = "Misc";
 
+    // ChessBook: the group these belong in. The Book Browser assigns folders
+    // from Resource::ResourceType rather than from this string, so only the
+    // PGN -- which has a resource type of its own -- gets the Chess folder.
+    // A .fen or .epd is one line of text with no structure worth a tab of its
+    // own; both stay MiscTextResource and appear under Misc.
+    m_MTypeToGroup[ "application/x-chess-pgn"                 ] = "Chess";
+    m_MTypeToGroup[ "text/x-fen"                              ] = "Chess";
+    m_MTypeToGroup[ "text/x-epd"                              ] = "Chess";
+
     m_MTypeToGroup[ "vnd.apple.ibooks+xml"                    ] = "other";
 }
 
@@ -403,7 +420,11 @@ void MediaTypes::SetMTypeToRDescMap()
     m_MTypeToRDesc[ "application/ecmascript"                  ] = "MiscTextResource";
     m_MTypeToRDesc[ "text/javascript"                         ] = "MiscTextResource";
     m_MTypeToRDesc[ "text/plain"                              ] = "MiscTextResource";  // not a core media type
-    
+
+    m_MTypeToRDesc[ "application/x-chess-pgn"                 ] = "PgnResource";       // not a core media type
+    m_MTypeToRDesc[ "text/x-fen"                              ] = "MiscTextResource";  // not a core media type
+    m_MTypeToRDesc[ "text/x-epd"                              ] = "MiscTextResource";  // not a core media type
+
     m_MTypeToRDesc[ "application/xml"                         ] = "XMLResource";  // not a core media type
     m_MTypeToRDesc[ "text/xml"                                ] = "XMLResource";  // not a core media type
 
@@ -490,6 +511,11 @@ void MediaTypes::SetMTypeToExtMap()
 
     // Text Plain
     m_MTypeToExt[ "text/plain"                              ] = "txt";
+
+    // Chess
+    m_MTypeToExt[ "application/x-chess-pgn"                 ] = "pgn";
+    m_MTypeToExt[ "text/x-fen"                              ] = "fen";
+    m_MTypeToExt[ "text/x-epd"                              ] = "epd";
 
     // Xml (general)
     m_MTypeToExt[ "application/xml"                         ] = "xml";

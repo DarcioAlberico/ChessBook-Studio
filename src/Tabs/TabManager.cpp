@@ -31,6 +31,7 @@
 #include "ResourceObjects/HTMLResource.h"
 #include "ResourceObjects/ImageResource.h"
 #include "ResourceObjects/MiscTextResource.h"
+#include "ResourceObjects/PgnResource.h"   // ChessBook
 #include "ResourceObjects/XMLResource.h"
 #include "ResourceObjects/SVGResource.h"
 #include "ResourceObjects/PdfResource.h"
@@ -41,6 +42,7 @@
 #include "Tabs/FlowTab.h"
 #include "Tabs/ImageTab.h"
 #include "Tabs/MiscTextTab.h"
+#include "Tabs/PgnTab.h"   // ChessBook
 #include "Tabs/XMLTab.h"
 #include "Tabs/SVGTab.h"
 #include "Tabs/NCXTab.h"
@@ -671,6 +673,12 @@ ContentTab *TabManager::CreateTabForResource(Resource *resource,
 
         case Resource::MiscTextResourceType: {
             tab = new MiscTextTab(qobject_cast<MiscTextResource *>(resource), line_to_scroll_to, position_to_scroll_to, this);
+            break;
+        }
+
+        // ChessBook: a text editor with a board that follows the caret.
+        case Resource::PgnResourceType: {
+            tab = new PgnTab(qobject_cast<PgnResource *>(resource), line_to_scroll_to, position_to_scroll_to, this);
             break;
         }
 

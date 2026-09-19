@@ -1,0 +1,32 @@
+name: ChessBook release audit
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  core-and-vision:
+    name: Core and vision audit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-22.04, macos-14]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install core dependencies
+        run: |
+          python -m pip install -r .github/workflows/requirements.txt
+          python -m pip install -e ".[dev]"
+          python -m pip install cairosvg
+      - name: Test and lint
+        run: |
+          python -m pytest --cov=sigil_chess --cov-fail-under=95 -q
+          python -m ruff check .
+      - name: Vision regression benchmark
+        run: python chessbook/tools/vision_benchmark.py --positions 60

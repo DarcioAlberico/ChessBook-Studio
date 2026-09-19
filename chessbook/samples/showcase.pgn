@@ -1,0 +1,69 @@
+[Event "Typography showcase"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "1"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[Annotator "ChessBook Studio"]
+
+{This file exists to exercise the markup, not to teach chess. Every feature the
+typesetter knows appears at least once: variations nested three deep with the
+delimiters alternating by level, comments before and after a move, evaluation
+and move-quality symbols, a manual diagram marker, and figurine notation.
+
+The lines are opening theory, which is fact rather than anybody's analysis. The
+prose is editorial and is here to be set, not to be believed.}
+1. e4 {A comment attached after the move.} e5 2. Nf3 Nc6 3. Bb5
+{[#]} 3... a6 $5 (3... Nf6 $1 {A first-level variation, in round brackets.}
+4. O-O Nxe4 5. d4 (5. Re1 Nd6 6. Nxe5 Be7 {A second level, in square brackets.}
+7. Bf1 Nxe5 8. Rxe5 O-O $11) 5... Nd6 6. Bxc6 dxc6 7. dxe5 Nf5 8. Qxd8+ Kxd8 $14)
+4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O $10 *
+
+[Event "Typography showcase"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "2"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[Annotator "ChessBook Studio"]
+
+{Symbols, one after another, so a stylesheet can be judged against all of them
+at once. They are set as symbols and joined to the move that carries them, so a
+line break never separates a move from its assessment.}
+1. d4 $1 Nf6 $2 2. c4 $3 e6 $4 3. Nc3 $5 Bb4 $6 4. e3 $10 O-O $13 5. Bd3 $14 d5 $15
+6. Nf3 c5 $16 7. O-O Nc6 $17 8. a3 Bxc3 $18 9. bxc3 dxc4 $19 10. Bxc4 Qc7 $36
+11. Bd3 e5 $40 12. Qc2 Re8 $44 13. Nxe5 Nxe5 14. dxe5 Qxe5 $132 15. f4 Qe7 $140
+16. e4 Nd7 $146 *
+
+[Event "Typography showcase"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "3"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1"]
+[SetUp "1"]
+[Annotator "ChessBook Studio"]
+
+{A game that starts from a set-up position rather than from the initial one, so
+the header block, the move numbering and the diagram all have to begin
+somewhere other than move one. White to play and win.}
+1. Ke4 {[#]} Kd6 2. Kf5 Ke7 3. e3 Kd7 4. e4 Ke7 5. e5 Kd7 6. Kf6 Kd8 *
+
+[Event "Typography showcase"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "4"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[Annotator "ChessBook Studio"]
+
+{Deep nesting, on its own, so the delimiter cycle is visible without anything
+else competing for attention. Each bracket opens inside the line before it --
+alternatives written side by side are all first-level and would show nothing.}
+1. e4 e5 2. Nf3 Nc6 (2... Nf6 3. Nxe5 d6 (3... Qe7 4. d4 (4. Nf3 Nxe4 5. Qe2 Qe6)
+4... d6 5. Nf3) 4. Nf3 Nxe4 5. d4) 3. Bb5 a6 4. Ba4 Nf6 *

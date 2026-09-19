@@ -70,8 +70,54 @@ About::About(QWidget *parent)
                       "<h4>" + tr("Translators") + "</h4>" +
                       "<ul><li><a href=\"https://www.transifex.com/projects/p/sigil/\">https://www.transifex.com/projects/p/sigil/</a></li></ul>" +
                       "<h4>" + tr("Original Creator") + "</h4>" +
-                      "<ul><li>Strahinja Marković  (" + tr("retired") + ")</li></ul>";
+                      "<ul><li>Strahinja Marković  (" + tr("retired") + ")</li></ul>" +
+                      ChessCredits();
     ui.creditsDisplay->setText(credits);
+}
+
+
+/**
+ * ChessBook Studio's own credits, kept in one function so that the upstream
+ * About stays a two-line diff.
+ *
+ * Naming what is used and under what licence is not a courtesy here: this
+ * program is GPLv3 because Sigil is, and python-chess -- the whole chess
+ * domain -- is GPLv3 too. A user has the right to know that, and where the
+ * source is. chessbook/LICENSES.md is the long version.
+ *
+ * Stockfish is credited although it is *not* distributed: the program looks
+ * for one the user installed and talks to it as a separate process. Crediting
+ * something we do not ship risks reading as a claim that we do, so it says so.
+ */
+QString About::ChessCredits()
+{
+    return QString() +
+        "<h4>" + tr("ChessBook Studio") + "</h4>" +
+        "<ul>" +
+        "<li>" + tr("An editor for chess books, built on Sigil.") + "</li>" +
+        "<li>" + tr("Licensed under the GNU General Public License v3 or later, "
+                    "as Sigil is.") + "</li>" +
+        "</ul>" +
+        "<h4>" + tr("Chess components") + "</h4>" +
+        "<ul>" +
+        "<li><a href=\"https://python-chess.readthedocs.io/\">python-chess</a> "
+        "&mdash; " + tr("the chess rules, PGN and FEN. GPL-3.0-or-later.") + "</li>" +
+        "<li><a href=\"https://numpy.org/\">NumPy</a> &mdash; " +
+        tr("reading diagrams out of pictures. BSD-3-Clause.") + "</li>" +
+        "<li><a href=\"https://fonttools.readthedocs.io/\">fontTools</a> &mdash; " +
+        tr("chess font profiles and subsetting. MIT.") + "</li>" +
+        "<li><a href=\"https://stockfishchess.org/\">Stockfish</a> &mdash; " +
+        tr("engine analysis. GPL-3.0-or-later, and <b>not distributed with "
+           "this program</b>: it is used only if you have installed one.") +
+        "</li>" +
+        "</ul>" +
+        "<h4>" + tr("Chess fonts") + "</h4>" +
+        "<ul><li>" +
+        tr("No chess font is bundled. The program reads the fonts installed on "
+           "this computer, and embeds one in a book only when you ask it to. "
+           "Whether you may distribute a book containing a given font is "
+           "between you and that font's licence.") +
+        "</li></ul>";
 }
 
 

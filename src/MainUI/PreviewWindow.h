@@ -109,6 +109,12 @@ signals:
      */
     void ScrollToFragmentRequest(const QString &fragment);
 
+    /**
+     * ChessBook Studio: a move or a diagram in the preview was clicked.
+     * @param fen The position it carries.
+     */
+    void ChessPositionClicked(const QString &fen);
+
 
 protected:
     virtual void hideEvent(QHideEvent* event);

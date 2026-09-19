@@ -1,0 +1,398 @@
+# Guia do ChessBook Studio
+
+> Referência do que existe e do que cada coisa faz.
+> Para um percurso do começo ao fim, comece pelo [TUTORIAL.md](TUTORIAL.md).
+
+O ChessBook Studio é o [Sigil](https://sigil-ebook.com) com xadrez dentro. Tudo
+o que o Sigil faz continua funcionando exatamente como antes — este guia cobre
+só o que foi acrescentado.
+
+---
+
+## O menu Xadrez
+
+| Entrada | O que faz |
+|---|---|
+| **Inserir Diagrama…** `Ctrl+Shift+D` | Monta uma posição e a insere onde o cursor está. Abre na posição que o painel está mostrando. |
+| **Converter Seleção em Diagrama** | Aceita uma FEN selecionada no texto. Só FEN: uma sequência de lances não diz de que posição parte, e supor o início da partida produziria um diagrama de outra posição em silêncio. |
+| **Copiar Posição como FEN** | A posição do tabuleiro, para a área de transferência. |
+| **Importar PGN…** | O assistente de importação. Também acionado por **Arquivo > Abrir** num `.pgn`. |
+| **Exportar PGN…** | Grava as partidas que o livro carrega. Não remonta a partir dos capítulos — isso perderia todo cabeçalho que o layout não imprime. |
+| **Reconstruir Livro a partir do PGN** | Refaz capítulos, diagramas e índices, reaproveitando as partidas que não mudaram. |
+| **Traduzir Livro…** | Traduz a prosa do livro aberto (parágrafos, títulos, sumário, comentários) e deixa o resultado no próprio livro; lances, cabeçalhos, diagramas e marcação ficam como estão. É o plugin `TranslateBook`, na posição em que as outras operações do livro estão — ver [Plugins](#plugins). |
+| **Salvar Livro Como ▸ Arquivo HTML único** | Um arquivo só, autocontido: estilos embutidos, diagramas embutidos, nada a buscar. |
+| **Salvar Livro Como ▸ Pasta de HTML** | A árvore sem o empacotamento EPUB, com `index.html` na porta. |
+| **Salvar Livro Como ▸ PDF** | Impresso do mesmo documento, pelo motor que o Preview usa. |
+| **Notação ▸ Converter Notação da Seleção…** | Idioma das peças, figurina, símbolos de roque e xeque. |
+| **Diagramas ▸ Regerar Todos os Diagramas** | A mesma passagem da reconstrução; os diagramas caem dela. |
+| **Diagramas ▸ Ler Diagrama de Imagem…** | Uma imagem → FEN, com revisão. |
+| **Diagramas ▸ Ler Todos os Diagramas do Livro…** | Em lote, **do pior para o melhor**. |
+| **Análise ▸** | Só aparece quando há um motor UCI nesta máquina. |
+| **Gerenciar Fontes de Xadrez…** | Quais fontes existem aqui e quais realmente desenham. |
+| **Motor de Xadrez…** | Escolher o motor. Sempre visível, mesmo sem motor — é por aqui que se aponta para um recém-instalado. |
+| **Estilo do Livro…** | Modelo, diagramas, notação, índices e capítulos, com página de amostra. |
+| **Validar Xadrez** | Checa o xadrez, não o XML. |
+| **Girar Tabuleiro** · **Mostrar Painel de Xadrez** | |
+| **Diagnóstico…** | O que o interpretador embutido realmente carregou. Primeira parada quando algo não funciona. |
+
+---
+
+## O painel de xadrez
+
+Uma doca, ao lado do Preview e do Sumário.
+
+**Tabuleiro.** Arraste peças, ou use o teclado: as setas movem um cursor de
+casa, **Espaço** pega e larga a peça, **Escape** cancela, **Home**/**End** vão a
+a1 e h8. As setas seguem a *tela* — girar o tabuleiro não inverte o significado
+de "direita". Cada casa é anunciada por nome na barra de status, para quem usa
+leitor de tela e para quem simplesmente não está olhando.
+
+O botão **Set up** troca para o modo de montagem: as peças passam a se mover
+livremente, e o botão direito numa casa escolhe o que pôr nela.
+
+**Lista de lances.** A árvore com as variações. Setas navegam; o menu de
+contexto promove, rebaixa e apaga sublinhas.
+
+**FEN.** Copiar, colar, ou digitar e pressionar Enter.
+
+**Faixa de avaliação.** Só quando há um motor. Ver [Motor](#motor), abaixo.
+
+### Sincronização
+
+O cursor no XHTML sobre um `.cb-move` move o tabuleiro; o tabuleiro move o
+cursor. Clicar num lance no Preview põe a posição no painel. Num `.pgn` aberto
+em aba própria, o tabuleiro ao lado segue o cursor lance a lance.
+
+---
+
+## Abrir um PGN
+
+Duas portas para o mesmo lugar: **Arquivo > Abrir** num `.pgn`, ou
+**Xadrez > Importar PGN…**.
+
+O arquivo é lido **só pelos cabeçalhos** numa thread de trabalho, então uma base
+grande abre em vez de congelar a janela.
+
+O que o parser aceita, além do PGN da especificação: variações aninhadas em
+profundidade arbitrária, comentários `{...}` e `;...`, NAGs e símbolos inline,
+`[FEN]`+`[SetUp]` para estudos e finais, lances nulos, e os marcadores
+proprietários `{[%emt]}`, `{[%clk]}`, `{[%eval]}`, `{[%cal]}`, `{[%csl]}` e o
+`{[#]}` de diagrama do ChessBase — todos preservados.
+
+**Um jogo malformado não aborta o arquivo.** Os problemas são coletados e
+reportados; o resto entra.
+
+> **Um cuidado que o `python-chess` não toma sozinho.** Ele descarta em silêncio
+> tokens de movetext que não entende: `1. e4 Qz9 Nf6` vira `e4, Nf6` sem erro
+> algum. Para uma base é irrelevante; para um livro significa publicar a análise
+> de um autor com um lance a menos. O parser daqui varre o movetext bruto e
+> reporta o que sobrou.
+
+---
+
+## O livro que sai
+
+```
+OEBPS/
+  Text/          capítulos e índices
+  Images/        dg_<hash>.svg — nomeados pelo conteúdo
+  Styles/        chessbook.css
+  Fonts/         só o que o livro pediu, e só se instalada aqui
+  chess/
+    games/*.pgn  as partidas de origem
+    project.json a configuração do livro
+```
+
+Três camadas guardam o estado, por ordem de autoridade:
+
+1. **O XHTML com `data-*`** — `data-fen`, `data-uci`, `data-nag`, `data-eco`. É
+   a fonte da verdade, e o que permite ler um livro pronto de volta como
+   partida. O contrato está congelado em [MARKUP.md](MARKUP.md).
+2. **`chess/games/*.pgn`** — o original, para reconstruir.
+3. **`chess/project.json`** — a configuração.
+
+Desmarcar **Manter o PGN dentro do livro** remove a pasta `chess/` da saída. O
+livro fica menor e deixa de ser regenerável.
+
+### Preparar um livro para tradução online
+
+Na aba **Livro** do importador, marque **Prepare for online translation**.
+Essa opção protege reversivelmente os valores dos headers com tokens ASCII,
+não gera diagramas nem empacota fontes e mantém o PGN protegido dentro do
+EPUB. O texto editorial continua disponível para tradução por um serviço
+online, enquanto nomes, eventos e demais metadados não são alterados.
+
+Depois de abrir o EPUB traduzido, execute **Xadrez > Reconstruir Livro a partir
+do PGN**. O modo de tradução é detectado automaticamente: os headers são
+decodificados, a fonte `chessmerida` é selecionada e os diagramas das posições
+FEN são gerados novamente. A proteção é obfuscação reversível, não criptografia
+para proteger segredos.
+
+---
+
+## Modelos
+
+Nove, e a diferença entre eles é editorial, não decorativa.
+
+| Modelo | Para |
+|---|---|
+| **Annotated Games** (`nic-classic`) | Coleções de partidas comentadas. O padrão. |
+| **Tiered Variations** (`tiered`) | Igual, mas a profundidade da linha se lê no tipo: principal em negrito, comentário romano, variante em itálico, subvariante em itálico e azul. |
+| **Flowing Analysis** (`flowing`) | A mesma tipografia, composta como prosa contínua: o lance, sua nota e sua variante dividem o parágrafo, como no PGN. A **segunda** variante do mesmo lance abre parágrafo novo. |
+| **Opening Survey** (`nic-yearbook`) | Teoria: o código ECO lidera e os jogadores viram linha de crédito. |
+| **Informator** | Quase só notação, texto mínimo. |
+| **Instructional** (`everyman`) | Mais prosa, diagramas maiores. |
+| **Modern Hardback** (`quality-chess`) | Didático, diagramas grandes. |
+| **Exercises** (`puzzle-book`) | Diagrama, enunciado, solução ao fim. |
+| **Bulletin** (`tournament-bulletin`) | Compacto, sem ornamento. |
+
+Todos usam o **mesmo vocabulário de classes**, verificado por teste. Trocar de
+modelo troca o CSS, não a marcação.
+
+Sobre o `flowing`, uma consequência prática: nele o comentário é um `span`
+dentro do parágrafo, não um `<p>` próprio, e o parágrafo carrega `cb-run-in`
+para que uma folha de estilo consiga distinguir. O diagrama continua quebrando
+o parágrafo — uma figura é bloco em HTML e nenhum modelo muda isso. Ver
+[MARKUP.md](MARKUP.md#run-in-prose).
+
+---
+
+## Índices
+
+Seis, e nenhum deles é uma lista que alguém queira fazer à mão.
+
+| Índice | Chave |
+|---|---|
+| Jogadores | Nomes normalizados: `Carlsen, M.` funde com `Carlsen, Magnus` |
+| Aberturas | ECO **por posição**, então transposições classificam juntas |
+| Partidas | Ordem do livro |
+| Finais | Material (`R+P vs R`), lado mais forte primeiro |
+| Temas | Marcação do autor, NAGs, ou derivação |
+| Posições | Hash Zobrist — a mesma posição por duas ordens de lances é **uma** entrada |
+
+Sobre temas, uma limitação que vale conhecer: **"sacrifício" não é derivável**.
+Material entregue e devolvido seis lances depois é uma combinação; entregue e
+perdido é um erro. O tema só entra quando um humano o marcou — por marcador ou
+pelos NAGs de compensação. Cada tema registra sua origem, então o índice
+distingue o que o autor disse do que a posição prova.
+
+---
+
+## Diagramas
+
+Três modos, escolhidos em **Estilo do Livro**:
+
+- **`svg`** — vetorial, funciona em todo lugar. O padrão, e o que usar sem um
+  motivo para o contrário.
+- **`font`** — o diagrama vira texto numa fonte de xadrez. Reflui, escala com o
+  tamanho de fonte do leitor, e pesa uma fração. Depende de o leitor honrar
+  `@font-face`.
+- **`font-with-svg-fallback`** — o modo fonte com um SVG oculto atrás, que
+  aparece onde a fonte não carrega.
+
+O ganho do modo fonte **depende de as posições serem distintas**: com 200
+posições diferentes ele é 4,5× menor; um livro de aberturas que repete a mesma
+tabiya pode ser menor em SVG, porque os SVGs são deduplicados por conteúdo e os
+diagramas de fonte são inline.
+
+Ver [FONTS.md](FONTS.md) para as fontes e suas licenças.
+
+### Ler diagramas de imagens
+
+**Xadrez > Diagramas > Ler Diagrama de Imagem…** faz o caminho inverso: uma
+imagem de diagrama vira FEN.
+
+A revisão é obrigatória por desenho. Casas incertas aparecem em âmbar e se
+corrigem por clique; cada campo é rotulado como **lido** ou **inferido**, porque
+uma imagem fornece **apenas** o posicionamento — o lado a jogar e os direitos de
+roque não estão nela e são deduzidos.
+
+Em lote, a lista vem ordenada **do pior para o melhor**: os seis diagramas
+duvidosos de um livro de duzentos ficam no topo.
+
+---
+
+## Motor
+
+O ChessBook **não embarca motor nenhum**. Ele procura um UCI no `PATH`, nos
+lugares onde os instaladores põem, e em `~/.chessbook/engines/`; ou você aponta
+em **Xadrez > Motor de Xadrez…**.
+
+Sem motor, o submenu **Análise** simplesmente não existe — o recurso some em vez
+de aparecer quebrado.
+
+**Analisar Posição** liga a faixa de avaliação no painel: o número, a barra e as
+melhores linhas. Duplo-clique numa linha joga o primeiro lance dela.
+
+**Analisar Partida…** passa pela partida inteira, uma posição por vez, com
+progresso e cancelamento. As sugestões são **oferecidas, não aplicadas**: marque
+o que quiser e o resto não acontece.
+
+Como os julgamentos são medidos: em **porcentagem de vitória**, não em
+centipeões. Três peões jogados fora na igualdade valem 25 pontos; a partir de +9
+valem 6. Um limiar em centipeões chamaria os dois de erro grave, e nenhum
+anotador chama.
+
+---
+
+## Salvar como HTML e PDF
+
+Os três saem do **mesmo** documento montado. O PDF é impresso do HTML, então o
+arquivo que você salva e o arquivo de onde o PDF veio são os mesmos bytes — um
+segundo motor de diagramação para impressão é como um projeto acaba com um PDF
+que discorda do EPUB e ninguém sabe qual é o livro.
+
+**O PDF não é para gráfica.** É RGB, sem sangria, sem marcas de corte e sem
+perfil de cor — um PDF para ler na tela e imprimir em casa. Quem precisa de
+PDF/X precisa de outra coisa, e a §13 do [SPEC](SPEC.md) põe isso fora da 1.0.
+
+Medido num livro real de 99 partidas e 491 diagramas: **410 páginas em 18
+segundos**.
+
+## Relatórios
+
+**Ferramentas > Relatórios**, aba **Chess**: partidas, diagramas, notação e
+fontes. Tudo exportável em CSV.
+
+A aba de **Notação** responde uma pergunta que parece simples e não é: em que
+idioma este livro está escrito? A resposta certa vem de **interseção** — se
+nenhum idioma explica todos os lances, o livro mistura. Perguntar lance a lance
+não funciona: `C` é o cavalo em português, espanhol e francês.
+
+---
+
+## Automate
+
+Três passos ficam disponíveis no editor de pipelines:
+
+| Passo | O que faz |
+|---|---|
+| `ChessValidate` | Checa o xadrez. **Erros param a execução; avisos não.** |
+| `ChessRegenerateDiagrams` | Renderiza tudo de novo com as configurações atuais. |
+| `ChessRebuildBook` | Reconstrói a partir do PGN que o livro carrega. |
+
+Um aviso não para a execução de propósito: é o livro discordando de si mesmo de
+um jeito que uma pessoa tem de arbitrar, e parar toda noite por causa de um
+ensinaria todo mundo a tirar o passo do pipeline.
+
+---
+
+## Plugins
+
+Seis, para quem prefere não recompilar ou quer automatizar:
+
+| Plugin | Tipo | O que faz |
+|---|---|---|
+| `ImportPGN` | input | PGN → livro |
+| `BuildBook` | edit | Reconstrói a partir do PGN carregado |
+| `InsertDiagram` | edit | Substitui `[[FEN: …]]` por diagramas |
+| `ValidateChess` | validation | O validador de xadrez |
+| `TranslateBook` | edit | Traduz a prosa do EPUB aberto, preservando lances e marcação |
+| `TranslatePGN` | input | Traduz os comentários de um PGN antes de construir o livro |
+
+### Traduzir o livro aberto
+
+`TranslateBook` traduz o EPUB que está aberto no Sigil, arquivo por arquivo,
+e deixa o resultado no próprio livro — salve-o se gostar do que viu. Ele pede
+o idioma de origem (sugere o `dc:language` do livro), o de destino e, quando
+os dois têm notação conhecida, se deve **converter as letras das peças na
+prosa** (`Кf3` → `Cf3` num livro russo). Se houver arquivos selecionados no
+navegador do livro, oferece traduzir só esses.
+
+O que ele traduz: parágrafos, títulos, itens de lista, células de tabela, o
+`<title>` de cada arquivo, a navegação (sumário) e os comentários *run-in*
+(`span.cb-comment`) dentro das linhas de lances. As tags inline (`<i>`,
+`<a>`, `<em>`…) viajam como sentinelas e voltam ao lugar.
+
+O que ele nunca toca: o cabeçalho da partida (nomes de jogadores, evento,
+local), os lances marcados pelo construtor (`cb-move`, `cb-movenum`,
+`cb-nag`, `cb-piece`), diagramas, `pre`/`code`, scripts, SVG, o snapshot
+oculto e todos os atributos. Um bloco só de lances nem é enviado. O idioma
+dos lances marcados é escolhido ao construir o livro, não aqui.
+
+Como o `TranslatePGN`, ele usa lotes, o glossário, a memória de tradução e
+grava um relatório de QA em `%APPDATA%\ChessBook Studio
+eports\`. Um bloco
+cuja resposta volte com uma sentinela a menos, a mais ou com as tags fora de
+ordem fica no idioma original e entra no relatório; nada quebra a marcação.
+`dc:language` e o `lang` de cada arquivo passam para o idioma de destino.
+
+Limites conhecidos: atributos `alt`/`title` e o `dc:title` do livro não são
+traduzidos.
+
+### Traduzir os comentários de um PGN
+
+`TranslatePGN` pede o PGN, o idioma de origem e o de destino, e grava um PGN
+novo ao lado (`livro_pt.pgn`) mais um relatório (`livro_pt.qa.txt`). Serve
+para traduzir **antes** de construir o livro. Não exige chave nem pacote
+extra: usa o endpoint público do Google Translate.
+
+O que os dois fazem que um tradutor comum não faz:
+
+- **A notação nunca passa pelo serviço.** Cada lance, número de lance, NAG e
+  `[%...]` vira um sentinela antes do envio e volta byte a byte depois; se o
+  serviço engoliu, duplicou ou inventou um, aquele trecho fica no idioma
+  original e entra no relatório — o livro inteiro não para por causa dele.
+- **Lotes.** Dezenas de trechos viajam numa requisição só; uma resposta
+  que não se separa de volta é refeita trecho a trecho. Um livro de
+  3.000 comentários custa algumas dezenas de requisições, não 3.000.
+- **Memória de tradução** em `%APPDATA%\ChessBook Studio	ranslation_cache.sqlite3`,
+  por par de idiomas: rodar de novo o mesmo livro (ou o mesmo trecho em
+  outro livro) não custa requisição.
+- **Glossário** em `%APPDATA%\ChessBook Studio\glossary.txt`, criado na primeira
+  execução com o formato explicado dentro dele. Regras `cleanup` mexem no
+  original antes do envio, `automatic` na tradução ao voltar, `suggestion`
+  só avisam. O programa já traz terminologia de xadrez (inglês → pt, es, fr,
+  de, it, ru); uma regra sua com o mesmo padrão e escopo substitui a dele.
+- **Relatório de QA**: tradução quase igual ao original, símbolo de avaliação
+  ou NAG perdido, sugestão do glossário cujo padrão ainda está na tradução
+  (*White*, *rook*) e terminologia suspeita (*check* → *cheque*, *file* →
+  *arquivo*, *pin* → *alfinete*, *move* → *mudança*).
+- Declare o idioma de origem em vez de `auto`: um trecho curto ("Ng5!",
+  "Diagram") é pouco texto para o serviço adivinhar.
+- **Quatro serviços, escolhidos num diálogo.** *Google Translate* gratuito
+  (sem chave; é o que bloqueia o endereço por um tempo depois de uso pesado);
+  **Ollama local** (aparece quando o Ollama está rodando: sem cota, sem rede,
+  ~1 s por bloco no `gemma4:e4b`, marcadores conferidos e refeitos, e a
+  qualidade nos testes foi igual ou melhor que a do Google — "após o lance"
+  onde o Google disse "após a mudança"); *DeepL* e *Google Cloud* oficiais,
+  para quem puser a chave em `%APPDATA%\ChessBook Studio	ranslator.json`.
+  A memória guarda as traduções de cada serviço separadas (`pt@ollama`).
+- **HTTP 429 é espera, não falha.** O endpoint público bloqueia o endereço
+  por alguns minutos depois de uso pesado (o outro tradutor na mesma máquina
+  conta). O plugin espera — 20 s, 40 s, 80 s… até 5 min por vez, 15 min no
+  total — mostrando a contagem no diálogo; Cancelar interrompe. Um bloco que
+  falhou fica exatamente como estava, e uma execução abortada não altera o
+  livro; o que foi traduzido está na memória e a próxima execução o
+  reaproveita.
+
+No PGN traduzido a notação fica em inglês, como todo o resto do modelo; o
+idioma da notação é escolhido na hora de construir o livro.
+
+---
+
+## Quando algo não funciona
+
+**Comece pelo Diagnóstico.** **Xadrez > Diagnóstico…** diz a versão do núcleo e
+quais dependências o interpretador embutido realmente carregou. Um erro de
+empacotamento aparece aqui com nome — "fontTools ausente" — e não como um
+`ImportError` dentro de um diálogo.
+
+| Sintoma | Causa provável |
+|---|---|
+| O menu **Análise** não aparece | Nenhum motor UCI encontrado. **Motor de Xadrez… > Testar**. |
+| Diagramas em branco no leitor | Modo `font` num leitor que ignora `@font-face`. Use `font-with-svg-fallback` ou `svg`. |
+| Uma fonte de xadrez não desenha nada | Fonte com cmap de símbolo. **Gerenciar Fontes de Xadrez** mostra quais realmente desenham. |
+| `Analisar Partida…` diz que não há partida | O cursor não está dentro de uma partida num `.pgn`. |
+| Um lance sumiu de uma partida importada | Token que o parser não leu. O relatório da importação o nomeia. |
+
+---
+
+## Leituras
+
+- [TUTORIAL.md](TUTORIAL.md) — o percurso completo
+- [MARKUP.md](MARKUP.md) — o contrato de classes CSS
+- [FONTS.md](FONTS.md) — fontes de xadrez, modos e licenças
+- [LICENSES.md](LICENSES.md) — o que se pode distribuir
+- [BUILD.md](BUILD.md) — compilar
+- [SPEC.md](SPEC.md) e [ROADMAP.md](ROADMAP.md) — o desenho e o estado

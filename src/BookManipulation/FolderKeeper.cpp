@@ -41,6 +41,7 @@
 #include "ResourceObjects/Resource.h"
 #include "ResourceObjects/VideoResource.h"
 #include "ResourceObjects/PdfResource.h"
+#include "ResourceObjects/PgnResource.h"   // ChessBook
 #include "Misc/Utility.h"
 #include "Misc/OpenExternally.h"
 #include "Misc/SettingsStore.h"
@@ -206,6 +207,8 @@ Resource *FolderKeeper::AddContentFileToFolder(const QString &fullfilepath,
             resource = new Resource(m_FullPathToMainFolder, new_file_path);
         } else if (resdesc == "MiscTextResource") {
             resource = new MiscTextResource(m_FullPathToMainFolder, new_file_path);
+        } else if (resdesc == "PgnResource") {   // ChessBook
+            resource = new PgnResource(m_FullPathToMainFolder, new_file_path);
         } else if (resdesc == "AudioResource") {
             resource = new AudioResource(m_FullPathToMainFolder, new_file_path);
         } else if (resdesc == "VideoResource") {

@@ -56,7 +56,8 @@ OPFModel::OPFModel(QObject *parent)
     m_FontsFolderItem(new QStandardItem("Fonts")),
     m_MiscFolderItem(new QStandardItem("Misc")),
     m_AudioFolderItem(new QStandardItem("Audio")),
-    m_VideoFolderItem(new QStandardItem("Video"))
+    m_VideoFolderItem(new QStandardItem("Video")),
+    m_ChessFolderItem(new QStandardItem("Chess"))   // ChessBook
 {
     connect(this, SIGNAL(rowsRemoved(const QModelIndex &, int, int)),
             this, SLOT(RowsRemovedHandler(const QModelIndex &, int, int)));
@@ -69,6 +70,7 @@ OPFModel::OPFModel(QObject *parent)
     items.append(m_FontsFolderItem);
     items.append(m_AudioFolderItem);
     items.append(m_VideoFolderItem);
+    items.append(m_ChessFolderItem);   // ChessBook
     items.append(m_MiscFolderItem);
     QIcon folder_icon = QFileIconProvider().icon(QFileIconProvider::Folder);
     foreach(QStandardItem * item, items) {
@@ -152,6 +154,8 @@ QList <Resource *> OPFModel::GetResourceListInFolder(Resource::ResourceType reso
         folder = m_AudioFolderItem;
     } else if (resource_type == Resource::VideoResourceType) {
         folder = m_VideoFolderItem;
+    } else if (resource_type == Resource::PgnResourceType) {   // ChessBook
+        folder = m_ChessFolderItem;
     } else if (resource_type == Resource::PdfResourceType) {
         folder = m_MiscFolderItem;
     } else if (resource_type != Resource::OPFResourceType && resource_type != Resource::NCXResourceType) {
@@ -194,7 +198,8 @@ QModelIndex OPFModel::GetModelItemIndex(Resource *resource, IndexChoice indexCho
                 (child == m_MiscFolderItem &&
                  (resourceType == Resource::PdfResourceType || resourceType == Resource::GenericResourceType || resourceType == Resource::XMLResourceType)) ||
                 (child == m_AudioFolderItem && resourceType == Resource::AudioResourceType) ||
-                (child == m_VideoFolderItem && resourceType == Resource::VideoResourceType)
+                (child == m_VideoFolderItem && resourceType == Resource::VideoResourceType) ||
+                (child == m_ChessFolderItem && resourceType == Resource::PgnResourceType)   // ChessBook
                ) {
                 folder = child;
             }
@@ -265,6 +270,10 @@ Resource::ResourceType OPFModel::GetResourceType(QStandardItem const *item)
 
     if (item == m_VideoFolderItem) {
         return Resource::VideoResourceType;
+    }
+
+    if (item == m_ChessFolderItem) {   // ChessBook
+        return Resource::PgnResourceType;
     }
 
     const QString &identifier = item->data().toString();
@@ -554,6 +563,7 @@ void OPFModel::InitializeModel()
     QList<QStandardItem*> misc_items;
     QList<QStandardItem*> audio_items;
     QList<QStandardItem*> video_items;
+    QList<QStandardItem*> chess_items;   // ChessBook
     
     SettingsStore ss;
     if (version.startsWith('3')) {
@@ -625,6 +635,9 @@ void OPFModel::InitializeModel()
         } else if (resource->Type() == Resource::VideoResourceType) {
             item->setDragEnabled(false);
             video_items.append(item);
+        } else if (resource->Type() == Resource::PgnResourceType) {   // ChessBook
+            item->setDragEnabled(false);
+            chess_items.append(item);
         } else if (resource->Type() == Resource::PdfResourceType) {
             item->setDragEnabled(false);
             misc_items.append(item);
@@ -647,6 +660,7 @@ void OPFModel::InitializeModel()
     if ( !misc_items.isEmpty()  ) m_MiscFolderItem->   appendRows(misc_items);
     if ( !audio_items.isEmpty() ) m_AudioFolderItem->  appendRows(audio_items);
     if ( !video_items.isEmpty() ) m_VideoFolderItem->  appendRows(video_items);
+    if ( !chess_items.isEmpty() ) m_ChessFolderItem->  appendRows(chess_items);   // ChessBook
 
 }
 
@@ -720,6 +734,9 @@ void OPFModel::ClearModel()
     rows = m_VideoFolderItem->rowCount();
     if ( rows > 0 ) m_VideoFolderItem->removeRows(0, rows);
 
+    rows = m_ChessFolderItem->rowCount();   // ChessBook
+    if ( rows > 0 ) m_ChessFolderItem->removeRows(0, rows);
+
     // grouping these non-folder items make no sense when
     // there are only 2 items max
     int i = 0;
@@ -732,7 +749,8 @@ void OPFModel::ClearModel()
             child != m_FontsFolderItem  &&
             child != m_MiscFolderItem   &&
             child != m_AudioFolderItem  &&
-            child != m_VideoFolderItem) {
+            child != m_VideoFolderItem  &&
+            child != m_ChessFolderItem) {   // ChessBook
             invisibleRootItem()->removeRow(i);
         } else {
             ++i;

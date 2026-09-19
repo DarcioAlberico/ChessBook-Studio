@@ -37,6 +37,17 @@ site_packages = [ ('lxml', 'd'),
                   ('cssselect', 'd'),
                   ('webencodings', 'd'), # needed by html5lib
                   ('chardet', 'd'),
+                  # ChessBook Studio. This list is what gets *packaged*; the
+                  # requirements file is only what pip installs into the build
+                  # environment. A dependency added there and not here runs
+                  # fine all through development, off the system Python, and
+                  # is missing from every copy a user installs.
+                  ('chess', 'd'),
+                  ('fontTools', 'd'),
+                  ('numpy', 'd'),
+                  # numpy's compiled BLAS sits beside the package, the same way
+                  # pillow.libs does above.
+                  ('numpy.libs', 'd'),
                   ('shiboken6', 'd'),
                   ('PySide6', 'd')]
 
@@ -185,14 +196,37 @@ def copy_python():
             set_rpath(f, depth=3, addorigin=True)
 
 
+# ChessBook Studio. Packages whose doc strings must survive byte-compilation.
+# optimize=2 strips them, and numpy calls add_docstring while importing, so a
+# stripped numpy raises TypeError before the first line of chess code runs.
+# Measured on the Windows packager, where the same compilation is done.
+KEEP_DOCSTRINGS = ('numpy',)
+
+
+def _keeps_docstrings(path):
+    """True when *path* is inside a package that needs its doc strings.
+
+    Reads the package name out of the path rather than off a `site_dest`
+    variable, which is local to the copy step and not in scope here.
+    """
+    parts = os.path.normpath(path).split(os.sep)
+    if 'site-packages' not in parts:
+        return False
+    index = parts.index('site-packages') + 1
+    if index >= len(parts):
+        return False
+    return parts[index].split('.')[0] in KEEP_DOCSTRINGS
+
+
 def compile_libs():
     for x in os.walk(lib_dir):
         for f in x[-1]:
             if f.endswith('.py'):
                 y = os.path.join(x[0], f)
                 rel = os.path.relpath(y, lib_dir)
+                level = 0 if _keeps_docstrings(y) else 2
                 try:
-                    py_compile.compile(y, cfile=y+'c',dfile=rel, doraise=True, optimize=2)
+                    py_compile.compile(y, cfile=y+'c',dfile=rel, doraise=True, optimize=level)
                     os.remove(y)
                     z = y+'o'
                     if os.path.exists(z):

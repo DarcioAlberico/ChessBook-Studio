@@ -1,0 +1,134 @@
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "1"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "7k/8/8/8/8/8/6Q1/6K1 w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 245"]
+[Theme "Queen against a bare king"]
+
+{White to play and mate in 6. The king does the work; the queen only takes away squares.}
+1.Kh2 Kh7 2.Kh3 Kh6 3.Kh4 Kh7 4.Kh5 Kh8 *
+
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "2"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "7k/8/8/8/8/8/6R1/6K1 w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 245"]
+[Theme "Rook against a bare king"]
+
+{White to play and mate in 7. One rank at a time, and the two kings facing each other.}
+1.Kh2 Kh7 2.Kh3 Kh6 3.Kh4 Kh7 4.Kh5 Kh8 *
+
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "3"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 245"]
+[Theme "The back rank"]
+
+{White to play and mate in 1. The pawns that shelter the king are also the wall behind it.}
+1.Ra8# *
+
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "4"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 245"]
+[Theme "One square from mate"]
+
+{White to play and mate in 1. Two checks look alike here and only one of them is mate.}
+1.Qe8# *
+
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "5"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 96"]
+[Theme "King and pawn: the near square"]
+
+{White to play and mate in 19. The kings are a knight's move apart and it is White to play.}
+1.Ke4 Kf6 2.Kd5 Ke7 3.Ke5 Kd7 4.Kf6 Kc6 *
+
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "6"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "8/8/8/4k3/8/4K3/4P3/8 w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 68"]
+[Theme "King and pawn: one rank further"]
+
+{White to play and draw. The same material and one rank of difference. Compare with the position before it.}
+1.Kd3 Kd5 2.Ke3 Ke5 3.Kf3 Kf5 4.Kg3 Ke5 *
+
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "8"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "7K/8/k1P5/7p/8/8/8/8 w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 63"]
+[Theme "The distant king"]
+
+{White to play and draw. White appears to be losing on both wings at once.}
+1.Kg7 h4 2.Kf6 h3 3.Ke6 Kb6 4.Kd6 h2 *
+
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "9"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "1K6/1P1k4/8/8/8/8/r7/2R5 w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 23"]
+[Theme "Rook and pawn against rook"]
+
+{White to play and win. The pawn cannot advance until the checks stop.}
+1.Rc7+ *
+
+[Event "Endgame exercises"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "10"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[FEN "8/P6k/8/8/8/8/6p1/7K w - - 0 1"]
+[SetUp "1"]
+[Annotator "Stockfish 18, depth 109"]
+[Theme "The race"]
+
+{White to play and mate in 9. Both pawns are one move from queening. Count before you move.}
+1.Kxg2 Kg6 2.a8=Q Kf5 3.Qe8 Kf6 4.Kf3 Kg7 *

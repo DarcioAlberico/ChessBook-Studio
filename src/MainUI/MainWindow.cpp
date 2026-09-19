@@ -175,6 +175,9 @@ QStringList MainWindow::s_RecentFiles = QStringList();
 static const QStringList AUTOMATE_TOOLS = QStringList() <<
     "AddCover" <<
     "AddNavToSpine" <<
+    "ChessValidate" <<          // ChessBook
+    "ChessRegenerateDiagrams" <<
+    "ChessRebuildBook" <<
     "AddNavToSpineNonLinear" <<
     "CreateHTMLTOC" <<
     "DeleteUnusedMedia" <<
@@ -227,6 +230,9 @@ MainWindow::MainWindow(const QString &openfilepath,
     m_TableOfContents(NULL),
     m_ValidationResultsView(NULL),
     m_PreviewWindow(NULL),
+    m_ChessDock(NULL),
+    m_ChessAnalysisMenu(NULL),
+    m_ChessSyncing(false),
     m_slZoomSlider(NULL),
     m_lbZoomLabel(NULL),
     c_SaveFilters(GetSaveFiltersMap()),
@@ -403,6 +409,12 @@ bool MainWindow::Automate(const QStringList &commands)
             else if (cmd == "CreateHTMLTOC")              success = CreateHTMLTOC();
             else if (cmd == "ReformatCSSMultipleLines")   success = ReformatAllStylesheets(true);
             else if (cmd == "ReformatCSSSingleLines")     success = ReformatAllStylesheets(false);
+            // ChessBook Studio. Each returns false on a problem, so a pipeline
+            // stops where the chess broke rather than carrying on and
+            // publishing it.
+            else if (cmd == "ChessValidate")              success = ChessValidateForAutomate();
+            else if (cmd == "ChessRegenerateDiagrams")    success = ChessRegenerateForAutomate();
+            else if (cmd == "ChessRebuildBook")           success = ChessRebuildForAutomate();
             // allow some control over what is selected in BookBrowser because some plugins
             // use that to control which files they work on
             else if (cmd == "SetBookBrowserToAllCSS")   {
@@ -4706,6 +4718,7 @@ void MainWindow::UpdateMWState(bool set_tab_state)
                type == Resource::OPFResourceType ||
                type == Resource::NCXResourceType ||
                type == Resource::MiscTextResourceType ||
+               type == Resource::PgnResourceType ||   // ChessBook
                type == Resource::SVGResourceType ||
                type == Resource::TextResourceType) {
         SetStateActionsRawView();
@@ -6057,6 +6070,7 @@ const QMap<QString, QString> MainWindow::GetLoadFiltersMap()
     file_filters[ "html"  ] = tr("HTML files (*.htm *.html *.xhtml)");
     file_filters[ "xhtml" ] = tr("HTML files (*.htm *.html *.xhtml)");
     file_filters[ "txt"   ] = tr("Text files (*.txt)");
+    file_filters[ "pgn"   ] = tr("Chess games (*.pgn)");   // ChessBook
     file_filters[ "*"     ] = tr("All files (*.*)");
     return file_filters;
 }
@@ -6346,6 +6360,9 @@ void MainWindow::ExtendUI()
     m_Clips->setObjectName(CLIPS_WINDOW_NAME);
     addDockWidget(Qt::LeftDockWidgetArea, m_Clips);
     m_Clips->hide();
+
+    // ChessBook Studio. Everything it does lives in Chess/ChessIntegration.cpp.
+    CreateChessInterface();
 
     ui.menuView->addSeparator();
     ui.menuView->addAction(m_BookBrowser->toggleViewAction());
@@ -7013,6 +7030,7 @@ void MainWindow::MakeTabConnections(ContentTab *tab)
 
     // Allow Cut, Copy, Paste to work in other TextTabs to enable basic edit icons
     if (rType == Resource::MiscTextResourceType ||
+        rType == Resource::PgnResourceType ||   // ChessBook
         rType == Resource::OPFResourceType ||
         rType == Resource::NCXResourceType ||
         rType == Resource::SVGResourceType ||
@@ -7097,6 +7115,7 @@ void MainWindow::MakeTabConnections(ContentTab *tab)
         connect(ui.actionPrint,                    SIGNAL(triggered()),  tab,   SLOT(Print()));
         connect(tab,   SIGNAL(ContentChanged()),                    m_Book.data(), SLOT(SetModified()));
         connect(tab,   SIGNAL(UpdateCursorPosition(int, int, int)), this, SLOT(UpdateCursorPositionLabel(int, int, int)));
+        connect(tab,   SIGNAL(UpdateCursorPosition(int, int, int)), this, SLOT(ChessFollowCursor()));   // ChessBook Studio
         connect(tab,   SIGNAL(ZoomFactorChanged(float)),   this,          SLOT(UpdateZoomLabel(float)));
         connect(tab,   SIGNAL(ZoomFactorChanged(float)),   this,          SLOT(UpdateZoomSlider(float)));
         connect(tab,   SIGNAL(ShowStatusMessageRequest(const QString &)), this, SLOT(ShowMessageOnStatusBar(const QString &)));

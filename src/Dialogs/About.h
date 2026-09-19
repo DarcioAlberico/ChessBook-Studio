@@ -51,6 +51,14 @@ public:
 private:
 
     /**
+     * ChessBook Studio's credits, appended to Sigil's own.
+     *
+     * Defined here rather than inline so this file's diff against upstream
+     * stays two lines. See chessbook/LICENSES.md for the full record.
+     */
+    static QString ChessCredits();
+
+    /**
      * Returns the time that Sigil was built in UTC.
      *
      * @return The build time in UTC.

@@ -85,6 +85,9 @@ jobs:
         pip install chardet==5.2.0
         pip install pillow==12.1.0
         pip install lxml==6.0.2
+        pip install chess==1.11.2
+        pip install numpy==2.5.1
+        pip install fonttools==4.63.0
         pip install shiboken6==6.10.2
         pip install PySide6==6.10.2
 

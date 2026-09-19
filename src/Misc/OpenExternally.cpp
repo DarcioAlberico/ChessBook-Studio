@@ -51,6 +51,7 @@ static const int WATCHED_RESOURCE_TYPES = Resource::HTMLResourceType       |
         Resource::VideoResourceType      |
         Resource::ImageResourceType      |
         Resource::MiscTextResourceType   |
+        Resource::PgnResourceType        |   // ChessBook
         Resource::SVGResourceType        |
         Resource::FontResourceType       |
         Resource::NCXResourceType        |
@@ -76,6 +77,9 @@ static inline const char *const RESOURCE_TYPE_NAME(const Resource::ResourceType 
 
         case Resource::MiscTextResourceType:
             return "misctext";
+
+        case Resource::PgnResourceType:   // ChessBook
+            return "pgn";
 
         case Resource::SVGResourceType:
             return "svg";

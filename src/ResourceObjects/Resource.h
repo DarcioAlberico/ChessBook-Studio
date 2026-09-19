@@ -65,7 +65,8 @@ public:
         MiscTextResourceType = 1 <<  10, /**< Used for editable text resource. */
         AudioResourceType    = 1 <<  11, /**< Used for Audio resources. */
         VideoResourceType    = 1 <<  12, /**< Used for Video resources. */
-        PdfResourceType      = 1 <<  13  /**< Used for PDF resources. */
+        PdfResourceType      = 1 <<  13, /**< Used for PDF resources. */
+        PgnResourceType      = 1 <<  14  /**< ChessBook: a chess game file. */
     };
 
     /**

@@ -62,7 +62,7 @@ if ( NOT DEFINED DISABLE_UPDATE_CHECK )
     set ( DISABLE_UPDATE_CHECK 0 )
 endif()
 
-set( RAW_SOURCES ${MAIN_FILES} ${TAB_FILES} ${SOURCEUPDATE_FILES} ${BOOK_MANIPULATION_FILES} ${RESOURCE_OBJECT_FILES} ${DIALOG_FILES} ${WIDGET_FILES} ${EXPORTER_FILES} ${IMPORTER_FILES} ${MISC_FILES} ${MISC_EDITORS_FILES} ${QUERY_FILES} ${PARSERS_FILES} ${EMBEDPYTHON_FILES} ${SPCRE_FILES} ${VIEW_EDITOR_FILES} ${MAINUI_FILES} )
+set( RAW_SOURCES ${MAIN_FILES} ${TAB_FILES} ${SOURCEUPDATE_FILES} ${BOOK_MANIPULATION_FILES} ${RESOURCE_OBJECT_FILES} ${DIALOG_FILES} ${WIDGET_FILES} ${EXPORTER_FILES} ${IMPORTER_FILES} ${MISC_FILES} ${MISC_EDITORS_FILES} ${QUERY_FILES} ${PARSERS_FILES} ${EMBEDPYTHON_FILES} ${CHESS_FILES} ${SPCRE_FILES} ${VIEW_EDITOR_FILES} ${MAINUI_FILES} )
 
 #############################################################################
 
@@ -77,6 +77,13 @@ qt6_add_binary_resources( fluent ${FLUENT_BINARY_QRC_FILES} )
 qt6_add_binary_resources( material ${MATERIAL_BINARY_QRC_FILES} )
 # Runs lrelease on the specified files
 qt6_add_translation( QM_FILES ${TS_FILES} )
+
+# ChessBook Studio's catalogue, compiled separately and kept in its own
+# variable. The copy loops below match sigil_<lang>.qm with a regex to find the
+# matching qtbase_<lang>.qm; feeding chessbook_<lang>.qm through the same loop
+# would leave that regex unmatched and the list(GET) that follows it out of
+# range, which is a fatal CMake error rather than a wrong answer.
+qt6_add_translation( CHESSBOOK_QM_FILES ${CHESSBOOK_TS_FILES} )
 
 # Compiled binary resource files
 set( EXT_RCC_FILES
@@ -100,6 +107,7 @@ source_group( "Dialogs"           FILES ${DIALOG_FILES} )
 source_group( "Widgets"           FILES ${WIDGET_FILES} )
 source_group( "Exporters"         FILES ${EXPORTER_FILES} )
 source_group( "EmbedPython"       FILES ${EMBEDPYTHON_FILES} )
+source_group( "Chess"             FILES ${CHESS_FILES} )
 source_group( "Importers"         FILES ${IMPORTER_FILES} )
 source_group( "Misc"              FILES ${MISC_FILES} )
 source_group( "MiscEditors"       FILES ${MISC_EDITORS_FILES} )
@@ -115,7 +123,8 @@ source_group( "Source Updates"    FILES ${SOURCEUPDATE_FILES} )
 
 #############################################################################
 
-set( ALL_SOURCES ${RAW_SOURCES} ${UI_FILES_H} ${QRC_FILES_CPP} ${QM_FILES} )
+set( ALL_SOURCES ${RAW_SOURCES} ${UI_FILES_H} ${QRC_FILES_CPP} ${QM_FILES}
+     ${CHESSBOOK_QM_FILES} )
 
 # Location of the MathJax custom build for all platforms
 set( MATHJAX_CUSTOM "${CMAKE_SOURCE_DIR}/src/Resource_Files/polyfills/custom-mathjax.min.js" )
@@ -196,6 +205,36 @@ if ( APPLE )
 # ...and a normal executable for everything else.
 else()
     add_executable( ${PROJECT_NAME} WIN32 ${ALL_SOURCES} )
+endif()
+
+# Keep the Python core beside the binary that was just built.
+#
+# The copy further down is attached to `copyfiles`, which only runs when the
+# installer is being staged. So a plain `cmake --build` produced a new
+# executable next to whatever python3lib happened to be lying in the output
+# directory from some earlier day -- and the chess core lives there. The
+# symptom is not an error: the binary starts, the menus are all present, and
+# the actions call into a version of the domain that predates them. Chasing
+# that cost an afternoon, because a stale bridge function looks exactly like a
+# hang, so the copy now happens every time the executable is linked.
+if ( NOT APPLE )
+    add_custom_command( TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/src/Resource_Files/python3lib
+            $<TARGET_FILE_DIR:${PROJECT_NAME}>/python3lib
+        COMMENT "Deploying python3lib next to the executable" )
+
+    # PluginRunner uses the bundled interpreter for Python plugins.  A normal
+    # MSVC build used to deploy the DLLs and standard library, but not the
+    # interpreter executable itself, making PluginDB report that python3.4
+    # had no path even though the embedded Python runtime was present.
+    if ( WIN32 AND PKG_SYSTEM_PYTHON AND Python3_EXECUTABLE )
+        add_custom_command( TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${Python3_EXECUTABLE}
+                $<TARGET_FILE_DIR:${PROJECT_NAME}>/python3.exe
+            COMMENT "Deploying bundled Python interpreter" )
+    endif()
 endif()
 
 # LIBS_TO_LINK for all platforms
@@ -436,6 +475,9 @@ elseif (MSVC)
 
     # Copy the translation qm files
     add_custom_command( TARGET ${TARGET_FOR_COPY} PRE_BUILD COMMAND cmake -E make_directory ${MAIN_PACKAGE_DIR}/translations/ )
+    foreach( QM ${CHESSBOOK_QM_FILES} )
+        add_custom_command( TARGET ${TARGET_FOR_COPY} POST_BUILD COMMAND cmake -E copy ${QM} ${MAIN_PACKAGE_DIR}/translations/ )
+    endforeach( QM )
     foreach( QM ${QM_FILES} )
         # Copy Sigil's qm files
         add_custom_command( TARGET ${TARGET_FOR_COPY} POST_BUILD COMMAND cmake -E copy ${QM} ${MAIN_PACKAGE_DIR}/translations/ )
@@ -657,6 +699,7 @@ if( UNIX AND NOT APPLE )
         install( FILES ${ICON_SRC_PATH}/${LINUX_DESKTOP_ICON_FILE} DESTINATION ${SHARE_INSTALL_PREFIX}/share/pixmaps RENAME sigil.png )
     endif()
     install( FILES ${QM_FILES} DESTINATION ${SIGIL_SHARE_ROOT}/translations/ )
+    install( FILES ${CHESSBOOK_QM_FILES} DESTINATION ${SIGIL_SHARE_ROOT}/translations/ )
     if ( INSTALL_BUNDLED_DICTS )
         install( FILES ${DIC_FILES} DESTINATION ${SIGIL_SHARE_ROOT}/hunspell_dictionaries/ )
     endif()

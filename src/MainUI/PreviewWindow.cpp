@@ -659,6 +659,16 @@ void PreviewWindow::LinkClicked(const QUrl &url)
         return;
     }
 
+    // ChessBook Studio: not a link to follow. The injected preview script
+    // reports a clicked move by clicking a link in this scheme, because a link
+    // click is the one navigation Sigil already refuses and turns into this
+    // signal -- see chessbook_preview.js.
+    if (url.scheme() == "chessbook") {
+        emit ChessPositionClicked(
+            QUrl::fromPercentEncoding(url.path().toUtf8()));
+        return;
+    }
+
     QFileInfo finfo(m_Filepath);
     QString url_string = url.toString();
 

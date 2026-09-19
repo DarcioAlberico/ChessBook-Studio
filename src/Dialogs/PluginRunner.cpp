@@ -349,13 +349,41 @@ void PluginRunner::startPlugin()
         // Qt5.7+ variable that may interfere in the future.
         env.remove("QT_QPA_PLATFORMTHEME");
         // Replace Qt environment variable with our own (for bundled PyQt5)
-        env.insert("QT_QPA_PLATFORM_PLUGIN_PATH", QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + "/platforms"));
-        env.insert("QT_PLUGIN_PATH", QDir::toNativeSeparators(QCoreApplication::applicationDirPath()));
-        // Bundled PySide6 fails to find QtWebEngine resource without this set.
-        env.insert("PYSIDE_DISABLE_INTERNAL_QT_CONF", "1");
+        //
+        // ChessBook: the bundled interpreter carries its own PySide6, whose Qt
+        // (6.11) is not the Qt Sigil is built with (6.8).  Pointing the plugin
+        // process at Sigil's plugin directories made PySide6's Qt load Sigil's
+        // style plugin, which uses Qt private headers: an ABI mismatch that
+        // crashed plugin processes with an access violation inside the file
+        // dialog.  When PySide6 ships its own plugins, the plugin process gets
+        // those; Sigil's directories remain the fallback for a Python without it.
+        QString qt_plugin_root = QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
+        QString qt_platform_root = QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + "/platforms");
+        const QString pyside_plugins = QCoreApplication::applicationDirPath() + "/Lib/site-packages/PySide6/plugins";
+        if (QDir(pyside_plugins + "/platforms").exists()) {
+            qt_plugin_root = QDir::toNativeSeparators(pyside_plugins);
+            qt_platform_root = QDir::toNativeSeparators(pyside_plugins + "/platforms");
+        }
+        env.insert("QT_QPA_PLATFORM_PLUGIN_PATH", qt_platform_root);
+        env.insert("QT_PLUGIN_PATH", qt_plugin_root);
+        // Do not inherit an incompatible Qt backend from the user's shell.
+        // Sigil's Windows platform plugin is deployed in the path above.
+        env.insert("QT_QPA_PLATFORM", "windows");
+        // Keep PySide6's own Qt configuration available.  The native build
+        // ships the matching Qt plugins beside Sigil; forcing
+        // PYSIDE_DISABLE_INTERNAL_QT_CONF here makes QApplication fail to
+        // initialize the Windows platform plugin in the bundled runtime.
         // Prepend Sigil program directory to PATH so the bundled interpreter
         // can find the correct Qt libs (for PyQt5/PySide6) and the Python dll.
         env.insert("PATH", QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + PATH_LIST_DELIM + env.value("PATH")));
+
+        // ChessBook Studio's Python modules are deployed beside the bundled
+        // interpreter in python3lib.  Plugin processes do not inherit the
+        // embedded interpreter's sys.path, so expose that directory explicitly
+        // to the standard Sigil plugin launcher.
+        const QString chessbook_python_path = QDir::toNativeSeparators(
+            QCoreApplication::applicationDirPath() + "/python3lib");
+        env.insert("PYTHONPATH", chessbook_python_path + PATH_LIST_DELIM + env.value("PYTHONPATH"));
     }
     //Whether bundled or external, set working dir to the directory of the interpreter being used.
     m_process.setWorkingDirectory(QDir::toNativeSeparators(QFileInfo(m_enginePath).absolutePath()));
@@ -438,6 +466,37 @@ void PluginRunner::pluginFinished(int exitcode, QProcess::ExitStatus exitstatus)
 {
     if (exitstatus == QProcess::CrashExit) {
         ui.textEdit->append(tr("Launcher process crashed"));
+        // ChessBook: the bare sentence hid the one fact that names the cause.
+        // On Windows the exit code of a crashed process is the NTSTATUS.
+        const quint32 status = static_cast<quint32>(exitcode);
+        QString meaning;
+        if (status == 0xC0000005u) {
+            meaning = tr("access violation (memory corruption, often a Qt/DLL mismatch)");
+        } else if (status == 0xC0000409u) {
+            meaning = tr("fail-fast abort (e.g. a Qt widget created before QApplication)");
+        } else if (status == 0xC000013Au) {
+            meaning = tr("terminated by Ctrl+C or the console closing");
+        } else if (status == 0xC0000135u || status == 0xC0000139u) {
+            meaning = tr("a DLL or entry point could not be found");
+        } else if (status == 0xE0434352u) {
+            meaning = tr("unhandled .NET exception");
+        }
+        const QString hex = QString::number(status, 16).rightJustified(8, QChar('0')).toUpper();
+        QString line = tr("Exit code: %1 (0x%2)").arg(exitcode).arg(hex);
+        if (!meaning.isEmpty()) {
+            line += QString(" %1 %2").arg(QChar(0x2014)).arg(meaning);
+        }
+        ui.textEdit->append(line);
+        const QByteArray stderr_tail = m_process.readAllStandardError();
+        if (!stderr_tail.isEmpty()) {
+            ui.textEdit->append(QString::fromUtf8(stderr_tail));
+        }
+        QString data_root = qEnvironmentVariable("APPDATA");
+        if (data_root.isEmpty()) {
+            data_root = QDir::homePath();
+        }
+        ui.textEdit->append(tr("Plugins written for ChessBook Studio leave a crash log in %1")
+                                .arg(QDir::toNativeSeparators(data_root + "/ChessBook Studio")));
         m_result = "crashed";
     }
     // launcher exiting properly does not mean target plugin succeeded or failed
@@ -958,7 +1017,8 @@ bool PluginRunner::addFiles(const QStringList &files)
         } else if (resource->Type() == Resource::SVGResourceType) {
             SVGResource *svg_resource = qobject_cast<SVGResource *>(resource);
             svg_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
-        } else if (resource->Type() == Resource::MiscTextResourceType) {
+        } else if (resource->Type() == Resource::MiscTextResourceType ||
+                   resource->Type() == Resource::PgnResourceType) {   // ChessBook
             MiscTextResource *misctext_resource = qobject_cast<MiscTextResource *>(resource);
             misctext_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
         } else if (resource->Type() == Resource::XMLResourceType) {
@@ -1034,7 +1094,8 @@ bool PluginRunner::modifyFiles(const QStringList &files)
                 SVGResource *svg_resource = qobject_cast<SVGResource *> (resource);
                 svg_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
 
-            } else if (resource->Type() == Resource::MiscTextResourceType) {
+            } else if (resource->Type() == Resource::MiscTextResourceType ||
+                   resource->Type() == Resource::PgnResourceType) {   // ChessBook
 
                 MiscTextResource *misctext_resource = qobject_cast<MiscTextResource *> (resource);
                 misctext_resource->SetText(Utility::ReadUnicodeTextFile(inpath));

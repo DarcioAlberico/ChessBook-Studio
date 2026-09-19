@@ -12,5 +12,6 @@
         <file>get_ancestor_attribute.js</file>
         <file>set_ancestor_attribute.js</file>
         <file>get_parent_tags.js</file>
+        <file>chessbook_preview.js</file>
     </qresource>
 </RCC>

@@ -1,0 +1,5 @@
+[Event "Line Comments"]
+[Result "*"]
+
+1. e4 ; this is a comment to end of line
+e5 2. Nf3 *

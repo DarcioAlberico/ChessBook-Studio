@@ -35,7 +35,21 @@ site_packages = [ ('lxml', 'd'),
                   ('dulwich', 'd'),
                   ('css_parser', 'd'),
                   ('webencodings', 'd'), # needed by html5lib
-                  ('chardet', 'd')]
+                  ('chardet', 'd'),
+                  # ChessBook Studio. This list is what gets *packaged*;
+                  # winreqs.txt is only what pip installs into the build
+                  # environment. Adding a dependency to winreqs.txt and not
+                  # here produces an installer that omits it -- the program
+                  # runs in a development tree, where the packages are on the
+                  # system Python, and every chess feature raises ImportError
+                  # on a clean install.
+                  ('chess', 'd'),
+                  ('fontTools', 'd'),
+                  ('numpy', 'd'),
+                  # numpy's compiled BLAS lives beside the package, not inside
+                  # it. Without this directory numpy imports and then fails on
+                  # the first array operation.
+                  ('numpy.libs', 'd')]
 
 
 if include_pyside6:
@@ -164,14 +178,43 @@ def copy_python():
                 ignore=ignore_lib)
 
 
+# ChessBook Studio. Packages that must keep their doc strings.
+#
+# Everything here is byte-compiled with optimize=2, which strips doc strings.
+# numpy cannot survive that: its `_core` calls `add_docstring` at import time
+# and raises `TypeError: argument docstring of add_docstring should be a str`
+# when the string it was given is gone. The failure is at *import*, so a
+# packaged build has no working numpy at all -- and no image recognition,
+# which is what numpy is here for.
+#
+# Upstream already meets this problem with Pillow and solves it by editing
+# Pillow's source (see patch_pillow_init below). That does not scale to numpy,
+# where the doc strings are load-bearing across the package. Compiling these
+# few at optimize=0 keeps the fix to the packages that need it and leaves the
+# rest of the tree exactly as upstream compiles it.
+KEEP_DOCSTRINGS = ('numpy',)
+
+
+def _keeps_docstrings(path):
+    """True when *path* is inside a package that needs its doc strings."""
+    parts = os.path.normpath(path).split(os.sep)
+    if 'site-packages' not in parts:
+        return False
+    index = parts.index('site-packages') + 1
+    if index >= len(parts):
+        return False
+    return parts[index].split('.')[0] in KEEP_DOCSTRINGS
+
+
 def compile_libs():
     for x in os.walk(lib_dir):
         for f in x[-1]:
             if f.endswith('.py'):
                 y = os.path.join(x[0], f)
                 rel = os.path.relpath(y, lib_dir)
+                level = 0 if _keeps_docstrings(y) else 2
                 try:
-                    py_compile.compile(y, cfile=y+'c',dfile=rel, doraise=True, optimize=2)
+                    py_compile.compile(y, cfile=y+'c',dfile=rel, doraise=True, optimize=level)
                     os.remove(y)
                     z = y+'o'
                     if os.path.exists(z):

@@ -1,0 +1,77 @@
+{
+  "id": "chess-maya",
+  "display_name": "Chess Maya",
+  "family": "Chess Maya",
+  "source_file": "Chess Maya.ttf",
+  "symbol_encoded": false,
+  "license": "unverified - confirm before redistributing",
+  "bundled": false,
+  "squares": {
+    "light": {
+      "empty": " ",
+      "P": "p",
+      "N": "n",
+      "B": "b",
+      "R": "r",
+      "Q": "q",
+      "K": "k",
+      "p": "o",
+      "n": "m",
+      "b": "v",
+      "r": "t",
+      "q": "w",
+      "k": "l"
+    },
+    "dark": {
+      "empty": "+",
+      "P": "P",
+      "N": "N",
+      "B": "B",
+      "R": "R",
+      "Q": "Q",
+      "K": "K",
+      "p": "O",
+      "n": "M",
+      "b": "V",
+      "r": "T",
+      "q": "W",
+      "k": "L"
+    }
+  },
+  "border": {
+    "thick": {
+      "top": "\"",
+      "bottom": "(",
+      "left": "$",
+      "right": "%",
+      "top_left": "!",
+      "top_right": "#",
+      "bottom_left": "/",
+      "bottom_right": ")"
+    },
+    "thin": {
+      "top": "2",
+      "bottom": "8",
+      "left": "4",
+      "right": "5",
+      "top_left": "1",
+      "top_right": "3",
+      "bottom_left": "7",
+      "bottom_right": "9"
+    }
+  },
+  "metrics": {
+    "line_height": 1.0,
+    "letter_spacing": 0
+  },
+  "derivation": {
+    "confidence": 1.0,
+    "scores": {
+      "renders": 1.0,
+      "dark_is_shaded": 1.0,
+      "black_is_filled": 1.0,
+      "glyphs_distinct": 1.0
+    },
+    "notes": []
+  }
+}

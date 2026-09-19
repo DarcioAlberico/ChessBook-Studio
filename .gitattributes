@@ -1,0 +1,23 @@
+# Normalize to LF in the repository; check out with native endings only where
+# a tool requires it. Keeps diffs against upstream Sigil clean on Windows.
+* text=auto eol=lf
+
+*.sln    text eol=crlf
+*.vcxproj text eol=crlf
+*.bat    text eol=crlf
+*.cmd    text eol=crlf
+
+*.png    binary
+*.jpg    binary
+*.gif    binary
+*.ico    binary
+*.icns   binary
+*.ttf    binary
+*.ttc    binary
+*.otf    binary
+*.woff   binary
+*.woff2  binary
+*.zip    binary
+*.epub   binary
+*.pdf    binary
+*.npz    binary

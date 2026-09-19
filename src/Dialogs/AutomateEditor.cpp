@@ -370,7 +370,11 @@ void AutomateEditor::loadToolElements()
          "UseStandardFileExtensions" << "UseStandardFileExtensions" << tr("Rename files to use standard file extensions for their media type.") <<
          "UpdateManifestProperties" << "UpdateManifestProperties" << tr("Update Epub3 OPF Manifest properties.") <<
          "ValidateStylesheetsWithW3C" << "ValidateStylesheetsWithW3C" << tr("Validate All Stylesheets with W3C in external browser.") <<
-         "WellFormedCheckEpub" << "WellFormedCheckEpub" << tr("Perform a basic Well-Formed Check on Epub XHtml files.");
+         "WellFormedCheckEpub" << "WellFormedCheckEpub" << tr("Perform a basic Well-Formed Check on Epub XHtml files.") <<
+         // ChessBook Studio
+         "ChessValidate" << "ChessValidate" << tr("Check the chess in the book: illegal moves, diagrams that do not match the line, broken diagram links.") <<
+         "ChessRegenerateDiagrams" << "ChessRegenerateDiagrams" << tr("Render every diagram again with the book's current settings.") <<
+         "ChessRebuildBook" << "ChessRebuildBook" << tr("Rebuild the chapters, diagrams and indexes from the PGN the book carries.");
     for (int i = 0; i < data.count(); i++) {
         QString name = data.at(i++);
         QString code = data.at(i++);

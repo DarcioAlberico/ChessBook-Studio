@@ -58,6 +58,7 @@
 #include "Dialogs/ClipEditor.h"
 #include "Misc/CSSHighlighter.h"
 #include "Misc/JSONHighlighter.h"
+#include "Misc/PgnHighlighter.h"
 #include "Misc/SettingsStore.h"
 #include "Misc/SpellCheck.h"
 #include "Misc/HTMLSpellCheck.h"
@@ -123,6 +124,8 @@ CodeViewEditor::CodeViewEditor(HighlighterType high_type, bool check_spelling, Q
         m_Highlighter = new CSSHighlighter(this);
     } else if (high_type == CodeViewEditor::Highlight_JSON) {
         m_Highlighter = new JSONHighlighter(this);
+    } else if (high_type == CodeViewEditor::Highlight_PGN) {
+        m_Highlighter = new PgnHighlighter(this);
     } else {
         m_Highlighter = NULL;
     }
@@ -2397,6 +2400,7 @@ void CodeViewEditor::RehighlightDocument()
         // XHTMLHighlighter* xhl = qobject_cast<XHTMLHighlighter*>(m_Highlighter);
         CSSHighlighter* chl = qobject_cast<CSSHighlighter*>(m_Highlighter);
         JSONHighlighter* jhl = qobject_cast<JSONHighlighter*>(m_Highlighter);
+        PgnHighlighter* phl = qobject_cast<PgnHighlighter*>(m_Highlighter);
         document()->blockSignals(true);
         if (xhl) {
             xhl->do_rehighlight();
@@ -2404,6 +2408,8 @@ void CodeViewEditor::RehighlightDocument()
             chl->do_rehighlight();
         } else if (jhl) {
             jhl->do_rehighlight();
+        } else if (phl) {
+            phl->do_rehighlight();
         }
         document()->blockSignals(false);
     }

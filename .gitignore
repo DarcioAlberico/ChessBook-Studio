@@ -48,3 +48,20 @@ chessbook/tests/corpus/**/*.large
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ChessBook: local verification artefacts
+chessbook/tests/_*.png
+chessbook/dist/
+
+# A UCI engine unpacked beside the checkout for local testing. ChessBook does
+# not ship one -- see chessbook/ROADMAP.md, Phase 6 -- and committing somebody's
+# 70 MB Stockfish build into a fork of an EPUB editor helps nobody.
+stockfish*/
+aqtinstall.log
+
+# Preview harness build output
+chessbook/dist/
+*.spec
+
+# Sample books are built by chessbook/tools/build_samples.py, not committed.
+chessbook/samples/_built/

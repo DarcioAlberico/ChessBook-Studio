@@ -339,6 +339,7 @@ QString AllFilesWidget::GetType(Resource *resource)
             break;
         }
 
+        case Resource::PgnResourceType:   // ChessBook
         case Resource::MiscTextResourceType:
         case Resource::TextResourceType: {
             type = "Text";

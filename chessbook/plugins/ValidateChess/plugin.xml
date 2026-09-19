@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+<name>ValidateChess</name>
+<type>validation</type>
+<author>ChessBook Studio</author>
+<description>Check the chess in the book: illegal moves, diagrams that do not match the line, broken diagram links, results and ECO codes that contradict the moves, and fonts used but not embedded.</description>
+<engine>python3.4</engine>
+<version>0.1.0</version>
+<autostart>false</autostart>
+<autoclose>false</autoclose>
+<oslist>osx,win,unx</oslist>
+</plugin>

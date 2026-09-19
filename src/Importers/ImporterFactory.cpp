@@ -25,6 +25,7 @@
 #include "Importers/ImportEPUB.h"
 #include "Importers/ImportHTML.h"
 #include "Importers/ImportTXT.h"
+#include "Importers/ImportPGN.h"   // ChessBook
 #include "sigil_constants.h"
 #include "sigil_exception.h"
 
@@ -32,7 +33,8 @@
 ImporterFactory::ImporterFactory()
     : m_importer_html(NULL),
       m_importer_epub(NULL),
-      m_importer_txt(NULL)
+      m_importer_txt(NULL),
+      m_importer_pgn(NULL)   // ChessBook
 {
 }
 
@@ -48,6 +50,9 @@ ImporterFactory::~ImporterFactory()
     }
     if (m_importer_txt) {
         delete m_importer_txt;
+    }
+    if (m_importer_pgn) {   // ChessBook
+        delete m_importer_pgn;
     }
 }
 
@@ -71,6 +76,15 @@ Importer *ImporterFactory::GetImporter(const QString &filename)
             m_importer_txt = new ImportTXT(filename);
         }
         return m_importer_txt;
+    }
+
+    // ChessBook: a chess game file opens as a book -- the core builds one and
+    // ImportPGN hands it to the EPUB importer.
+    if ((extension == "pgn")) {
+        if (!m_importer_pgn) {
+            m_importer_pgn = new ImportPGN(filename);
+        }
+        return m_importer_pgn;
     }
 
     if ((extension == "epub")) {

@@ -322,12 +322,33 @@ class RenderOptions:
 `render/svg.py`
 
 - SVG 1.1 auto-contido, sem `<image>` externo, sem script
-- Peças como `<path>` (conjuntos vetoriais próprios ou derivados de fontes livres) — **não** `<text>` com fonte, para não depender de `@font-face` no leitor
-- `viewBox` fixo `0 0 360 360` + `width`/`height` em `mm` no wrapper
-- Peso alvo: **< 6 KB** por diagrama após otimização
-- Otimização própria: coordenadas com 2 casas decimais, `<defs>` + `<use>` para peças repetidas (um `<path>` por tipo de peça, reutilizado). Um diagrama da posição inicial cai de ~18 KB para ~4 KB
-- Acessibilidade: `<title>` com a FEN, `<desc>` com descrição textual da posição; `role="img"` e `aria-label` no `<img>` que o referencia
+- Peças como geometria vetorial própria — **não** `<text>` com fonte, para não depender de `@font-face` no leitor
+- `viewBox` com o tabuleiro de 360 unidades mais as margens de coordenadas, borda e marcador
+- Otimização: `<defs>` + `<use>` (uma definição por tipo de peça, reutilizada), atributos de preenchimento e traço herdados do grupo e da raiz, coordenadas com 2 casas decimais
+- Acessibilidade: `<title>` curto, `<desc>` com a posição descrita em palavras (`Brancas: Re1; Dd1; …`), `role="img"` + `aria-label`, e `alt_text` pronto para o `<img>`
 - Escrito como recurso `image/svg+xml` no manifest — o Sigil já tem `SVGResource`
+
+#### Orçamento de bytes — medido, não estimado
+
+A meta original de "< 6 KB por diagrama" foi fixada antes de o conjunto de peças
+existir. Os números reais, sobre 1.000 posições de partidas aleatórias:
+
+| Métrica | Medido | Meta |
+|---|---|---|
+| Mediana | 2,2 KB | < 3 KB |
+| p95 | 5,9 KB | < 6 KB |
+| Pior caso realista (32 peças) | 6,5 KB | < 7 KB |
+| Pior caso absoluto (32 peças + coordenadas + borda dupla) | 8,2 KB | < 8,5 KB |
+| 1.000 diagramas | 0,31 s | < 20 s |
+
+Dois custos são deliberados e **não** devem ser cortados para atingir um número:
+
+1. **`href` e `xlink:href` juntos** em cada `<use>` (~590 bytes num tabuleiro
+   cheio). SVG 1.1 exige o segundo, SVG 2 o primeiro, e os leitores de EPUB
+   cobrem as duas gerações. Um diagrama em branco custa mais que 590 bytes.
+   Desativável por projeto via `compat_xlink`.
+2. **`<desc>` com a posição descrita** (~250 bytes). É o único acesso que um
+   leitor de tela tem ao diagrama.
 
 ### 5.3 Backend B — Fonte de xadrez (modo editorial)
 
@@ -451,10 +472,11 @@ Configurável por projeto: `strict-font`, `font-with-svg-fallback`
 
 ### 5.7 Requisitos não funcionais
 
-- Renderizar 1.000 diagramas SVG em **< 20 s**
+- Renderizar 1.000 diagramas SVG em **< 20 s** — medido: 0,31 s
 - Cache por FEN+opções: `sha1(fen|opts)` → arquivo. Diagramas repetidos não duplicam no EPUB
 - Determinismo: mesma entrada → bytes idênticos (essencial para diffs e checkpoints do Sigil)
-- Nomeação: `dg_0001.svg`, sequencial e estável entre builds
+- Nomeação: `dg_<cache_key>.svg` — derivada do conteúdo, não sequencial, para que
+  inserir um diagrama no meio do livro não renomeie todos os seguintes
 
 ---
 

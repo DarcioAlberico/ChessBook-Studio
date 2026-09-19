@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+<name>ImportPGN</name>
+<type>input</type>
+<author>ChessBook Studio</author>
+<description>Build an EPUB from a PGN file, one chapter per game, with diagrams.</description>
+<engine>python3.4</engine>
+<version>0.1.0</version>
+<autostart>false</autostart>
+<autoclose>false</autoclose>
+<oslist>osx,win,unx</oslist>
+</plugin>
