@@ -336,24 +336,13 @@ def _comment_values(game: Game) -> list[str]:
     return values
 
 
-def apply_translations(games: Iterable[Game], translations: dict[str, str]) -> int:
-    """Write *translations* into the games in place; returns comments changed."""
-    changed = 0
+def apply_translations(games: Iterable[Game], translations: dict[str, str]) -> None:
+    """Write *translations* into the games in place."""
     for game in games:
-        for attribute in ("comment_before", "comment_after"):
-            changed += _assign(game, attribute, translations)
-        for move in game.all_moves():
+        for owner in (game, *game.all_moves()):
             for attribute in ("comment_before", "comment_after"):
-                changed += _assign(move, attribute, translations)
-    return changed
-
-
-def _assign(owner: object, attribute: str, translations: dict[str, str]) -> int:
-    value = getattr(owner, attribute)
-    if value and value in translations and translations[value] != value:
-        setattr(owner, attribute, translations[value])
-        return 1
-    return 0
+                value = getattr(owner, attribute)
+                setattr(owner, attribute, translations.get(value, value))
 
 
 def translate_texts(

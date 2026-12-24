@@ -1,5 +1,6 @@
 import io
 import urllib.error
+import urllib.parse
 
 import pytest
 
@@ -255,3 +256,79 @@ def test_a_clean_run_reports_only_the_totals(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert "Blocos distintos: 1" in text
     assert not any(word in text for word in ("ABORTADA", "FALHAS", "AVISOS"))
+
+
+def _sent(monkeypatch, translator, answer, text="A ⟦0⟧ < B"):
+    """The answer *translator* gives, and the form it sent to get it."""
+    sent = []
+
+    def fetch(request, *_args, **_kwargs):
+        sent.append(request)
+        return answer
+
+    monkeypatch.setattr(service, "_fetch_json", fetch)
+    monkeypatch.setattr(service.time, "sleep", lambda _seconds: None)
+    result = translator(text)
+    (request,) = sent
+    form = {key: value[0] for key, value in urllib.parse.parse_qs(request.data.decode()).items()}
+    return result, request, form
+
+
+@pytest.mark.parametrize(("source", "expected"), [("en-US", "EN"), ("auto", None), ("", None)])
+def test_what_deepl_is_asked(monkeypatch, source, expected):
+    answer = {"translations": [{"text": 'Um <x i="0"/> &lt; B'}]}
+    result, request, form = _sent(
+        monkeypatch, service.DeepLTranslator(source, "pt-BR", key="k:fx"), answer
+    )
+    assert result == "Um ⟦0⟧ < B"
+    assert request.full_url == "https://api-free.deepl.com/v2/translate"
+    assert form["text"] == 'A <x i="0"/> &lt; B'
+    assert form["target_lang"] == "PT-BR"
+    assert form.get("source_lang") == expected
+
+
+@pytest.mark.parametrize(("source", "expected"), [("en-US", "en"), ("auto", None), ("", None)])
+def test_what_google_cloud_is_asked(monkeypatch, source, expected):
+    answer = {"data": {"translations": [{"translatedText": "Um ⟦0⟧ < B"}]}}
+    result, _, form = _sent(
+        monkeypatch, service.GoogleCloudTranslator(source, "pt-BR", key="k"), answer
+    )
+    assert result == "Um ⟦0⟧ < B"
+    assert (form["q"], form["target"], form.get("source")) == ("A ⟦0⟧ < B", "pt", expected)
+
+
+def test_what_the_free_google_service_is_asked(monkeypatch):
+    answer = [[["Um ", "A "], None, [None, "x"], ["dois", "B"]]]
+    result, _, form = _sent(monkeypatch, GoogleTranslator("", "pt"), answer)
+    assert result == "Um dois"
+    assert (form["sl"], form["tl"], form["q"]) == ("auto", "pt", "A ⟦0⟧ < B")
+
+
+@pytest.mark.parametrize(
+    ("attempt", "status", "centre"), [(1, 503, "base"), (2, 503, "double"), (1, 429, "429")]
+)
+def test_each_retry_waits_longer(monkeypatch, attempt, status, centre):
+    monkeypatch.setattr(service.random, "uniform", lambda low, high: (low + high) / 2)
+    expected = {
+        "base": service.RETRY_BASE_SECONDS,
+        "double": 2 * service.RETRY_BASE_SECONDS,
+        "429": service.RETRY_BASE_429_SECONDS,
+    }[centre]
+    assert service.retry_delay(attempt, status) == min(expected, service.RETRY_MAX_SECONDS)
+    assert service.retry_delay(50, status) == service.RETRY_MAX_SECONDS
+
+
+def test_a_slower_pace_waits_longer(monkeypatch):
+    monkeypatch.setattr(service.random, "uniform", lambda low, _high: low)
+    pacer = RequestPacer()
+    pacer.multiplier = 4.0
+    assert pacer.next_delay() == service.BASE_DELAY[0] * 4
+
+
+@pytest.mark.parametrize("code, name", [("pt-BR", "pt-br"), ("de-AT", "de"), ("xx", "xx")])
+def test_language_names_fall_back_to_the_main_language(code, name):
+    assert service.language_name(code) == service.LANGUAGE_NAMES.get(name, "xx")
+
+
+def test_the_glossary_hint_is_limited():
+    assert len(service._glossary_hint("pt", limit=2).split(", ")) == 2

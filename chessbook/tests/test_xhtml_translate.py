@@ -1,4 +1,10 @@
-from sigil_chess.core.comment_translate import TranslationServiceError
+import pytest
+
+from sigil_chess.core.comment_translate import (
+    TranslationIntegrityError,
+    TranslationReport,
+    TranslationServiceError,
+)
 from sigil_chess.core.glossary import Rule
 from sigil_chess.core.xhtml_translate import (
     chess_token_pattern,
@@ -8,7 +14,9 @@ from sigil_chess.core.xhtml_translate import (
     parse_xhtml,
     prepare_document,
     serialize,
+    took_effect,
     translate_documents,
+    verify_markup,
 )
 
 DOC = """<?xml version="1.0" encoding="utf-8"?>
@@ -328,3 +336,53 @@ def test_language_is_set_when_something_was_translated():
     results, report = translate_documents([document], lambda text: text.replace("One.", "Um."), source="en", target="pt")
     assert '<html lang="pt">' in results["c.xhtml"]
     assert report.translated == 1
+
+
+@pytest.mark.parametrize("text", [
+    "loose <p>open <b>twice <i>x</b> after",
+    "<p>a <!-- note --> b</q></p> tail",
+    "<p>only",
+    "text",
+    "",
+    "<p a='1' b=2 c>x</p>",
+])
+def test_damaged_markup_still_comes_back_as_it_was(text):
+    assert serialize(parse_xhtml(text)) == text
+
+
+def test_what_follows_damaged_markup_stays_where_it_stood():
+    paragraph = parse_xhtml("<p>a <!-- note --> b</q> tail").children[0]
+    assert "".join(serialize(child) for child in paragraph.children) == "a <!-- note --> b</q> tail"
+
+
+def test_a_regional_language_code_means_its_language():
+    assert chess_token_pattern("pt-BR").fullmatch("Cf3")
+    assert not chess_token_pattern("fr").fullmatch("Bf3x")
+    assert in_source_script("Привет", "ru-RU")
+    assert not in_source_script("Hello", "ru-RU")
+
+
+@pytest.mark.parametrize(("token", "converted"), [
+    ("Nf3!?", "Cf3!?"), ("Rxe8+", "Txe8+"), ("e8=Q", "e8=D"),
+    ("0-0", "0-0"), ("O-O-O!", "O-O-O!"), ("12.", "12."), ("e4", "e4"),
+    ("$14", "$14"), ("[%cal Ge2e4]", "[%cal Ge2e4]"), ("!?", "!?"), ("Zf3", "Zf3"),
+])
+def test_only_piece_letters_are_converted(token, converted):
+    assert convert_notation(token, "en", "pt") == converted
+    assert convert_notation(token, "en", "en") == token
+
+
+def test_tags_have_to_nest_as_they_did():
+    kinds = ["open", "open", "close", "close"]
+    verify_markup("⟦0⟧a ⟦1⟧b⟦2⟧ c⟦3⟧", kinds)
+    for order in ((0, 1, 3, 2), (1, 0, 2, 3), (2, 0, 1, 3), (0, 2, 1, 3), (3, 1, 2, 0)):
+        with pytest.raises(TranslationIntegrityError):
+            verify_markup(" x ".join(f"⟦{index}⟧" for index in order), kinds)
+
+
+@pytest.mark.parametrize(("translated", "cached", "aborted", "expected"), [
+    (1, 0, False, True), (0, 1, False, True), (0, 0, False, False), (3, 0, True, False),
+])
+def test_only_a_finished_run_that_translated_counts(translated, cached, aborted, expected):
+    report = TranslationReport(total=3, translated=translated, cached=cached, aborted=aborted)
+    assert took_effect(report) is expected

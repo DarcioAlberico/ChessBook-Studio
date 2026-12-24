@@ -16,6 +16,7 @@
 - Tradutores: resposta vazia, truncada ou com marcação alterada nunca substitui
   o texto nem entra na memória; `dc:language` só muda com o livro inteiro
   traduzido.
+- Um `}` a mais no PGN não congela mais o programa quando o cursor passa dele.
 - Um lance ilegível no fim da partida, ou dois seguidos, também é acusado; antes a
   análise podia regravar a partida sem eles.
 - "Ler diagrama da imagem" numa imagem do livro cumpre "Substituir a imagem"; a

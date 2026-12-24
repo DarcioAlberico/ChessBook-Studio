@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 import pytest
 
 from sigil_chess.core.comment_translate import (
@@ -11,6 +13,7 @@ from sigil_chess.core.comment_translate import (
     protect_chess_text,
     restore_chess_text,
     split_batch,
+    split_long_text,
     translate_comment,
     translate_game_comments,
     translate_games,
@@ -333,3 +336,60 @@ def test_translate_games_writes_partial_work_before_aborting():
 
     assert games[0].comment_before == "Comece com Rf6"
     assert games[0].moves[0].comment_after == "better Rf6"
+
+
+LONG = "One two. Three four five; six! Seveneightnineten⟦0⟧eleven ⟦1⟧ twelve? End"
+
+
+@pytest.mark.parametrize("limit", range(4, len(LONG) + 2))
+def test_long_text_is_cut_within_the_limit_and_nothing_is_lost(limit):
+    pieces = split_long_text(LONG, limit)
+    assert all(0 < len(piece) <= limit for piece in pieces)
+    assert "".join(pieces).replace(" ", "") == LONG.replace(" ", "")
+    for sentinel in ("⟦0⟧", "⟦1⟧"):
+        assert sum(sentinel in piece for piece in pieces) == 1
+
+
+def test_long_text_is_cut_where_it_reads_best():
+    assert split_long_text("One. Two. Three", 9) == ["One. Two.", "Three"]
+    assert split_long_text("One. Two. Three", 8) == ["One.", "Two.", "Three"]
+    assert split_long_text("alpha beta gamma", 10) == ["alpha beta", "gamma"]
+    assert split_long_text("One. Two", 0) == ["One. Two"]
+    assert split_long_text("ab", 1) == ["a", "b"]
+
+
+@pytest.mark.parametrize("limit", range(1, 30))
+def test_batches_are_as_full_as_the_limit_allows(limit):
+    texts = ["aaaa", "bbbbbbbb", "c", "dd", "eeeeeeeeeeee", "f", "ggg", "h"]
+    groups = batch_groups(texts, limit)
+    assert [index for group in groups for index in group] == list(range(len(texts)))
+
+    def size(group):
+        return len(join_batch([texts[index] for index in group]))
+
+    assert all(size(group) <= limit or len(group) == 1 for group in groups)
+    assert all(size([*one, two[0]]) > limit for one, two in pairwise(groups))
+
+
+@pytest.mark.parametrize("failing", ["First", "Second", "Third"])
+def test_a_long_comment_with_one_lost_piece_stays_whole_in_the_original(failing):
+    long_text = "First part here. Second part here. Third part here."
+
+    def service(text):
+        if failing in text:
+            raise TranslationServiceError("HTTP 500")
+        return text.upper()
+
+    translations, report = translate_texts(
+        [long_text, "Rest"], service, max_batch_chars=18, max_consecutive_failures=9
+    )
+    assert translations == {"Rest": "REST"}
+    assert [failure.text for failure in report.failures] == [long_text]
+    assert (report.translated, report.failed) == (1, 1)
+
+
+def test_a_long_comment_comes_back_in_order():
+    long_text = "First part here. Second part here. Third part here."
+    translations, report = translate_texts([long_text], str.upper, max_batch_chars=18)
+    assert translations == {long_text: long_text.upper()}
+    assert report.requests == 3

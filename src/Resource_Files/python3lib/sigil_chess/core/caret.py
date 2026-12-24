@@ -213,7 +213,6 @@ def _replay(movetext: str, *, start_fen: str, game_index: int) -> CaretPosition:
     last_san = ""
     #: Parallel to `stack`: the move that was showing before each `(`.
     san_stack: list[str] = []
-    start_ply = len(board.move_stack)
 
     for token in _tokens(movetext):
         if token == "(":
@@ -244,7 +243,7 @@ def _replay(movetext: str, *, start_fen: str, game_index: int) -> CaretPosition:
             return CaretPosition(
                 fen=board.fen(),
                 game_index=game_index,
-                ply=len(board.move_stack) - start_ply,
+                ply=len(board.move_stack),
                 san=last_san,
                 in_variation=bool(stack),
                 unread_token=token,
@@ -255,7 +254,7 @@ def _replay(movetext: str, *, start_fen: str, game_index: int) -> CaretPosition:
     return CaretPosition(
         fen=board.fen(),
         game_index=game_index,
-        ply=len(board.move_stack) - start_ply,
+        ply=len(board.move_stack),
         san=last_san,
         in_variation=bool(stack),
     )
@@ -300,8 +299,10 @@ def _tokens(movetext: str) -> list[str]:
         elif char in "()":
             tokens.append(char)
             index += 1
-        elif char == "<" or char == ">":
-            index += 1  # reserved by the standard, never carries a move
+        elif char in "<>}":
+            # Two are reserved by the standard; the third closes a comment that
+            # is not open, as nested braces in a comment leave behind.
+            index += 1
         else:
             end = index
             while end < length and not movetext[end].isspace() and movetext[end] not in "(){};":

@@ -246,3 +246,29 @@ def test_bridge_tolerates_a_missing_offset():
     reply = json.loads(caret_position_json(json.dumps({"text": SIMPLE})))
     assert reply["ok"] is True
     assert reply["fen"] == STARTING_FEN
+
+
+@pytest.mark.parametrize(
+    ("movetext", "san", "ply"),
+    [
+        ("1. e4 {a {nested} note} e5", "e4", 1),  # "note" is where reading stops
+        ("1. e4 } e5", "e5", 2),
+        ("1. e4 <reserved", "e4", 1),
+        ("1. e4 ; e5", "e4", 1),  # the comment runs to the end of the text
+        ("1. e4 ;\ne5", "e5", 2),
+        ("% e4\n1. d4", "d4", 1),
+        ("1. d4\n% d5", "d4", 1),
+        ("1. e4 %x\ne5", "e4", 1),  # only the first column escapes a line
+        ("1. e4 {open", "e4", 1),
+        ("1. e4 {}e5", "e5", 2),
+        ("1. e4 $1 e5 1/2-1/2", "e5", 2),
+        ("1. e4 e5 2. Ke3", "e5", 2),
+    ],
+)
+def test_the_last_move_read_and_its_number(movetext, san, ply):
+    found = resolve_caret(movetext, len(movetext))
+    assert (found.san, found.ply) == (san, ply)
+
+
+def test_a_negative_offset_is_the_beginning():
+    assert resolve_caret("1. e4 e5", -3).ply == 0
