@@ -371,29 +371,24 @@ def _find_unparsed_tokens(text: str) -> list[str]:
     stripped = _MOVE_NUMBER_RE.sub(" ", stripped)
     stripped = stripped.replace("(", " ").replace(")", " ")
 
-    tokens = stripped.split()
-    known_move = [bool(_SAN_TOKEN_RE.match(token)) for token in tokens]
+    # A prose-heavy book PGN can contain unmatched braces, so a chess-shaped
+    # word is not enough evidence that a move was lost: it has to stand where a
+    # move would, next to moves, the end of the text or another lost one. That
+    # catches ``1. e4 Qz9 Nf6`` and a garbled last move while ignoring a
+    # sentence such as ``... como em f2 no exemplo ...`` that leaked out.
     seen: list[str] = []
-    for position, token in enumerate(tokens):
-        if token in _NON_MOVE_TOKENS or _SAN_TOKEN_RE.match(token):
-            continue
-        # A prose-heavy book PGN can contain unmatched braces.  A plain word
-        # is not enough evidence that a move was lost; require it to be the
-        # single token between two recognizable moves.  This still catches
-        # ``1. e4 Qz9 Nf6`` and ``2. Nf3 Zzz Bc5`` while ignoring a sentence
-        # such as ``... como no exemplo ...`` that leaked out of a comment.
-        if (
-            position == 0
-            or position == len(tokens) - 1
-            or not known_move[position - 1]
-            or not known_move[position + 1]
-        ):
-            continue
-        if token != "%" and not _looks_like_lost_move(token):
-            continue
-        if token not in seen:
-            seen.append(token)
-    return seen
+    run: list[str] = []
+    after_move = True
+    for token in [*(t for t in stripped.split() if t not in _NON_MOVE_TOKENS), None]:
+        if token is None or _SAN_TOKEN_RE.match(token):
+            if after_move:
+                seen.extend(run)
+            run, after_move = [], True
+        elif token == "%" or _looks_like_lost_move(token):
+            run.append(token)
+        else:
+            run, after_move = [], False
+    return list(dict.fromkeys(seen))
 
 
 def _strip_brace_comments(text: str) -> str:

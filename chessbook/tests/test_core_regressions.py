@@ -305,3 +305,17 @@ def test_cyrillic_initials_are_initials():
     for name in ("Каспаров, Г.", "Каспаров, Гарри"):
         registry.add(name)
     assert [name.display for name in registry.all_names()] == ["Каспаров, Гарри"]
+
+
+@pytest.mark.parametrize(
+    "movetext",
+    [
+        "1. e4 e5 2. Nf3 Qz9",  # the last move
+        "1. e4 e5 2. Zz9 Qq8 3. Nf3",  # two in a row
+        "1. e4 e5 2. Nf3 Zz9 Qz9",  # both
+    ],
+)
+def test_a_lost_move_is_noticed_wherever_it_stands(movetext):
+    report = parse_pgn_text(f"{movetext} *\n")
+    assert report.to_dict()["lossless"] is False
+    assert "pgn.unparsed_token" in {issue.code for issue in report.issues}
