@@ -1,5 +1,7 @@
 """Tests for the online-translation preparation flow."""
 
+import base64
+
 import pytest
 
 from sigil_chess.core.game import Game
@@ -90,3 +92,9 @@ def test_a_snapshot_must_hold_headers():
     for payload in ("[]", "{}", "not json"):
         token = "CBS2_" + encode_header(payload).removeprefix("CBH2_")
         assert decode_snapshot(token) is None
+
+
+@pytest.mark.parametrize("value", ["Lição 1", "Ivanov", "A B"])
+def test_books_protected_by_an_older_version_are_still_restored(value):
+    token = "CBH1_" + base64.urlsafe_b64encode(value.encode("utf-8")).decode("ascii").rstrip("=")
+    assert decode_header(token) == value
