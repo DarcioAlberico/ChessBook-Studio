@@ -161,6 +161,10 @@ class Move:
     variations: list[list[Move]] = field(default_factory=list)
     diagram: DiagramRequest | None = None
     annotations: MoveAnnotations = field(default_factory=MoveAnnotations)
+    #: The same two things for ``comment_before``, which the opening move of a
+    #: variation carries: a ``{[#]}`` there asks for the position *before* it.
+    diagram_before: bool = False
+    annotations_before: MoveAnnotations = field(default_factory=MoveAnnotations)
 
     @property
     def move_number(self) -> int:
@@ -170,10 +174,6 @@ class Move:
     @property
     def is_white(self) -> bool:
         return self.ply % 2 == 1
-
-    @property
-    def has_variations(self) -> bool:
-        return bool(self.variations)
 
     def number_prefix(self, *, force: bool = False) -> str:
         """The move number as a book sets it.
@@ -208,6 +208,10 @@ class Move:
             payload["diagram"] = self.diagram.to_dict()
         if not self.annotations.is_empty:
             payload["annotations"] = self.annotations.to_dict()
+        if self.diagram_before:
+            payload["diagram_before"] = True
+        if not self.annotations_before.is_empty:
+            payload["annotations_before"] = self.annotations_before.to_dict()
         return payload
 
     @classmethod
@@ -229,6 +233,10 @@ class Move:
                 else None
             ),
             annotations=MoveAnnotations.from_dict(data.get("annotations") or {}),
+            diagram_before=bool(data.get("diagram_before")),
+            annotations_before=MoveAnnotations.from_dict(
+                data.get("annotations_before") or {}
+            ),
         )
 
 
@@ -255,6 +263,9 @@ class Game:
     #: it: the typesetter could only hang a diagram off a move. A real book
     #: turned up asking for it thirty times.
     start_diagram: bool = False
+
+    #: Markers from the opening comment, ``comment_before``.
+    annotations: MoveAnnotations = field(default_factory=MoveAnnotations)
 
     # -- Header conveniences ------------------------------------------------
 
@@ -306,9 +317,6 @@ class Game:
     def ply_count(self) -> int:
         return len(self.moves)
 
-    def main_line(self) -> list[Move]:
-        return list(self.moves)
-
     def walk(self) -> Iterator[tuple[Move, int]]:
         """Yield every move in the game with its variation depth.
 
@@ -323,12 +331,6 @@ class Game:
     def find_diagrams(self) -> list[tuple[Move, DiagramRequest]]:
         """Every point where a diagram was requested, in reading order."""
         return [(m, m.diagram) for m, _ in self.walk() if m.diagram is not None]
-
-    def positions(self) -> list[str]:
-        """Every FEN reached on the main line, starting position first."""
-        found = [self.start_fen] if self.start_fen else []
-        found.extend(m.fen_after for m in self.moves if m.fen_after)
-        return found
 
     # -- Serialization ------------------------------------------------------
 
@@ -351,6 +353,8 @@ class Game:
             payload["comment_after"] = self.comment_after
         if self.start_diagram:
             payload["start_diagram"] = True
+        if not self.annotations.is_empty:
+            payload["annotations"] = self.annotations.to_dict()
         return payload
 
     @classmethod
@@ -366,6 +370,7 @@ class Game:
             comment_before=data.get("comment_before", ""),
             comment_after=data.get("comment_after", ""),
             start_diagram=bool(data.get("start_diagram")),
+            annotations=MoveAnnotations.from_dict(data.get("annotations") or {}),
         )
 
 

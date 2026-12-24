@@ -113,6 +113,8 @@ _MARKER_RE = re.compile(r"\[%(\w+)\s*([^\]]*)\]")
 #: ChessBase's request for a diagram at this point.
 _DIAGRAM_RE = re.compile(r"\[#\]")
 _WHITESPACE_RE = re.compile(r"\s+")
+#: A run of letters, in any alphabet.
+_WORD_RE = re.compile(r"[^\W\d_]+")
 #: A blank line -- one or more empty (or whitespace-only) lines between two
 #: pieces of prose. Kept as a paragraph break where every other run of
 #: whitespace collapses to a space.
@@ -175,6 +177,15 @@ class ParseReport:
         return [i for i in self.issues if i.severity == WARNING]
 
     @property
+    def losses(self) -> list[ParseIssue]:
+        """The issues that left something in the source unread.
+
+        Writing the games back over the source would delete whatever these
+        point at, so whoever does that has to ask first.
+        """
+        return [i for i in self.issues if i.is_error or i.code == "pgn.unparsed_token"]
+
+    @property
     def game_count(self) -> int:
         return len(self.games)
 
@@ -184,6 +195,7 @@ class ParseReport:
             "issues": [i.to_dict() for i in self.issues],
             "encoding": self.encoding,
             "ok": self.ok,
+            "lossless": not self.losses,
             "game_count": self.game_count,
         }
 
@@ -216,16 +228,8 @@ def detect_encoding(data: bytes) -> str:
     # The embedded Python shipped with Sigil deliberately has a small
     # dependency footprint, so ``chardet`` is not guaranteed to be present.
     # Russian PGNs exported by older Windows chess software are commonly
-    # Windows-1251.  Falling straight through to CP1252 turns Cyrillic bytes
-    # into mojibake (and, for undefined CP1252 bytes, replacement characters).
-    # Prefer CP1251 when it produces a meaningful Cyrillic payload and CP1252
-    # does not.  This is intentionally conservative so ordinary Western
-    # European CP1252 files keep their existing behaviour.
-    cp1251_text = data.decode("cp1251")
-    cp1252_text = data.decode("cp1252", errors="replace")
-    cyrillic = sum("\u0400" <= char <= "\u052f" for char in cp1251_text)
-    cp1252_cyrillic = sum("\u0400" <= char <= "\u052f" for char in cp1252_text)
-    if cyrillic >= 3 and cp1252_cyrillic == 0:
+    # Windows-1251, and reading one as CP1252 produces mojibake.
+    if _reads_as_cyrillic(data):
         return "cp1251"
 
     try:
@@ -238,6 +242,27 @@ def detect_encoding(data: bytes) -> str:
         pass
 
     return "cp1252"
+
+
+def _reads_as_cyrillic(data: bytes) -> bool:
+    """True when *data*, read as Windows-1251, is made of Russian words.
+
+    Counting Cyrillic letters cannot decide this: every accented letter of a
+    Western file is a Cyrillic one in CP1251. Where they sit does. An accented
+    Latin letter lands inside a Latin word (``São`` reads as ``S``, a Cyrillic
+    letter, ``o``), while Russian words are Cyrillic from end to end. One-letter
+    words (``é``, ``à``) say nothing either way.
+    """
+    russian = mixed = 0
+    for word in _WORD_RE.findall(data.decode("cp1251", errors="replace")):
+        cyrillic = sum("\u0400" <= char <= "\u052f" for char in word)
+        if len(word) < 2 or not cyrillic:
+            continue
+        if cyrillic == len(word):
+            russian += 1
+        else:
+            mixed += 1
+    return russian > mixed
 
 
 def normalise_newlines(text: str) -> str:
@@ -432,7 +457,7 @@ def iter_games(
     while True:
         try:
             raw = chess.pgn.read_game(handle)
-        except Exception as exc:  # noqa: BLE001 - one bad game must not end the file
+        except Exception as exc:  # one bad game must not end the file
             sink.append(
                 ParseIssue(
                     "pgn.unreadable_game",
@@ -448,7 +473,7 @@ def iter_games(
 
         try:
             yield _convert_game(raw, index, path, sink)
-        except Exception as exc:  # noqa: BLE001 - same reasoning, one game deep
+        except Exception as exc:  # same reasoning, one game deep
             sink.append(
                 ParseIssue(
                     "pgn.conversion_failed",
@@ -502,8 +527,9 @@ def _convert_game(
         source=SourceRef(path=path, game_index=index),
     )
 
-    comment, diagram, _ = _split_comment(raw.comment)
+    comment, diagram, annotations = _split_comment(raw.comment)
     game.comment_before = comment
+    game.annotations = annotations
     # A `{[#]}` before the first move is how a book that starts from a position
     # says "print this one". It used to be noted, warned about, and dropped --
     # the warning promised it "will be placed at the starting position" and
@@ -587,7 +613,7 @@ def _make_move(
         board.push(raw_move)
 
     after, diagram, annotations = _split_comment(node.comment)
-    before, _, _ = _split_comment(node.starting_comment)
+    before, diagram_before, annotations_before = _split_comment(node.starting_comment)
 
     return Move(
         san=san,
@@ -600,6 +626,8 @@ def _make_move(
         comment_after=after,
         diagram=DiagramRequest(origin="pgn") if diagram else None,
         annotations=annotations,
+        diagram_before=diagram_before,
+        annotations_before=annotations_before,
     )
 
 
@@ -742,15 +770,12 @@ def game_to_pgn(game: Game, *, wrap: int = 80) -> str:
     lines.append("")
 
     tokens: list[str] = []
-    # The leading comment, with the diagram request put back into it. The
-    # request arrives as a flag because the parser lifts it out of the prose;
-    # writing the prose without it would quietly lose the author's instruction
-    # on every round trip.
-    if game.comment_before or game.start_diagram:
-        opening = game.comment_before
-        if game.start_diagram:
-            opening = f"[#] {opening}".strip() if opening else "[#]"
-        tokens.append(f"{{{opening}}}")
+    # The leading comment, with the diagram request and markers put back into
+    # it. The parser lifts them out of the prose; writing the prose without
+    # them would quietly lose the author's instructions on every round trip.
+    opening = _rebuild_comment(game.start_diagram, game.annotations, game.comment_before)
+    if opening:
+        tokens.append(_brace(opening))
     _write_line(game.moves, tokens, force_number=True)
     tokens.append(game.result)
 
@@ -760,8 +785,11 @@ def game_to_pgn(game: Game, *, wrap: int = 80) -> str:
 def _write_line(moves: list[Move], tokens: list[str], *, force_number: bool) -> None:
     needs_number = force_number
     for move in moves:
-        if move.comment_before:
-            tokens.append(f"{{{move.comment_before}}}")
+        leading = _rebuild_comment(
+            move.diagram_before, move.annotations_before, move.comment_before
+        )
+        if leading:
+            tokens.append(_brace(leading))
             needs_number = True
         prefix = move.number_prefix(force=needs_number)
         tokens.append(f"{prefix}{move.san}" if prefix else move.san)
@@ -770,9 +798,12 @@ def _write_line(moves: list[Move], tokens: list[str], *, force_number: bool) -> 
         for code in move.nags:
             tokens.append(f"${code}")
 
-        trailing = _rebuild_comment(move)
+        # An automatic diagram belongs to the build that spaced it, not to the
+        # source: written as ``[#]`` it would come back as the author's request.
+        requested = move.diagram is not None and move.diagram.origin != "auto"
+        trailing = _rebuild_comment(requested, move.annotations, move.comment_after)
         if trailing:
-            tokens.append(f"{{{trailing}}}")
+            tokens.append(_brace(trailing))
             needs_number = True
 
         for variation in move.variations:
@@ -782,12 +813,11 @@ def _write_line(moves: list[Move], tokens: list[str], *, force_number: bool) -> 
             needs_number = True
 
 
-def _rebuild_comment(move: Move) -> str:
-    """Put the structured markers back in front of the prose."""
+def _rebuild_comment(diagram: bool, notes: MoveAnnotations, prose: str) -> str:
+    """Put the diagram request and structured markers back in front of the prose."""
     parts: list[str] = []
-    if move.diagram is not None:
+    if diagram:
         parts.append("[#]")
-    notes = move.annotations
     if notes.evaluation:
         parts.append(f"[%eval {notes.evaluation}]")
     if notes.clock:
@@ -800,9 +830,18 @@ def _rebuild_comment(move: Move) -> str:
         parts.append(f"[%csl {','.join(notes.highlights)}]")
     for opcode in sorted(notes.extra):
         parts.append(f"[%{opcode} {notes.extra[opcode]}]")
-    if move.comment_after:
-        parts.append(move.comment_after)
+    if prose:
+        parts.append(prose)
     return " ".join(parts)
+
+
+def _brace(comment: str) -> str:
+    """Wrap *comment* for the movetext.
+
+    PGN has no escape for a brace: a ``}`` in the prose would end the comment
+    there and drop the rest, so both become parentheses and pairs still match.
+    """
+    return "{" + comment.replace("{", "(").replace("}", ")") + "}"
 
 
 def _wrap(tokens: list[str], width: int) -> str:

@@ -28,6 +28,7 @@ Licensed under the GNU General Public License v3 or later.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 import chess
@@ -196,8 +197,10 @@ def normalize(raw: str) -> str:
     ``Back Rank Mate``, ``back_rank_mate`` and ``back-rank-mate`` are the same
     theme; anything unrecognised keeps its own slug rather than being discarded.
     """
-    slug = re.sub(r"[\s_]+", "-", (raw or "").strip().lower())
-    slug = re.sub(r"[^a-z0-9-]", "", slug).strip("-")
+    # Composed first: a decomposed accent is a combining mark, which \w skips.
+    slug = unicodedata.normalize("NFC", raw or "").strip().lower()
+    slug = re.sub(r"[\s_]+", "-", slug)
+    slug = re.sub(r"[^\w-]", "", slug).strip("-")
     return _ALIASES.get(slug, slug)
 
 
@@ -214,9 +217,7 @@ _ALIASES = {
     "opposite-color-bishops": "opposite-bishops",
     "opposite-side-castling": "opposite-castling",
     "ep": "en-passant",
-    "underpromotion-": "underpromotion",
     "zeitnot": "time-trouble",
-    "novelty-": "novelty",
 }
 
 
@@ -240,8 +241,12 @@ def collect_themes(game: Game, *, derive: bool = True) -> list[ThemeTag]:
     for raw in _tagged_themes(game):
         record(normalize(raw), "manual")
 
+    for raw in _marked_themes(game.annotations):
+        record(normalize(raw), "manual")
+
     for move, _depth in game.walk():
-        for raw in _marked_themes(move):
+        marked = [*_marked_themes(move.annotations_before), *_marked_themes(move.annotations)]
+        for raw in marked:
             record(normalize(raw), "manual", move.ply)
         for code in move.nags:
             theme = _NAG_THEMES.get(code)
@@ -268,9 +273,9 @@ def _tagged_themes(game: Game):
         yield from _split(game.headers.get(tag, ""))
 
 
-def _marked_themes(move):
+def _marked_themes(annotations):
     for opcode in _THEME_MARKERS:
-        yield from _split(move.annotations.extra.get(opcode, ""))
+        yield from _split(annotations.extra.get(opcode, ""))
 
 
 def _split(value: str):
@@ -386,6 +391,10 @@ def _is_discovered(board: chess.Board, move, checkers) -> bool:
         landed = chess.parse_square(move.uci[2:4])
     except ValueError:
         return False
+    if (move.san or "").startswith("O-O"):
+        # Castling moves two pieces, and the one that checks is the rook.
+        rook_file = 3 if move.san.startswith("O-O-O") else 5
+        landed = chess.square(rook_file, chess.square_rank(landed))
     return any(square != landed for square in checkers)
 
 

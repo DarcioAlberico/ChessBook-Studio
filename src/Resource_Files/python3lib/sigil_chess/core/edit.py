@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import chess
+
 from sigil_chess.core.game import Game, Move
 
 __all__ = [
@@ -213,6 +215,10 @@ def delete_from(game: Game, path: list[int]) -> EditResult:
         return EditResult(False, game, path, "no such move")
 
     line, position = located
+    if position == 0 and len(path) >= 3:
+        # Cutting a variation at its first move removes it; an empty one would
+        # print as "()".
+        return delete_variation(game, path)
     del line[position:]
     _renumber(game)
 
@@ -257,15 +263,10 @@ def _starting_ply(game: Game) -> int:
     """Ply of the first move: 1 normally, derived from the FEN for a study."""
     if not game.start_fen:
         return 1
-    parts = game.start_fen.split()
-    if len(parts) < 6:
-        return 1
     try:
-        fullmove = int(parts[5])
+        return chess.Board(game.start_fen).ply() + 1
     except ValueError:
         return 1
-    black_to_move = parts[1] == "b"
-    return (fullmove - 1) * 2 + (2 if black_to_move else 1)
 
 
 def _renumber_line(moves: list[Move], first_ply: int) -> None:

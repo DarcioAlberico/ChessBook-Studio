@@ -39,10 +39,8 @@ __all__ = [
     "EpdRecord",
     "FenIssue",
     "FenReport",
-    "epd_to_fen",
     "fen_from_placement",
     "infer_castling_from_placement",
-    "normalize_fen",
     "parse_epd",
     "parse_fen",
     "placement_of",
@@ -266,19 +264,6 @@ def validate_fen(text: str, *, chess960: bool | None = None) -> FenReport:
     return report
 
 
-def normalize_fen(text: str, *, chess960: bool | None = None) -> str:
-    """Return the canonical 6-field form of *text*.
-
-    Raises :class:`ValueError` when the input cannot be parsed. Use
-    :func:`parse_fen` when you want diagnostics instead of an exception.
-    """
-    report = parse_fen(text, chess960=chess960)
-    if report.normalized is None:
-        detail = "; ".join(i.message for i in report.errors) or "unparseable FEN"
-        raise ValueError(detail)
-    return report.normalized
-
-
 def placement_of(text: str) -> str:
     """Return just the piece-placement field of *text*."""
     report = parse_fen(text)
@@ -423,15 +408,6 @@ def parse_epd(text: str) -> EpdRecord:
     if len(parts) == 5:
         record.operations = _parse_epd_operations(parts[4])
     return record
-
-
-def epd_to_fen(text: str) -> str:
-    """Shorthand: EPD line in, 6-field FEN out."""
-    record = parse_epd(text)
-    if not record.ok:
-        detail = "; ".join(i.message for i in record.issues if i.is_error)
-        raise ValueError(detail or "unparseable EPD")
-    return record.fen
 
 
 # --------------------------------------------------------------------------
@@ -787,6 +763,23 @@ def _check_en_passant(board: chess.Board, report: FenReport) -> None:
 
     # The pawn that double-stepped sits one rank beyond the en passant square.
     pawn_square = chess.square(chess.square_file(square), 3 if rank == 2 else 4)
+    # A double step leaves both the square it came from and the one it passed
+    # over empty.
+    origin = chess.square(chess.square_file(square), 1 if rank == 2 else 6)
+    for vacated in (square, origin):
+        if board.piece_at(vacated) is not None:
+            report.issues.append(
+                FenIssue(
+                    "en_passant.occupied",
+                    ERROR,
+                    f"En passant square {report.en_passant} needs "
+                    f"{chess.square_name(vacated)} to be empty.",
+                    field="en_passant",
+                    square=chess.square_name(vacated),
+                )
+            )
+            return
+
     pawn = board.piece_at(pawn_square)
     mover_color = chess.WHITE if rank == 2 else chess.BLACK
     if pawn is None or pawn.piece_type != chess.PAWN or pawn.color != mover_color:
@@ -807,18 +800,17 @@ def _check_status_flags(
 ) -> None:
     status = board.status()
 
-    if status & chess.STATUS_OPPOSITE_CHECK:
-        # Adjacent kings already explain this; do not say it twice.
-        if not kings_adjacent:
-            waiting = "White" if board.turn == chess.BLACK else "Black"
-            report.issues.append(
-                FenIssue(
-                    "check.side_not_to_move",
-                    ERROR,
-                    f"{waiting} is in check but it is not {waiting}'s move.",
-                    field="placement",
-                )
+    # Adjacent kings already explain this; do not say it twice.
+    if status & chess.STATUS_OPPOSITE_CHECK and not kings_adjacent:
+        waiting = "White" if board.turn == chess.BLACK else "Black"
+        report.issues.append(
+            FenIssue(
+                "check.side_not_to_move",
+                ERROR,
+                f"{waiting} is in check but it is not {waiting}'s move.",
+                field="placement",
             )
+        )
 
     if status & chess.STATUS_TOO_MANY_CHECKERS:
         report.issues.append(

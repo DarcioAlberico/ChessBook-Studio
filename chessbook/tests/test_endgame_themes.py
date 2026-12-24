@@ -162,7 +162,6 @@ def test_opposite_bishops_needs_exactly_one_each():
 def test_a_game_with_no_endgame_says_so_rather_than_guessing():
     result = classify_endgame(game_from(header() + "\n1. e4 e5 *\n"))
     assert result == EndgameResult()
-    assert result.family_name == ""
 
 
 def test_the_result_round_trips_through_a_dict():

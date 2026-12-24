@@ -38,6 +38,7 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -589,10 +590,6 @@ class EcoResult:
     def is_known(self) -> bool:
         return bool(self.code)
 
-    @property
-    def letter(self) -> str:
-        return self.code[:1] if self.code else ""
-
     def to_dict(self) -> dict:
         return {
             "code": self.code,
@@ -600,6 +597,9 @@ class EcoResult:
             "ply": self.ply,
             "from_header": self.from_header,
         }
+
+
+_CODE_RE = re.compile(r"[A-E]\d\d")
 
 
 @lru_cache(maxsize=1)
@@ -684,7 +684,8 @@ def classify_game(game: Game, *, prefer_header: bool = True) -> EcoResult:
 
     if prefer_header and game.eco:
         code = game.eco.strip().upper()
-        if code:
+        # Files write "?" or "-" for "unknown"; only a real code is an answer.
+        if _CODE_RE.match(code):
             return EcoResult(
                 code=code,
                 name=game.opening_name or _name_for_code(code),

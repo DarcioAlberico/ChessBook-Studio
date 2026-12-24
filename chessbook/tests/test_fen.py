@@ -8,10 +8,8 @@ from sigil_chess.core.fen import (
     EMPTY_BOARD_FEN,
     STARTING_FEN,
     STARTING_PLACEMENT,
-    epd_to_fen,
     fen_from_placement,
     infer_castling_from_placement,
-    normalize_fen,
     parse_epd,
     parse_fen,
     placement_of,
@@ -303,20 +301,6 @@ def test_chess960_skips_the_standard_castling_home_check():
 # --------------------------------------------------------------------------
 
 
-def test_normalize_fen_round_trip():
-    assert normalize_fen(STARTING_PLACEMENT) == STARTING_FEN
-
-
-def test_normalize_fen_raises_on_a_bad_placement():
-    with pytest.raises(ValueError, match="8 ranks"):
-        normalize_fen("garbage")
-
-
-def test_normalize_fen_raises_on_a_bad_field_count():
-    with pytest.raises(ValueError, match="1, 4, 5 or 6 fields"):
-        normalize_fen("not a fen")
-
-
 def test_placement_of():
     assert placement_of(STARTING_FEN) == STARTING_PLACEMENT
 
@@ -384,15 +368,6 @@ def test_truncated_epd():
     record = parse_epd("4k3/8/8/8/8/8/8/4K3 w")
     assert not record.ok
     assert any(i.code == "epd.truncated" for i in record.issues)
-
-
-def test_epd_to_fen_helper():
-    assert epd_to_fen("4k3/8/8/8/8/8/8/4K3 w - - id \"x\";") == "4k3/8/8/8/8/8/8/4K3 w - - 0 1"
-
-
-def test_epd_to_fen_raises_on_bad_input():
-    with pytest.raises(ValueError):
-        epd_to_fen("garbage")
 
 
 def test_epd_record_serializes():

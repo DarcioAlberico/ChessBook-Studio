@@ -37,11 +37,11 @@ __all__ = [
     "IndexEntry",
     "build_endgames_index",
     "build_games_index",
+    "build_index",
     "build_openings_index",
     "build_players_index",
     "build_positions_index",
     "build_themes_index",
-    "build_index",
 ]
 
 INDEX_KINDS = ("players", "openings", "games", "endgames", "themes", "positions")
@@ -372,8 +372,10 @@ def build_positions_index(games: list[Game]) -> list[IndexEntry]:
     """
     collected: dict[int, tuple[str, list[tuple[int, str]]]] = {}
     for number, game in enumerate(games, start=1):
-        for move, _request in game.find_diagrams():
-            fen = move.fen_after
+        shown = [move.fen_after for move, _request in game.find_diagrams()]
+        if game.start_diagram:
+            shown.append(game.start_fen)  # printed above the first move
+        for fen in shown:
             if not fen:
                 continue
             try:

@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
 
 from sigil_chess.core.nag import split_suffix
 
@@ -30,11 +29,9 @@ __all__ = [
     "DEFAULT_LANGUAGE",
     "FIGURINES",
     "PIECE_LETTERS",
-    "PieceNames",
     "SanToken",
     "detect_language",
     "figurine_letters",
-    "language_names",
     "to_english",
     "to_figurine",
     "translate_san",
@@ -96,25 +93,6 @@ def figurine_letters(language: str = DEFAULT_LANGUAGE) -> dict[str, str]:
     return letters
 
 
-#: Human-readable language names, for the notation settings dialog.
-_LANGUAGE_NAMES = {
-    "en": "English",
-    "pt": "Português",
-    "es": "Español",
-    "de": "Deutsch",
-    "fr": "Français",
-    "it": "Italiano",
-    "nl": "Nederlands",
-    "pl": "Polski",
-    "ru": "Русский",
-    "cs": "Čeština",
-    "da": "Dansk",
-    "sv": "Svenska",
-    "hu": "Magyar",
-    "ro": "Română",
-    "fi": "Suomi",
-}
-
 _CASTLE_RE = re.compile(r"^(?:O-O-O|O-O|0-0-0|0-0)")
 _NULL_MOVES = {"--", "Z0", "@@@@", "0000"}
 
@@ -122,25 +100,6 @@ _NULL_MOVES = {"--", "Z0", "@@@@", "0000"}
 #: captures. Russian sources and OCR output mix them freely, and a book that
 #: silently keeps them produces squares no reader can search for.
 _HOMOGLYPHS = str.maketrans({"а": "a", "е": "e", "с": "c", "х": "x", "у": "y"})
-
-
-@dataclass(frozen=True)
-class PieceNames:
-    """The piece letters of one language."""
-
-    language: str
-    letters: dict[str, str]
-
-    @property
-    def display_name(self) -> str:
-        return _LANGUAGE_NAMES.get(self.language, self.language)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "language": self.language,
-            "display_name": self.display_name,
-            "letters": dict(self.letters),
-        }
 
 
 @dataclass(frozen=True)
@@ -163,10 +122,6 @@ class SanToken:
     def is_castling(self) -> bool:
         return bool(self.castling)
 
-    @property
-    def is_promotion(self) -> bool:
-        return bool(self.promotion)
-
     def render(self, language: str = DEFAULT_LANGUAGE, *, figurine: bool = False) -> str:
         if self.is_null:
             return self.body
@@ -186,11 +141,6 @@ class SanToken:
             return self.body + tail + self.check
         head = FIGURINES[self.piece] if figurine else _letters_for(language)[self.piece]
         return head + self.body + tail + self.check
-
-
-def language_names() -> dict[str, str]:
-    """Supported language codes mapped to their display names."""
-    return dict(_LANGUAGE_NAMES)
 
 
 def parse_san(san: str, *, language: str = DEFAULT_LANGUAGE) -> SanToken:
@@ -237,6 +187,8 @@ def translate_san(
 ) -> str:
     """Rewrite one SAN token from *source* language into *target*.
 
+    Trailing ``!``/``?`` marks are carried over unchanged.
+
     ``castling`` picks the house style for castling: ``"O-O"`` (letter O, the
     PGN standard and what most publishers set) or ``"0-0"`` (digit zero).
     """
@@ -244,7 +196,8 @@ def translate_san(
     rendered = token.render(target, figurine=figurine)
     if token.is_castling and castling.startswith("0"):
         rendered = rendered.replace("O", "0")
-    return rendered
+    text = (san or "").strip()
+    return rendered + text[len(split_suffix(text)[0]) :]
 
 
 def to_english(san: str, *, source: str) -> str:
@@ -352,7 +305,8 @@ def _leading_letters(body: str) -> str:
     """
     head = ""
     for char in body:
-        if char.isalpha() and (char.isupper() or not ("a" <= char <= "h")):
+        # "x" (or its Cyrillic look-alike) marks a capture, never a piece.
+        if char.isalpha() and char not in "xх" and (char.isupper() or not ("a" <= char <= "h")):
             head += char
         else:
             break

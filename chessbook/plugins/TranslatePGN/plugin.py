@@ -90,8 +90,7 @@ def _run(bk):
         return 1
     print(f"{len(parsed.games)} partida(s) lida(s) de {source_file}")
 
-    lost = [issue for issue in parsed.issues if issue.is_error or issue.code == "pgn.unparsed_token"]
-    if lost and not _accept_losses(lost):
+    if parsed.losses and not _accept_losses(parsed.losses):
         print("Cancelado. Corrija o PGN e rode de novo; nada foi gravado.")
         return 0
 

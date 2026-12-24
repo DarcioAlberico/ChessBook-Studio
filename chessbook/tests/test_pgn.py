@@ -122,7 +122,7 @@ def test_nested_variations_are_preserved():
     game = read_pgn_file(str(corpus("02_nested_variations.pgn"))).games[0]
     first = game.moves[0]
     assert first.san == "e4"
-    assert first.has_variations
+    assert first.variations
 
     alternative = first.variations[0]
     assert alternative[0].san == "d4"
@@ -602,18 +602,6 @@ def test_serialization_omits_empty_fields():
 def test_source_ref_round_trip():
     ref = SourceRef(path="a.pgn", game_index=3, line_number=12)
     assert SourceRef.from_dict(ref.to_dict()) == ref
-
-
-def test_positions_lists_the_main_line():
-    game = read_pgn_file(str(corpus("01_simple.pgn"))).games[0]
-    assert len(game.positions()) == game.ply_count
-
-
-def test_positions_includes_the_setup_position():
-    game = read_pgn_file(str(corpus("04_from_position.pgn"))).games[0]
-    positions = game.positions()
-    assert positions[0] == game.start_fen
-    assert len(positions) == game.ply_count + 1
 
 
 def test_crlf_headers_do_not_look_like_movetext():

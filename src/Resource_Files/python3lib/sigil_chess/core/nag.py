@@ -40,7 +40,6 @@ __all__ = [
     "nag",
     "nags_from_suffix",
     "split_suffix",
-    "suffix_from_nags",
     "symbol",
 ]
 
@@ -278,12 +277,6 @@ def nags_from_suffix(suffix: str) -> list[int]:
         else:
             break
     return codes
-
-
-def suffix_from_nags(codes: list[int] | tuple[int, ...]) -> str:
-    """Turn ``[5]`` back into ``"!?"``. Non-suffix NAGs are ignored."""
-    reverse = {code: token for token, code in MOVE_SUFFIX_NAGS}
-    return "".join(reverse[c] for c in codes if c in reverse)
 
 
 def split_suffix(san: str) -> tuple[str, list[int]]:

@@ -47,6 +47,10 @@ _TAG_LINE_RE = re.compile(r'^\s*\[\s*(\w+)\s*"((?:[^"\\]|\\.)*)"\s*\]\s*$')
 #: the board already knows whose turn it is.
 _MOVE_NUMBER_RE = re.compile(r"^\d+\.*$")
 
+#: What real files glue onto a move: the number in front (``12.Nf3``,
+#: ``12...Nf6``) and annotations behind (``Nf3!?``, ``Nf3$1``).
+_DECORATION_RE = re.compile(r"^\d*\.+|(?:\$\d+|[!?])+$")
+
 #: Numeric annotation glyphs, and the symbolic suffixes that mean the same.
 _NAG_RE = re.compile(r"^\$\d+$")
 
@@ -227,11 +231,12 @@ def _replay(movetext: str, *, start_fen: str, game_index: int) -> CaretPosition:
                 last_san = san_stack.pop()
             continue
 
-        if _is_noise(token):
+        san = _DECORATION_RE.sub("", token)
+        if not san or _is_noise(token) or _is_noise(san):
             continue
 
         try:
-            move = board.parse_san(token)
+            move = board.parse_san(san)
         except (ValueError, AssertionError):
             # Not a move we can play: an unfinished one the author is typing,
             # or a genuinely illegal one. Either way the honest board is the
@@ -245,7 +250,7 @@ def _replay(movetext: str, *, start_fen: str, game_index: int) -> CaretPosition:
                 unread_token=token,
             )
         board.push(move)
-        last_san = token
+        last_san = san
 
     return CaretPosition(
         fen=board.fen(),

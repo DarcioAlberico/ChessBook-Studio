@@ -151,10 +151,6 @@ class EndgameResult:
     opposite_bishops: bool = False
 
     @property
-    def family_name(self) -> str:
-        return FAMILY_NAMES.get(self.family, "")
-
-    @property
     def move_number(self) -> int:
         """The move number a book would print for where the ending began."""
         return (self.ply + 1) // 2

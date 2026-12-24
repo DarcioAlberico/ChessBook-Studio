@@ -12,14 +12,12 @@ from sigil_chess.core.nag import (
     nag,
     nags_from_suffix,
     split_suffix,
-    suffix_from_nags,
     symbol,
 )
 from sigil_chess.core.san import (
     FIGURINES,
     PIECE_LETTERS,
     detect_language,
-    language_names,
     parse_san,
     to_english,
     to_figurine,
@@ -128,7 +126,6 @@ def test_format_nags_keeps_unknown_codes_visible():
 )
 def test_suffix_round_trip(suffix, codes):
     assert nags_from_suffix(suffix) == codes
-    assert suffix_from_nags(codes) == suffix
 
 
 def test_suffix_longest_match_wins():
@@ -138,10 +135,6 @@ def test_suffix_longest_match_wins():
 
 def test_unrecognised_suffix_yields_nothing():
     assert nags_from_suffix("~~") == []
-
-
-def test_suffix_from_nags_ignores_non_suffix_codes():
-    assert suffix_from_nags([1, 14]) == "!"
 
 
 def test_split_suffix_separates_move_from_annotation():
@@ -242,13 +235,11 @@ def test_promotion_to_figurine():
 
 def test_promotion_is_flagged_on_the_token():
     token = parse_san("e8=Q+")
-    assert token.is_promotion
     assert token.promotion == "Q"
 
 
 def test_disambiguation_is_not_mistaken_for_a_promotion():
     token = parse_san("Nbd7")
-    assert not token.is_promotion
     assert token.body == "bd7"
     assert translate_san("Nbd7", source="en", target="de") == "Sbd7"
 
@@ -349,9 +340,3 @@ def test_detect_falls_back_to_english_without_piece_moves():
 
 def test_detect_ignores_castling_and_null_moves():
     assert detect_language(["O-O", "--", "0-0-0"]) == "en"
-
-
-def test_language_names_are_available_for_the_ui():
-    names = language_names()
-    assert names["pt"] == "Português"
-    assert set(names) == set(PIECE_LETTERS)
