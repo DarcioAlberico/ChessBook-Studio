@@ -4,7 +4,11 @@ import urllib.error
 import pytest
 
 from sigil_chess.core import translation_service as service
-from sigil_chess.core.comment_translate import TranslationServiceError
+from sigil_chess.core.comment_translate import (
+    TranslationFailure,
+    TranslationReport,
+    TranslationServiceError,
+)
 from sigil_chess.core.translation_service import (
     COOLDOWN_BUDGET_SECONDS,
     GoogleTranslator,
@@ -227,3 +231,27 @@ def test_deepl_language_codes_and_placeholder_tags():
     translator = service.DeepLTranslator("en", "pt", key="k:fx")
     assert translator.url.startswith("https://api-free.deepl.com")
     assert service.DeepLTranslator("en", "pt", key="k").url.startswith("https://api.deepl.com")
+
+
+def test_the_qa_report_shows_what_to_review(tmp_path):
+    report = TranslationReport(
+        total=4, translated=2, cached=1, requests=3, misaligned_batches=1, aborted=True,
+        failures=[TranslationFailure("Left in English.", "HTTP 503")],
+        warnings={"Good move $1": ["NAG perdido"]},
+    )
+    path = tmp_path / "reports" / "qa.txt"  # the folder is created on the way
+    service.write_qa_report(path, report, {"Good move $1": "Bom lance"}, "en", "pt")
+    text = path.read_text(encoding="utf-8")
+    assert "tradução en -> pt" in text and "Comentários distintos: 4" in text
+    assert "falhas:               1" in text and "com aviso de QA:      1" in text
+    assert "(lotes desalinhados: 1)" in text and "EXECUÇÃO ABORTADA" in text
+    assert "[HTTP 503]\nLeft in English." in text
+    assert "ORIGINAL:  Good move $1\nTRADUÇÃO:  Bom lance\n  - NAG perdido" in text
+
+
+def test_a_clean_run_reports_only_the_totals(tmp_path):
+    path = tmp_path / "qa.txt"
+    service.write_qa_report(path, TranslationReport(total=1), {}, "ru", "pt", unit_name="Blocos")
+    text = path.read_text(encoding="utf-8")
+    assert "Blocos distintos: 1" in text
+    assert not any(word in text for word in ("ABORTADA", "FALHAS", "AVISOS"))

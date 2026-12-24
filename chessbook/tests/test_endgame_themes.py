@@ -126,6 +126,12 @@ def test_a_study_is_an_endgame_from_its_own_first_position():
         ("8/5bk1/8/8/8/8/5NK1/8 w - - 0 1", "N vs B", "bishop-knight"),
         ("8/3r1pk1/8/8/8/8/3B1PK1/8 w - - 0 1", "R+P vs B+P", "rook-minor"),
         ("8/3q1pk1/8/8/8/8/3R1PK1/8 w - - 0 1", "Q+P vs R+P", "queen-rook"),
+        ("8/3q1pk1/8/8/8/8/3Q1PK1/8 w - - 0 1", "Q+P vs Q+P", "queen"),
+        ("8/3q1pk1/8/8/8/8/3B1PK1/8 w - - 0 1", "Q+P vs B+P", "queen-minor"),
+        ("8/3q1pk1/8/8/8/8/3RBPK1/8 w - - 0 1", "Q+P vs R+B+P", "mixed"),
+        ("8/3b1pk1/8/8/8/8/3B1PK1/8 w - - 0 1", "B+P vs B+P", "bishop"),
+        ("8/3n1pk1/8/8/8/8/3N1PK1/8 w - - 0 1", "N+P vs N+P", "knight"),
+        ("8/3n1pk1/8/8/8/8/3BNPK1/8 w - - 0 1", "B+N+P vs N+P", "minor"),
     ],
 )
 def test_material_codes_and_families(fen, code, family):

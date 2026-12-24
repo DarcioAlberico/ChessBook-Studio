@@ -2,6 +2,63 @@
 
 ## Próxima versão
 
+### Revisão geral (dezembro de 2026)
+
+**Texto e lances que se perdiam**
+
+- PGN ocidental em `cp1252` com acentos não é mais lido como russo (`José` saía
+  `JosГ©`); os plugins usam a mesma leitura do núcleo.
+- `}` dentro de um comentário não corta mais o resto da partida ao gravar: as
+  chaves viram parênteses. Marcadores (`[%csl]`, `[%cal]`, `[%theme]`) antes do
+  primeiro lance e no início de uma variante sobrevivem à gravação.
+- *Analisar Partida* não regrava o arquivo quando parte da partida não pôde ser
+  lida, e o `TranslatePGN` pergunta antes de traduzir um PGN nessa situação.
+- Tradutores: resposta vazia, truncada ou com marcação alterada nunca substitui
+  o texto nem entra na memória; `dc:language` só muda com o livro inteiro
+  traduzido.
+- Exportações (HTML, PDF, PGN) gravam o arquivo inteiro ou deixam o anterior.
+
+**Reconstruir Livro**
+
+- Reconstruir duas vezes dá o mesmo livro: o modo fonte não quebra mais na
+  segunda vez e as partidas não se multiplicam. Os PGN lidos viram
+  `game_NNNN.pgn`; o que não pôde ser lido por inteiro fica em uma cópia
+  `.orig`. PGN e `project.json` listados no manifesto são encontrados.
+- Cancelar o seletor de PGN não altera mais o livro.
+- **Comentários usam a notação do livro**: `Nf3` sai `Cf3` num livro em
+  português, com figurinas quando os lances as usam. O PGN de origem continua em
+  inglês. Um comentário já escrito na língua do livro não é tocado.
+- Diagramas automáticos não são mais gravados como pedidos do autor (`[#]`), e
+  o índice de posições inclui o diagrama inicial das partidas com `[FEN]`.
+- Índice de jogadores não junta mais pessoas com a mesma inicial (`Polgar,
+  Sofia` e `Polgar, Susan`); `Polgar, S.` só se junta quando há um candidato.
+- Folha de estilo e designer preservam `player_aliases` e `fonts.licensed`.
+
+**Validar Livro e relatório**
+
+- Livros em outra notação, modelo corrido e diagramas iniciais não geram mais
+  erros falsos; o relatório mostra o nome (não o Elo) e conta só a linha
+  principal.
+
+**No Sigil**
+
+- Um plugin que altera um PGN do livro não derruba mais o programa.
+- Trocar uma imagem por diagrama não atinge arquivos de nome parecido
+  (`1.png`/`11.png`), não põe `<figure>` dentro de `<p>` e respeita as pastas do
+  EPUB.
+- Diagramas sugeridos pela análise podem ir para um arquivo XHTML escolhido.
+- Enter em um filtro da importação, ou no campo FEN, não aciona mais o botão
+  principal. O reconhecimento sem resultado não oferece um tabuleiro vazio.
+
+**Para quem desenvolve**
+
+- `ParseReport.losses` e `"lossless"` no JSON da ponte; `sigil_chess.plugin_ui`
+  reúne os diálogos dos plugins; `CACHE_INPUTS_VERSION` 4.
+- O ruff passa a checar o pacote `sigil_chess`, que uma exclusão ampla demais
+  deixava de fora.
+
+### Antes da revisão
+
 - Empacotamento Windows agora inclui temas de ícones `.rcc` e recursos de
   plugins, dicionários, exemplos e traduções.
 - Contratos da ponte C++/Python, templates e plugins foram documentados e

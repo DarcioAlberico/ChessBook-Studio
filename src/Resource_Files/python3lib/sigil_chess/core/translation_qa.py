@@ -193,17 +193,7 @@ def quality_warnings(
         warnings.append("Contém chaves { } que quebram o comentário PGN.")
 
     if len(original) >= PROPORTION_MINIMUM_LENGTH:
-        if len(translated) < len(original) * 0.35:
-            warnings.append("Tradução muito curta em relação ao original.")
-        elif len(translated) > len(original) * 2.5:
-            warnings.append("Tradução muito longa em relação ao original.")
-        if translated.casefold() != original.casefold():
-            matcher = SequenceMatcher(None, original, translated)
-            if (
-                matcher.quick_ratio() >= NEAR_EQUALITY_RATIO
-                and matcher.ratio() >= NEAR_EQUALITY_RATIO
-            ):
-                warnings.append("Tradução quase idêntica ao original.")
+        warnings.extend(_proportion_warnings(original, translated))
 
     warnings.extend(
         _multiset_warnings("NAG", Counter(NAG_RE.findall(original)), Counter(NAG_RE.findall(translated)))
@@ -220,16 +210,32 @@ def quality_warnings(
     for term, suspect in suspect_terms(original, translated, source=source, target=target):
         warnings.append(f"Terminologia: '{term}' no original e '{suspect}' na tradução.")
 
-    if suggestions:
-        left = [
-            rule
-            for rule in untranslated_terms(translated, suggestions)
-            if rule.pattern.lower() != rule.replacement.lower()
-        ]
-        if left:
-            warnings.append(
-                "Sugestão do glossário: "
-                + _sample([f"'{rule.pattern}' → '{rule.replacement}'" for rule in left])
-            )
+    left = [
+        rule
+        for rule in untranslated_terms(translated, suggestions)
+        if rule.pattern.lower() != rule.replacement.lower()
+    ]
+    if left:
+        warnings.append(
+            "Sugestão do glossário: "
+            + _sample([f"'{rule.pattern}' → '{rule.replacement}'" for rule in left])
+        )
 
+    return warnings
+
+
+def _proportion_warnings(original: str, translated: str) -> list[str]:
+    """What the length and likeness of a whole sentence give away."""
+    warnings = []
+    if len(translated) < len(original) * 0.35:
+        warnings.append("Tradução muito curta em relação ao original.")
+    elif len(translated) > len(original) * 2.5:
+        warnings.append("Tradução muito longa em relação ao original.")
+    if translated.casefold() != original.casefold():
+        matcher = SequenceMatcher(None, original, translated)
+        if (
+            matcher.quick_ratio() >= NEAR_EQUALITY_RATIO
+            and matcher.ratio() >= NEAR_EQUALITY_RATIO
+        ):
+            warnings.append("Tradução quase idêntica ao original.")
     return warnings

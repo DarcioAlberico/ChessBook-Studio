@@ -274,25 +274,29 @@ def _family(white: Material, black: Material) -> str:
             return "pawn"
         return "bare"
 
-    queens = white.queens + black.queens
-    rooks = white.rooks + black.rooks
+    queens = bool(white.queens + black.queens)
+    rooks = bool(white.rooks + black.rooks)
+    minors = bool(white.bishops + black.bishops + white.knights + black.knights)
+    if queens or rooks:
+        return _HEAVY_FAMILIES[queens, rooks, minors]
+    return _minor_family(white, black) if minors else "pawn"
+
+
+#: (queens, rooks, minor pieces) on the board -> the chapter.
+_HEAVY_FAMILIES = {
+    (True, True, True): "mixed",
+    (True, True, False): "queen-rook",
+    (True, False, True): "queen-minor",
+    (True, False, False): "queen",
+    (False, True, True): "rook-minor",
+    (False, True, False): "rook",
+}
+
+
+def _minor_family(white: Material, black: Material) -> str:
+    """The chapter of an ending with nothing heavier than a bishop."""
     bishops = white.bishops + black.bishops
     knights = white.knights + black.knights
-    minors = bishops + knights
-
-    if not (queens or rooks or minors):
-        return "pawn"
-    if queens:
-        if rooks and minors:
-            return "mixed"
-        if rooks:
-            return "queen-rook"
-        if minors:
-            return "queen-minor"
-        return "queen"
-    if rooks:
-        return "rook-minor" if minors else "rook"
-    # Minor pieces only.
     if bishops and knights:
         # One each per side is the classic bishop-against-knight ending; any
         # other mix is just "minor pieces".
