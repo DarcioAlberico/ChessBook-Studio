@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -774,3 +775,36 @@ def test_the_escape_line_only_counts_in_the_first_column():
     )
     report = parse_pgn_text(body)
     assert any(i.code == "pgn.unparsed_token" for i in report.issues)
+
+
+def test_the_written_movetext_numbers_every_move_that_needs_it():
+    """After a comment or a variation Black's move has to say which one it is."""
+    movetext = (
+        "{Start} 1.e4 {best} 1...e5 2.Nf3 (2.f4 exf4 ) 2...Nc6 $1 "
+        "({or} 2...d6 3.d4 ) 3.Bb5 a6 *"
+    )
+    game = parse_pgn_text(movetext).games[0]
+    written = game_to_pgn(game, wrap=500).split("\n\n", 1)[1].strip()
+    assert written.replace(" )", ")") == movetext.replace(" )", ")")
+
+
+@pytest.mark.parametrize("width", [20, 21, 22, 23, 80])
+def test_lines_are_filled_up_to_the_width(width):
+    game = parse_pgn_text("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 *").games[0]
+    lines = game_to_pgn(game, wrap=width).split("\n\n", 1)[1].strip().split("\n")
+    assert all(len(line) <= width for line in lines)
+    for line, following in pairwise(lines):
+        assert len(line) + 1 + len(following.split()[0]) > width
+
+
+@pytest.mark.parametrize("second", [
+    "1. e4 e5 2. Ke3 *",
+    '[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\n\n1. e4 *',
+    '[Result "won"]\n\n1. e4 *',
+])
+def test_a_problem_names_the_game_it_is_in(second):
+    if not second.startswith("["):
+        second = '[White "B"]\n\n' + second
+    report = parse_pgn_text(f'[White "A"]\n\n1. d4 *\n\n{second}\n')
+    assert report.issues
+    assert all(issue.message.startswith("Game 2") for issue in report.issues)
