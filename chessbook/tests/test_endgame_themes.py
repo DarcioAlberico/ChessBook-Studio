@@ -20,6 +20,7 @@ from sigil_chess.core.endgame import (
 from sigil_chess.core.game import Game
 from sigil_chess.core.pgn import parse_pgn_text
 from sigil_chess.core.themes import (
+    MINIATURE_MOVES,
     THEMES,
     ThemeTag,
     collect_themes,
@@ -342,3 +343,35 @@ def test_mates_and_checks_are_named(fen, move, expected, absent):
     game = game_from(header(SetUp="1", FEN=fen) + f"\n{move} *\n")
     tags = {tag.theme for tag in collect_themes(game)}
     assert expected in tags and absent not in tags
+
+
+@pytest.mark.parametrize("fen, move, walled", [
+    ("7k/6pp/8/8/8/8/8/R6K w - - 0 1", "1. Ra8#", True),  # in the corner
+    ("k7/pp6/8/8/8/8/8/K6R w - - 0 1", "1. Rh8#", True),
+    ("6r1/8/8/8/8/k7/P7/K7 b - - 0 1", "1... Rg1#", False),  # b2 is guarded, not walled
+    ("6k1/5p1p/7B/8/8/8/8/R6K w - - 0 1", "1. Ra8#", False),  # so is g7
+])
+def test_a_back_rank_mate_needs_the_whole_wall(fen, move, walled):
+    game = game_from(header(SetUp="1", FEN=fen) + f"\n{move} *\n")
+    tags = {tag.theme for tag in collect_themes(game)}
+    assert "checkmate" in tags
+    assert ("back-rank-mate" in tags) is walled
+
+
+@pytest.mark.parametrize("move, result, stalemate", [
+    ("1. Qb6", "1/2-1/2", True), ("1. Qb5", "1/2-1/2", False),
+])
+def test_stalemate_is_the_last_position_not_the_result(move, result, stalemate):
+    fen = "k7/8/8/2Q5/8/8/8/K7 w - - 0 1"
+    game = game_from(header(SetUp="1", FEN=fen, Result=result) + f"\n{move} {result}\n")
+    found = [tag for tag in collect_themes(game) if tag.theme == "stalemate"]
+    assert [tag.ply for tag in found] == ([1] if stalemate else [])
+
+
+@pytest.mark.parametrize("plies, short", [(MINIATURE_MOVES * 2, True), (MINIATURE_MOVES * 2 + 1, False)])
+def test_a_miniature_has_an_exact_limit(plies, short):
+    shuffle = ["Nf3", "Nf6", "Ng1", "Ng8"]
+    game = game_from(header(Result="1-0") + "\n" + " ".join(
+        shuffle[ply % 4] for ply in range(plies)) + " 1-0\n")
+    assert game.ply_count == plies
+    assert ("miniature" in {tag.theme for tag in collect_themes(game)}) is short
