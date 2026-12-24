@@ -76,6 +76,12 @@ public:
     /** The render options as chosen, for `chess/project.json` to remember. */
     QJsonObject options() const;
 
+public slots:
+    void accept() override;
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override;
+
 private slots:
     /** Something changed: schedule a re-render. */
     void ScheduleRender();

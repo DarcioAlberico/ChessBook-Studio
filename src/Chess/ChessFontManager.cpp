@@ -256,17 +256,3 @@ void ChessFontManager::OpenProfileFolder()
     QDir().mkpath(m_userDir);
     QDesktopServices::openUrl(QUrl::fromLocalFile(m_userDir));
 }
-
-
-QString ChessFontManager::selectedProfile() const
-{
-    QListWidgetItem *item = m_list->currentItem();
-    if (!item) {
-        return QString();
-    }
-    const int index = item->data(ProfileIndexRole).toInt();
-    if (index < 0 || index >= m_profiles.size()) {
-        return QString();
-    }
-    return m_profiles.at(index).toObject().value("id").toString();
-}

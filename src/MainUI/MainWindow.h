@@ -369,11 +369,25 @@ private slots:
     void ChessReadAllDiagrams();
 
 private:
-    /**
-     * Render a position and add the SVG to the book; returns its basename.
-     * Defined in Chess/ChessIntegration.cpp.
-     */
-    QString ChessDiagramFileFor(const QString &fen, QString *altText);
+    /** A position drawn into the book. Defined in Chess/ChessIntegration.cpp. */
+    struct ChessDiagram {
+        QString fen;
+        QString bookpath;   //!< empty when it could not be rendered
+        QString altText;
+    };
+
+    /** Render a position and add the SVG to the book. */
+    ChessDiagram ChessDiagramFor(const QString &fen);
+
+    /** Add an SVG to the book's image folder; returns its book path. */
+    QString ChessAddDiagramFile(const QString &svg, const QString &cacheKey);
+
+    /** The figure element for a diagram, and the bare image inside it. */
+    QString ChessFigure(const ChessDiagram &diagram, const Resource *document) const;
+    QString ChessDiagramImage(const ChessDiagram &diagram, const Resource *document) const;
+
+    /** Insert the diagrams an analysis suggested; returns how many. */
+    int ChessInsertAnalysisDiagrams(const QStringList &fens);
 
     /** Point every use of a raster image at a real diagram instead. */
     int ChessReplaceImageWithDiagram(const QString &imageBookPath,

@@ -68,16 +68,6 @@ public:
     /** Validate a FEN. Returns {"report": {...}} with structured issues. */
     QString ValidateFenInPython(const QString &fen);
 
-    /** Parse one EPD line. Returns {"record": {...}}. */
-    QString ParseEpdInPython(const QString &epd);
-
-    /**
-     * Translate SAN tokens between languages and notation styles.
-     * @param request_json {"tokens": [...], "source": "en", "target": "pt",
-     *                      "figurine": false, "castling": "O-O"}
-     */
-    QString TranslateNotationInPython(const QString &request_json);
-
     /** Parse PGN text into serialized games. @see parse_pgn_json */
     QString ParsePgnInPython(const QString &request_json);
 
@@ -142,9 +132,6 @@ public:
      * variation, so it lives in Python where it is covered by tests.
      */
     QString EditGameInPython(const QString &request_json);
-
-    /** Opening, ending and themes for one game. @see classify_game_json */
-    QString ClassifyGameInPython(const QString &request_json);
 
     /**
      * Every setting a book-settings dialog can offer, and the defaults.

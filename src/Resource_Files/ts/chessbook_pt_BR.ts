@@ -1551,8 +1551,16 @@ Abra um .pgn do livro e ponha o cursor dentro da partida que quer analisar.</tra
         <translation>Nada foi aplicado.</translation>
     </message>
     <message>
-        <source>Open an XHTML file to insert the diagrams into.</source>
-        <translation>Abra um arquivo XHTML para inserir os diagramas.</translation>
+        <source>Add the diagrams at the end of which file?</source>
+        <translation>Acrescentar os diagramas ao fim de qual arquivo?</translation>
+    </message>
+    <message>
+        <source>Part of this game could not be read, probably because of a mistyped or illegal move.
+
+It can be analysed as far as it was read, but annotations will not be written into the file until that is corrected.</source>
+        <translation>Parte desta partida não pôde ser lida, provavelmente por causa de um lance ilegal ou digitado errado.
+
+Ela pode ser analisada até onde foi lida, mas as anotações só serão gravadas no arquivo depois que isso for corrigido.</translation>
     </message>
     <message>
         <source>%1 annotation(s) applied, %2 diagram(s) inserted.</source>

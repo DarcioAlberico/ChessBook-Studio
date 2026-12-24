@@ -294,11 +294,9 @@ void ChessDock::onMoveSelected(const QString &fen)
 }
 
 
-void ChessDock::onMovePlayed(const QString &san, const QString &uci,
-                             const QString &fen)
+void ChessDock::onMovePlayed(const QString &, const QString &, const QString &fen)
 {
     refreshReadout(fen);
-    emit movePlayed(san, uci, fen);
 }
 
 

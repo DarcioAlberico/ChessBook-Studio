@@ -61,9 +61,6 @@ public:
     PgnTab(PgnResource *resource, int line_to_scroll_to = -1,
            int position_to_scroll_to = -1, QWidget *parent = 0);
 
-    /** The board's current position, for whoever asks -- the diagram dialog. */
-    QString fen() const;
-
     /**
      * The whole text of the game the caret is in, headers included.
      *
@@ -79,10 +76,6 @@ public:
 
     /** Replace the run of text at @a start with @a text, as one undoable edit. */
     void replaceRange(int start, int length, const QString &text);
-
-signals:
-    /** The caret moved onto a new position; the chess dock should follow. */
-    void ChessPositionChanged(const QString &fen);
 
 private slots:
     /** The caret moved: schedule a replay. */

@@ -74,6 +74,9 @@ public:
     /** True when the file was read and had games in it. */
     bool hasGames() const { return !m_games.isEmpty(); }
 
+protected:
+    void keyPressEvent(QKeyEvent *event) override;
+
 private slots:
     void OnParseFinished();
     void ApplyFilters();

@@ -1019,8 +1019,9 @@ bool PluginRunner::addFiles(const QStringList &files)
             svg_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
         } else if (resource->Type() == Resource::MiscTextResourceType ||
                    resource->Type() == Resource::PgnResourceType) {   // ChessBook
-            MiscTextResource *misctext_resource = qobject_cast<MiscTextResource *>(resource);
-            misctext_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
+            // The common base: a PgnResource is not a MiscTextResource.
+            TextResource *text_resource = qobject_cast<TextResource *>(resource);
+            text_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
         } else if (resource->Type() == Resource::XMLResourceType) {
             XMLResource *xml_resource = qobject_cast<XMLResource *>(resource);
             xml_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
@@ -1097,8 +1098,9 @@ bool PluginRunner::modifyFiles(const QStringList &files)
             } else if (resource->Type() == Resource::MiscTextResourceType ||
                    resource->Type() == Resource::PgnResourceType) {   // ChessBook
 
-                MiscTextResource *misctext_resource = qobject_cast<MiscTextResource *> (resource);
-                misctext_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
+                // The common base: a PgnResource is not a MiscTextResource.
+                TextResource *text_resource = qobject_cast<TextResource *>(resource);
+                text_resource->SetText(Utility::ReadUnicodeTextFile(inpath));
 
             } else if (resource->Type() == Resource::OPFResourceType) {
 

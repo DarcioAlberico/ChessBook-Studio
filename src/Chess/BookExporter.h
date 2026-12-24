@@ -68,6 +68,9 @@ public:
      */
     bool exportPdf(Book *book, const QString &path, QString *error);
 
+    /** Write *content* whole, or leave what was at *path* as it was. */
+    static bool writeWhole(const QString &path, const QByteArray &content);
+
 private:
     /**
      * Ask the core to assemble the book.

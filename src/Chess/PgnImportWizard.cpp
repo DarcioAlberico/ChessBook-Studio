@@ -35,6 +35,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QProgressDialog>
+#include <QKeyEvent>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -111,6 +112,19 @@ PgnImportWizard::~PgnImportWizard()
     if (m_watcher->isRunning()) {
         m_watcher->waitForFinished();
     }
+}
+
+
+void PgnImportWizard::keyPressEvent(QKeyEvent *event)
+{
+    // Enter in a filter applies the filter. Left to QDialog it would also press
+    // Import, and replace the open book with every ticked game. A focused
+    // button handles Enter itself and never gets here.
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+        event->accept();
+        return;
+    }
+    QDialog::keyPressEvent(event);
 }
 
 

@@ -96,12 +96,6 @@ public:
     void setUncertainSquares(const QStringList &squares);
     QStringList uncertainSquares() const { return m_uncertain; }
 
-    /**
-     * Arrows drawn over the board, as ``"e2e4"`` or ``"e2e4:#c00"``.
-     * These are the ``[%cal ...]`` markers a PGN comment can carry.
-     */
-    void setArrows(const QStringList &arrows);
-
     /** Draw file and rank labels along the edges. */
     void setCoordinatesVisible(bool visible);
     bool coordinatesVisible() const { return m_coordinates; }
@@ -196,7 +190,6 @@ private:
     void paintCoordinates(QPainter &painter);
     void paintPieces(QPainter &painter);
     void paintDragged(QPainter &painter);
-    void paintArrows(QPainter &painter);
     void paintCheckIndicator(QPainter &painter);
 
     /** The keyboard cursor's ring, and the picked-up square's outline. */
@@ -208,7 +201,8 @@ private:
     // -- Chess, all of it delegated ---------------------------------------
 
     /** Refresh the piece map and game state from the core. */
-    void reloadPosition();
+    /** Ask the core for the pieces of m_fen; false when it is not a position. */
+    bool reloadPosition();
 
     /** Ask the core where a piece may go, for the drag highlight. */
     void loadDestinations(const QString &square);
@@ -256,7 +250,6 @@ private:
 
     QStringList m_highlights;
     QStringList m_uncertain;
-    QStringList m_arrows;
 
     /** The drag in progress, if any. */
     QString m_dragFrom;

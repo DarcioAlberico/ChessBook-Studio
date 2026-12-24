@@ -34,6 +34,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPixmap>
+#include <QKeyEvent>
 #include <QPushButton>
 #include <QSvgRenderer>
 #include <QTimer>
@@ -250,6 +251,31 @@ QJsonObject InsertDiagramDialog::options() const
 void InsertDiagramDialog::ScheduleRender()
 {
     m_renderTimer->start();
+}
+
+
+void InsertDiagramDialog::accept()
+{
+    // A change made in the last moment is still waiting for its render, and
+    // the drawing has to be of the position that goes with it.
+    if (m_renderTimer->isActive()) {
+        m_renderTimer->stop();
+        Render();
+    }
+    QDialog::accept();
+}
+
+
+void InsertDiagramDialog::keyPressEvent(QKeyEvent *event)
+{
+    // Enter in the FEN field loads the position, as its tooltip says; it must
+    // not reach the default button and insert it as well.
+    const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+    if (enter && m_fenField->hasFocus()) {
+        event->accept();
+        return;
+    }
+    QDialog::keyPressEvent(event);
 }
 
 

@@ -64,17 +64,6 @@ void ImageRegionSelector::setRegion(const QRect &region)
 }
 
 
-void ImageRegionSelector::selectAll()
-{
-    if (m_image.isNull()) {
-        return;
-    }
-    m_region = QRect(QPoint(0, 0), m_image.size());
-    update();
-    emit regionChanged(m_region);
-}
-
-
 bool ImageRegionSelector::hasSelection() const
 {
     return !m_image.isNull() && m_region.isValid();

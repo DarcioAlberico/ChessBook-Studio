@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QSaveFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -55,6 +56,15 @@ BookExporter::BookExporter(QObject *parent)
 
 
 BookExporter::~BookExporter() = default;
+
+
+bool BookExporter::writeWhole(const QString &path, const QByteArray &content)
+{
+    QSaveFile out(path);
+    return out.open(QIODevice::WriteOnly) &&
+           out.write(content) == content.size() &&
+           out.commit();
+}
 
 
 QString BookExporter::requestFor(Book *book, const QString &mode) const
@@ -135,15 +145,12 @@ bool BookExporter::exportHtmlFile(Book *book, const QString &path, QString *erro
         return false;
     }
 
-    QFile out(path);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (!writeWhole(path, html.toUtf8())) {
         if (error) {
             *error = tr("Could not write %1.").arg(path);
         }
         return false;
     }
-    out.write(html.toUtf8());
-    out.close();
     return true;
 }
 
@@ -174,15 +181,12 @@ bool BookExporter::exportHtmlFolder(Book *book, const QString &folder, QString *
             }
             return false;
         }
-        QFile out(target);
-        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (!writeWhole(target, QByteArray::fromBase64(it.value().toString().toLatin1()))) {
             if (error) {
                 *error = tr("Could not write %1.").arg(target);
             }
             return false;
         }
-        out.write(QByteArray::fromBase64(it.value().toString().toLatin1()));
-        out.close();
     }
     return true;
 }
@@ -226,23 +230,21 @@ bool BookExporter::exportPdf(Book *book, const QString &path, QString *error)
     for (auto it = images.constBegin(); it != images.constEnd(); ++it) {
         const QString target = scratch.filePath(it.key());
         QDir().mkpath(QFileInfo(target).absolutePath());
-        QFile out(target);
-        if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            out.write(QByteArray::fromBase64(it.value().toString().toLatin1()));
-            out.close();
+        if (!writeWhole(target, QByteArray::fromBase64(it.value().toString().toLatin1()))) {
+            if (error) {
+                *error = tr("Could not write the document to print.");
+            }
+            return false;
         }
     }
 
     const QString document = scratch.filePath(QStringLiteral("book.html"));
-    QFile page_file(document);
-    if (!page_file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (!writeWhole(document, html.toUtf8())) {
         if (error) {
             *error = tr("Could not write the document to print.");
         }
         return false;
     }
-    page_file.write(html.toUtf8());
-    page_file.close();
 
     // An off-the-record profile: this is a one-shot render of a document the
     // user already has, and it has no business leaving a cache behind.
@@ -258,6 +260,7 @@ bool BookExporter::exportPdf(Book *book, const QString &path, QString *error)
         QMarginsF(16, 18, 16, 20), QPageLayout::Millimeter);
 
     bool loaded = false;
+    bool printed = false;
     bool written = false;
     QEventLoop loop;
 
@@ -270,15 +273,8 @@ bool BookExporter::exportPdf(Book *book, const QString &path, QString *error)
                          }
                          page.printToPdf(
                              [&](const QByteArray &pdf) {
-                                 if (!pdf.isEmpty()) {
-                                     QFile out(path);
-                                     if (out.open(QIODevice::WriteOnly |
-                                                  QIODevice::Truncate)) {
-                                         out.write(pdf);
-                                         out.close();
-                                         written = true;
-                                     }
-                                 }
+                                 printed = !pdf.isEmpty();
+                                 written = printed && writeWhole(path, pdf);
                                  loop.quit();
                              },
                              layout);
@@ -298,8 +294,9 @@ bool BookExporter::exportPdf(Book *book, const QString &path, QString *error)
     loop.exec();
 
     if (!written && error) {
-        *error = loaded ? tr("The document loaded but no PDF was produced.")
-                        : tr("The document could not be laid out for printing.");
+        *error = printed ? tr("Could not write %1.").arg(path)
+                 : loaded ? tr("The document loaded but no PDF was produced.")
+                          : tr("The document could not be laid out for printing.");
     }
     return written;
 }

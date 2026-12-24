@@ -63,9 +63,6 @@ public:
      */
     void setRegion(const QRect &region);
 
-    /** Select the whole image again. */
-    void selectAll();
-
     bool hasSelection() const;
 
     QSize sizeHint() const override;

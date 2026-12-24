@@ -61,9 +61,6 @@ class ChessFontManager : public QDialog
 public:
     explicit ChessFontManager(QWidget *parent = nullptr);
 
-    /** The profile identifier selected when the dialog closed. */
-    QString selectedProfile() const;
-
 private slots:
     void SelectionChanged();
     void Refresh();

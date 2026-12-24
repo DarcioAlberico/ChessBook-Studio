@@ -97,9 +97,6 @@ signals:
      */
     void positionActivated(const QString &fen);
 
-    /** A move was played on the board. */
-    void movePlayed(const QString &san, const QString &uci, const QString &fen);
-
     /** The move tree was restructured. */
     void gameEdited(const QJsonObject &game);
 

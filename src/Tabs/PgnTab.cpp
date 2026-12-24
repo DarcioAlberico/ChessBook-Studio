@@ -109,12 +109,6 @@ void PgnTab::BuildBoardPanel()
 }
 
 
-QString PgnTab::fen() const
-{
-    return m_board ? m_board->fen() : QString();
-}
-
-
 void PgnTab::ScheduleReplay()
 {
     m_replayTimer->start();
@@ -156,7 +150,6 @@ void PgnTab::Replay()
     if (fen != m_lastFen) {
         m_lastFen = fen;
         m_board->setFen(fen);
-        emit ChessPositionChanged(fen);
     }
 
     const QString san = result.value("san").toString();

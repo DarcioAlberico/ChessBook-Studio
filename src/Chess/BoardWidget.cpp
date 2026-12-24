@@ -32,10 +32,8 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QResizeEvent>
 #include <QSvgRenderer>
-#include <QtMath>
 
 #include "Chess/BoardWidget.h"
 
@@ -152,9 +150,7 @@ bool BoardWidget::setFen(const QString &fen)
 
     const QString previous = m_fen;
     m_fen = wanted;
-    reloadPosition();
-
-    if (m_pieces.isEmpty() && wanted.contains(QChar('/'))) {
+    if (!reloadPosition()) {
         // The core could not read it. Put back what the user was looking at
         // rather than clearing the board: a typo in a data-fen attribute must
         // not silently wipe the position on screen.
@@ -173,7 +169,7 @@ bool BoardWidget::setFen(const QString &fen)
 }
 
 
-void BoardWidget::reloadPosition()
+bool BoardWidget::reloadPosition()
 {
     m_pieces.clear();
     m_check = false;
@@ -187,7 +183,7 @@ void BoardWidget::reloadPosition()
     const QString reply = routines.PositionInPython(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
-        return;
+        return false;
     }
 
     const QJsonObject payload = ChessRoutines::ReplyObject(reply);
@@ -205,6 +201,7 @@ void BoardWidget::reloadPosition()
     if (!normalised.isEmpty()) {
         m_fen = normalised;
     }
+    return true;
 }
 
 
@@ -231,13 +228,6 @@ void BoardWidget::setHighlights(const QStringList &squares)
 void BoardWidget::setUncertainSquares(const QStringList &squares)
 {
     m_uncertain = squares;
-    update();
-}
-
-
-void BoardWidget::setArrows(const QStringList &arrows)
-{
-    m_arrows = arrows;
     update();
 }
 
@@ -433,7 +423,6 @@ void BoardWidget::paintEvent(QPaintEvent *event)
     paintCheckIndicator(painter);
     paintCoordinates(painter);
     paintPieces(painter);
-    paintArrows(painter);
     paintKeyboardCursor(painter);
     paintDragged(painter);
 }
@@ -820,63 +809,6 @@ void BoardWidget::paintDragged(QPainter &painter)
     const QRect rect(m_dragPos.x() - size / 2, m_dragPos.y() - size / 2,
                      size, size);
     paintPiece(painter, rect, m_dragPiece);
-}
-
-
-void BoardWidget::paintArrows(QPainter &painter)
-{
-    if (m_arrows.isEmpty()) {
-        return;
-    }
-    const int size = squareSize();
-    painter.save();
-    painter.setRenderHint(QPainter::Antialiasing, true);
-
-    for (const QString &entry : m_arrows) {
-        const QStringList parts = entry.split(QChar(':'));
-        const QString move = parts.value(0);
-        if (move.size() < 4) {
-            continue;
-        }
-        QColor colour = parts.size() > 1 ? QColor(parts.at(1))
-                                         : QColor(0x15, 0x78, 0x1d, 0xb0);
-        if (!colour.isValid()) {
-            colour = QColor(0x15, 0x78, 0x1d, 0xb0);
-        }
-
-        const QPoint from = squareTopLeft(move.left(2));
-        const QPoint to = squareTopLeft(move.mid(2, 2));
-        if (from.isNull() || to.isNull()) {
-            continue;
-        }
-        const QPointF start = QPointF(from) + QPointF(size / 2.0, size / 2.0);
-        const QPointF end = QPointF(to) + QPointF(size / 2.0, size / 2.0);
-
-        QPen pen(colour);
-        pen.setWidth(qMax(3, size / 8));
-        pen.setCapStyle(Qt::RoundCap);
-        painter.setPen(pen);
-
-        // Stop the shaft short so the head does not sit on top of it.
-        const QLineF shaft(start, end);
-        const double head = qMax(6.0, size * 0.28);
-        if (shaft.length() <= head) {
-            continue;
-        }
-        const QPointF tip = shaft.pointAt(1.0 - head / shaft.length());
-        painter.drawLine(start, tip);
-
-        const double angle = qAtan2(end.y() - start.y(), end.x() - start.x());
-        QPainterPath arrow;
-        arrow.moveTo(end);
-        arrow.lineTo(end.x() - head * qCos(angle - M_PI / 7.0),
-                     end.y() - head * qSin(angle - M_PI / 7.0));
-        arrow.lineTo(end.x() - head * qCos(angle + M_PI / 7.0),
-                     end.y() - head * qSin(angle + M_PI / 7.0));
-        arrow.closeSubpath();
-        painter.fillPath(arrow, colour);
-    }
-    painter.restore();
 }
 
 

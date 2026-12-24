@@ -49,22 +49,6 @@ QString ChessRoutines::ValidateFenInPython(const QString &fen)
 }
 
 
-QString ChessRoutines::ParseEpdInPython(const QString &epd)
-{
-    QVariantList args;
-    args.append(QVariant(epd));
-    return CallBridge(QString("parse_epd_json"), args);
-}
-
-
-QString ChessRoutines::TranslateNotationInPython(const QString &request_json)
-{
-    QVariantList args;
-    args.append(QVariant(request_json));
-    return CallBridge(QString("translate_notation_json"), args);
-}
-
-
 QString ChessRoutines::ParsePgnInPython(const QString &request_json)
 {
     return CallBridgeWithJson(QString("parse_pgn_json"), request_json);
@@ -208,12 +192,6 @@ QString ChessRoutines::SetupPositionInPython(const QString &request_json)
 QString ChessRoutines::EditGameInPython(const QString &request_json)
 {
     return CallBridgeWithJson(QString("edit_game_json"), request_json);
-}
-
-
-QString ChessRoutines::ClassifyGameInPython(const QString &request_json)
-{
-    return CallBridgeWithJson(QString("classify_game_json"), request_json);
 }
 
 

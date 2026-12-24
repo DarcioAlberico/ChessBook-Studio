@@ -35,6 +35,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -335,11 +336,16 @@ QJsonObject MainWindow::ChessGameToAnalyse(PgnTab **source, int *start, int *len
             const QString reply = routines.ParsePgnInPython(
                 QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
             if (ChessRoutines::ReplyIsOk(reply)) {
-                const QJsonArray games = ChessRoutines::ReplyObject(reply)
-                                             .value("report").toObject()
-                                             .value("games").toArray();
+                const QJsonObject report =
+                    ChessRoutines::ReplyObject(reply).value("report").toObject();
+                const QJsonArray games = report.value("games").toArray();
                 if (!games.isEmpty()) {
-                    if (source) {
+                    // Applying rewrites the whole range from what was read, so
+                    // a range that was not read whole may be looked at but not
+                    // written back: the unread moves would vanish.
+                    const bool whole =
+                        report.value("lossless").toBool(false) && games.size() == 1;
+                    if (source && whole) {
                         *source = tab;
                     }
                     return games.first().toObject();
@@ -365,6 +371,15 @@ void MainWindow::ChessAnalyseGame()
                "Open a .pgn from the book and put the cursor in the game you "
                "want looked at."));
         return;
+    }
+
+    if (!source && qobject_cast<PgnTab *>(GetCurrentContentTab())) {
+        QMessageBox::warning(
+            this, tr("Analyse Game"),
+            tr("Part of this game could not be read, probably because of a "
+               "mistyped or illegal move.\n\n"
+               "It can be analysed as far as it was read, but annotations will "
+               "not be written into the file until that is corrected."));
     }
 
     GameAnalysisDialog dialog(game, this);
@@ -445,31 +460,9 @@ void MainWindow::ChessAnalyseGame()
         }
     }
 
-    // Diagrams are inserted where the cursor is, one after another, because
-    // there is no way to know where in the prose an author wants them. The
-    // alternative -- guessing a paragraph -- would produce a book they would
-    // have to unpick by hand.
     int inserted = 0;
     if (!diagrams.isEmpty()) {
-        FlowTab *tab = qobject_cast<FlowTab *>(GetCurrentContentTab());
-        if (!tab) {
-            statusBar()->showMessage(
-                tr("Open an XHTML file to insert the diagrams into."),
-                STATUS_TIMEOUT);
-        } else {
-            foreach (const QString &fen, diagrams) {
-                QString altText;
-                const QString basename = ChessDiagramFileFor(fen, &altText);
-                if (basename.isEmpty()) {
-                    continue;
-                }
-                tab->InsertFile(QString(
-                    "<figure class=\"cb-diagram\" data-fen=\"%1\" data-mode=\"svg\">"
-                    "<img class=\"cb-svg\" src=\"../Images/%2\" alt=\"%3\"/></figure>")
-                    .arg(fen.toHtmlEscaped(), basename, altText.toHtmlEscaped()));
-                ++inserted;
-            }
-        }
+        inserted = ChessInsertAnalysisDiagrams(diagrams);
     }
 
     statusBar()->showMessage(
@@ -544,29 +537,11 @@ void MainWindow::ChessInsertDiagram()
         return;
     }
 
-    const QString fen = dialog.fen();
-    const QString cacheKey = dialog.cacheKey();
-    const QString svg = dialog.svg();
-    const QString altText = dialog.altText();
-    const QString basename = QString("dg_%1.svg").arg(cacheKey);
-    const QString bookpath = QString("OEBPS/Images/%1").arg(basename);
-
-    // Named by content, so inserting the same position twice adds one file and
-    // the second insert reuses it rather than renumbering anything.
-    FolderKeeper *folder = m_Book->GetFolderKeeper();
-    if (!folder->GetResourceByBookPathNoThrow(bookpath)) {
-        const QString temporary =
-            Utility::GetTemporaryFileNameWithExtension(".svg");
-        Utility::WriteUnicodeTextFile(svg, temporary);
-        folder->AddContentFileToFolder(temporary, true, "image/svg+xml", bookpath);
-    }
-
-    const QString markup = QString(
-        "<figure class=\"cb-diagram\" data-fen=\"%1\" data-mode=\"svg\">"
-        "<img class=\"cb-svg\" src=\"../Images/%2\" alt=\"%3\"/></figure>")
-        .arg(fen.toHtmlEscaped(), basename, altText.toHtmlEscaped());
-
-    tab->InsertFile(markup);
+    ChessDiagram diagram;
+    diagram.fen = dialog.fen();
+    diagram.altText = dialog.altText();
+    diagram.bookpath = ChessAddDiagramFile(dialog.svg(), dialog.cacheKey());
+    tab->InsertFile(ChessFigure(diagram, tab->GetLoadedResource()));
     statusBar()->showMessage(tr("Diagram inserted."), STATUS_TIMEOUT);
 }
 
@@ -576,13 +551,71 @@ void MainWindow::ChessInsertDiagram()
 // --------------------------------------------------------------------------
 
 /**
- * Render *fen* and put the SVG in the book, returning its basename.
+ * A text file the book did not have, loaded as well as added.
  *
- * Content-addressed like every other diagram this program writes, so a book
- * whose author drew the same position twice gets one file.
+ * AddContentFileToFolder leaves a text resource unloaded, and an unloaded one
+ * reads back as an empty string until somebody opens it in a tab.
  */
-QString MainWindow::ChessDiagramFileFor(const QString &fen, QString *altText)
+static void AddLoadedTextFile(FolderKeeper *folder, const QString &text,
+                              const QString &extension, const QString &mimetype,
+                              const QString &bookpath)
 {
+    const QString temporary = Utility::GetTemporaryFileNameWithExtension(extension);
+    Utility::WriteUnicodeTextFile(text, temporary);
+    TextResource *added = qobject_cast<TextResource *>(
+        folder->AddContentFileToFolder(temporary, true, mimetype, bookpath));
+    if (added) {
+        added->InitialLoad();
+    }
+}
+
+
+/**
+ * Put a rendered diagram in the book, where this book keeps its images, and
+ * return its book path.
+ *
+ * Named by content, so inserting the same position twice adds one file and the
+ * second insert reuses it rather than renumbering anything.
+ */
+QString MainWindow::ChessAddDiagramFile(const QString &svg, const QString &cacheKey)
+{
+    FolderKeeper *folder = m_Book->GetFolderKeeper();
+    const QString images = folder->GetDefaultFolderForGroup("Images");
+    const QString basename = QString("dg_%1.svg").arg(cacheKey);
+    const QString bookpath = images.isEmpty() ? basename : images + "/" + basename;
+    if (!folder->GetResourceByBookPathNoThrow(bookpath)) {
+        AddLoadedTextFile(folder, svg, ".svg", "image/svg+xml", bookpath);
+    }
+    return bookpath;
+}
+
+
+/** The markup contract's figure for *diagram*, linked from *document*. */
+QString MainWindow::ChessFigure(const ChessDiagram &diagram, const Resource *document) const
+{
+    // One arg() call: the values are not scanned for more place markers.
+    return QString(
+        "<figure class=\"cb-diagram\" data-fen=\"%1\" data-mode=\"svg\">%2</figure>")
+        .arg(diagram.fen.toHtmlEscaped(), ChessDiagramImage(diagram, document));
+}
+
+
+QString MainWindow::ChessDiagramImage(const ChessDiagram &diagram,
+                                      const Resource *document) const
+{
+    const QString href = Utility::URLEncodePath(Utility::buildRelativePath(
+        document->GetRelativePath(), diagram.bookpath));
+    return QString("<img class=\"cb-svg\" src=\"%1\" alt=\"%2\"/>")
+        .arg(href.toHtmlEscaped(), diagram.altText.toHtmlEscaped());
+}
+
+
+/** Render *fen* and put the SVG in the book. No bookpath when it failed. */
+MainWindow::ChessDiagram MainWindow::ChessDiagramFor(const QString &fen)
+{
+    ChessDiagram diagram;
+    diagram.fen = fen;
+
     QJsonObject request;
     request["fen"] = fen;
 
@@ -590,30 +623,91 @@ QString MainWindow::ChessDiagramFileFor(const QString &fen, QString *altText)
     const QString reply = routines.RenderDiagramInPython(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
-        return QString();
+        return diagram;
     }
 
     const QJsonObject result = ChessRoutines::ReplyObject(reply);
     const QString svg = result.value("svg").toString();
-    if (svg.isEmpty()) {
-        return QString();
+    if (!svg.isEmpty()) {
+        diagram.altText = result.value("alt_text").toString();
+        diagram.bookpath =
+            ChessAddDiagramFile(svg, result.value("cache_key").toString());
     }
-    if (altText) {
-        *altText = result.value("alt_text").toString();
+    return diagram;
+}
+
+
+/**
+ * Insert the diagrams an analysis suggested; returns how many went in.
+ *
+ * In an open XHTML file they go where the cursor is, because there is no way
+ * to know where in the prose an author wants them. The game usually came from
+ * a PGN tab, though, and then there is no such cursor: the author names the
+ * file, and they go at its end, together, ready to be moved.
+ */
+int MainWindow::ChessInsertAnalysisDiagrams(const QStringList &fens)
+{
+    FlowTab *tab = qobject_cast<FlowTab *>(GetCurrentContentTab());
+    HTMLResource *chosen = nullptr;
+    if (!tab) {
+        QMap<QString, HTMLResource *> documents;
+        for (HTMLResource *html : m_Book->GetHTMLResources()) {
+            documents.insert(html->GetRelativePath(), html);
+        }
+        bool accepted = false;
+        const QString name = QInputDialog::getItem(
+            this, tr("Analyse Game"),
+            tr("Add the diagrams at the end of which file?"),
+            documents.keys(), 0, false, &accepted);
+        chosen = accepted ? documents.value(name) : nullptr;
+        if (!chosen) {
+            return 0;
+        }
     }
 
-    const QString basename =
-        QString("dg_%1.svg").arg(result.value("cache_key").toString());
-    const QString bookpath = QString("OEBPS/Images/%1").arg(basename);
-
-    FolderKeeper *folder = m_Book->GetFolderKeeper();
-    if (!folder->GetResourceByBookPathNoThrow(bookpath)) {
-        const QString temporary =
-            Utility::GetTemporaryFileNameWithExtension(".svg");
-        Utility::WriteUnicodeTextFile(svg, temporary);
-        folder->AddContentFileToFolder(temporary, true, "image/svg+xml", bookpath);
+    QStringList figures;
+    foreach (const QString &fen, fens) {
+        const ChessDiagram diagram = ChessDiagramFor(fen);
+        if (!diagram.bookpath.isEmpty()) {
+            figures << ChessFigure(diagram, tab ? tab->GetLoadedResource() : chosen);
+        }
     }
-    return basename;
+    if (figures.isEmpty()) {
+        return 0;
+    }
+
+    if (tab) {
+        tab->InsertFile(figures.join(QChar('\n')));
+        return figures.size();
+    }
+    QString text = chosen->GetText();
+    const qsizetype end = text.lastIndexOf(QLatin1String("</body>"), -1, Qt::CaseInsensitive);
+    if (end < 0) {
+        return 0;
+    }
+    chosen->SetText(text.insert(end, figures.join(QChar('\n')) + QChar('\n')));
+    m_Book->SetModified();
+    return figures.size();
+}
+
+
+/**
+ * Replace every match by *replacement*, keeping what group 1 captured.
+ *
+ * QString::replace would read a backslash in the alt text as a reference, and
+ * several images in one paragraph need the paragraph's start matched afresh.
+ */
+static void ReplaceLiterally(QString *text, const QRegularExpression &pattern,
+                             const QString &replacement)
+{
+    qsizetype from = 0;
+    QRegularExpressionMatch match;
+    while ((match = pattern.match(*text, from)).hasMatch()) {
+        const QString kept = match.captured(1);
+        text->replace(match.capturedStart(), match.capturedLength(), kept + replacement);
+        from = kept.isEmpty() ? match.capturedStart() + replacement.size()
+                              : match.capturedStart();
+    }
 }
 
 
@@ -629,35 +723,46 @@ QString MainWindow::ChessDiagramFileFor(const QString &fen, QString *altText)
 int MainWindow::ChessReplaceImageWithDiagram(const QString &imageBookPath,
                                               const QString &fen)
 {
-    QString altText;
-    const QString basename = ChessDiagramFileFor(fen, &altText);
-    if (basename.isEmpty()) {
+    const ChessDiagram diagram = ChessDiagramFor(fen);
+    if (diagram.bookpath.isEmpty()) {
         return 0;
     }
 
     const QString rasterName = imageBookPath.section(QChar('/'), -1);
-    if (rasterName.isEmpty()) {
+    // The second case is an image that already is this very drawing.
+    if (rasterName.isEmpty() || rasterName == diagram.bookpath.section(QChar('/'), -1)) {
         return 0;
     }
 
-    const QString figure = QString(
-        "<figure class=\"cb-diagram\" data-fen=\"%1\" data-mode=\"svg\">"
-        "<img class=\"cb-svg\" src=\"../Images/%2\" alt=\"%3\"/></figure>")
-        .arg(fen.toHtmlEscaped(), basename, altText.toHtmlEscaped());
-
-    // Any <img> whose src ends in this file's name, however the document spells
-    // the path to it. Matching on the name rather than the whole path is what
-    // makes this work across documents at different depths.
-    QRegularExpression tag(
-        QString("<img\\b[^>]*\\bsrc\\s*=\\s*[\"'][^\"']*%1[\"'][^>]*/?>")
-            .arg(QRegularExpression::escape(rasterName)),
+    // Any <img> whose src is this file, however the document spells the path to
+    // it. Matching on the name rather than the whole path is what makes this
+    // work across documents at different depths; the name has to be whole,
+    // though, or "1.png" would claim "11.png" too.
+    const QString image =
+        QString("<img\\b[^>]*\\bsrc\\s*=\\s*[\"'](?:[^\"']*/)?(?:%1|%2)[\"'][^>]*>")
+            .arg(QRegularExpression::escape(rasterName),
+                 QRegularExpression::escape(Utility::URLEncodePath(rasterName)));
+    // A figure is not allowed inside a paragraph. One that only held the image
+    // is replaced with it; in the middle of a sentence the image stays an
+    // image, pointing at the new drawing.
+    const QRegularExpression alone(
+        QString("<p\\b[^>]*>\\s*%1\\s*</p>").arg(image),
         QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpression inside(
+        QString("(<p\\b[^>]*>(?:(?!</p>).)*?)%1").arg(image),
+        QRegularExpression::CaseInsensitiveOption |
+            QRegularExpression::DotMatchesEverythingOption);
+    const QRegularExpression loose(image, QRegularExpression::CaseInsensitiveOption);
 
     int rewritten = 0;
     for (HTMLResource *html : m_Book->GetHTMLResources()) {
         const QString before = html->GetText();
+        const QString figure = ChessFigure(diagram, html);
+        const QString inlineImage = ChessDiagramImage(diagram, html);
         QString after = before;
-        after.replace(tag, figure);
+        ReplaceLiterally(&after, alone, figure);
+        ReplaceLiterally(&after, inside, inlineImage);
+        ReplaceLiterally(&after, loose, figure);
         if (after != before) {
             html->SetText(after);
             ++rewritten;
@@ -687,10 +792,8 @@ void MainWindow::ChessReadDiagram()
         return;
     }
 
-    const QString fen = dialog.fen();
-    QString altText;
-    const QString basename = ChessDiagramFileFor(fen, &altText);
-    if (basename.isEmpty()) {
+    const ChessDiagram diagram = ChessDiagramFor(dialog.fen());
+    if (diagram.bookpath.isEmpty()) {
         statusBar()->showMessage(tr("The diagram could not be rendered."),
                                  STATUS_TIMEOUT);
         return;
@@ -700,17 +803,14 @@ void MainWindow::ChessReadDiagram()
     if (!tab) {
         // No document to write into, so the position goes to the board, where
         // it is still worth having: it can be inserted from there in one step.
-        m_ChessDock->setFen(fen);
+        m_ChessDock->setFen(diagram.fen);
         statusBar()->showMessage(
             tr("Position read. Open an XHTML file to insert it as a diagram."),
             STATUS_TIMEOUT);
         return;
     }
 
-    tab->InsertFile(QString(
-        "<figure class=\"cb-diagram\" data-fen=\"%1\" data-mode=\"svg\">"
-        "<img class=\"cb-svg\" src=\"../Images/%2\" alt=\"%3\"/></figure>")
-        .arg(fen.toHtmlEscaped(), basename, altText.toHtmlEscaped()));
+    tab->InsertFile(ChessFigure(diagram, tab->GetLoadedResource()));
     statusBar()->showMessage(tr("Diagram inserted."), STATUS_TIMEOUT);
 }
 
@@ -812,8 +912,11 @@ void MainWindow::ChessImportPgn()
         importer.SetBookSpec(wizard.bookSpec());
         importer.SetSelectedGames(chosen);
 
+        // Built before the open book is given up: if it throws, that book is
+        // still here, still marked as having unsaved changes.
+        const QSharedPointer<Book> built = importer.GetBook();
         m_Book->SetModified(false);
-        SetNewBook(importer.GetBook());
+        SetNewBook(built);
         m_LastOpenFileWarnings.append(importer.GetLoadWarnings());
         ShowLastOpenFileWarnings();
 
@@ -879,14 +982,11 @@ void MainWindow::ChessExportPgn()
         combined += source.trimmed() + QLatin1String("\n\n");
     }
 
-    QFile out(path);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (!BookExporter::writeWhole(path, combined.toUtf8())) {
         QMessageBox::warning(this, tr("Export PGN"),
                              tr("Could not write %1.").arg(path));
         return;
     }
-    out.write(combined.toUtf8());
-    out.close();
 
     m_LastFolderOpen = QFileInfo(path).absolutePath();
     statusBar()->showMessage(
@@ -1142,7 +1242,14 @@ void MainWindow::ChessBookStyle()
     // Written back to chess/project.json, which is what a rebuild reads. The
     // book itself is not rebuilt here: that runs for minutes, and doing it
     // silently on OK would be a surprise rather than a convenience.
-    if (!ChessWriteProjectSpec(designer.spec())) {
+    // Laid over what was there: the file also holds settings the designer does
+    // not show, such as player aliases and the fonts declared as licensed.
+    QJsonObject spec = ChessProjectSpec();
+    const QJsonObject designed = designer.spec();
+    for (auto it = designed.constBegin(); it != designed.constEnd(); ++it) {
+        spec.insert(it.key(), it.value());
+    }
+    if (!ChessWriteProjectSpec(spec)) {
         QMessageBox::warning(
             this, tr("Book Style"),
             tr("The settings could not be saved into the book."));
@@ -1310,9 +1417,7 @@ bool MainWindow::ChessWriteProjectSpec(const QJsonObject &spec)
     const QString bookpath =
         Utility::startingDir(m_Book->GetOPF()->GetRelativePath()) +
         "/" + PROJECT_SUFFIX;
-    const QString temporary = Utility::GetTemporaryFileNameWithExtension(".json");
-    Utility::WriteUnicodeTextFile(json, temporary);
-    folder->AddContentFileToFolder(temporary, true, "application/json", bookpath);
+    AddLoadedTextFile(folder, json, ".json", "application/json", bookpath);
     m_Book->SetModified();
     return true;
 }

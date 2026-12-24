@@ -138,7 +138,8 @@ void DiagramOCRDialog::BuildUi()
 
     QDialogButtonBox *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("Insert Diagram"));
+    m_insert = buttons->button(QDialogButtonBox::Ok);
+    m_insert->setText(tr("Insert Diagram"));
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -262,17 +263,8 @@ void DiagramOCRDialog::Show(const QJsonObject &detection)
                 .arg(orientation == QLatin1String("black") ? tr("Black") : tr("White"))
                 .arg(qRound(detection.value("confidence").toDouble() * 100)));
 
-        m_syncing = true;
-        m_whiteToMove->setChecked(
-            detection.value("side_to_move").toString() != QLatin1String("b"));
-        m_blackToMove->setChecked(!m_whiteToMove->isChecked());
-
-        const QString castling = detection.value("castling").toString();
-        m_castleWhiteKing->setChecked(castling.contains(QLatin1Char('K')));
-        m_castleWhiteQueen->setChecked(castling.contains(QLatin1Char('Q')));
-        m_castleBlackKing->setChecked(castling.contains(QLatin1Char('k')));
-        m_castleBlackQueen->setChecked(castling.contains(QLatin1Char('q')));
-        m_syncing = false;
+        ShowSideAndCastling(detection.value("side_to_move").toString(),
+                            detection.value("castling").toString());
 
         // Show the rectangle the reading was actually taken from, so that a
         // wrong crop is visible as a wrong crop rather than as a wrong
@@ -351,6 +343,19 @@ void DiagramOCRDialog::UpdateProvenance(const QJsonObject &detection)
 // Keeping the pieces in step
 // --------------------------------------------------------------------------
 
+void DiagramOCRDialog::ShowSideAndCastling(const QString &side, const QString &castling)
+{
+    m_syncing = true;
+    m_whiteToMove->setChecked(side != QLatin1String("b"));
+    m_blackToMove->setChecked(!m_whiteToMove->isChecked());
+    m_castleWhiteKing->setChecked(castling.contains(QLatin1Char('K')));
+    m_castleWhiteQueen->setChecked(castling.contains(QLatin1Char('Q')));
+    m_castleBlackKing->setChecked(castling.contains(QLatin1Char('k')));
+    m_castleBlackQueen->setChecked(castling.contains(QLatin1Char('q')));
+    m_syncing = false;
+}
+
+
 QString DiagramOCRDialog::ComposeFen() const
 {
     QString castling;
@@ -363,7 +368,7 @@ QString DiagramOCRDialog::ComposeFen() const
     }
 
     return QStringLiteral("%1 %2 %3 - 0 1")
-        .arg(m_placement.isEmpty() ? QStringLiteral("8/8/8/8/8/8/8/8") : m_placement,
+        .arg(m_placement,
              m_whiteToMove->isChecked() ? QStringLiteral("w") : QStringLiteral("b"),
              castling);
 }
@@ -375,9 +380,17 @@ void DiagramOCRDialog::Refresh()
         return;
     }
     m_syncing = true;
-    const QString composed = ComposeFen();
-    m_fenField->setText(composed);
-    m_board->setFen(composed);
+    // Nothing read means nothing to insert, until the reviewer sets a position
+    // up on the empty board or types one.
+    m_insert->setEnabled(!m_placement.isEmpty());
+    if (m_placement.isEmpty()) {
+        m_fenField->clear();
+        m_board->clearBoard();
+    } else {
+        const QString composed = ComposeFen();
+        m_fenField->setText(composed);
+        m_board->setFen(composed);
+    }
     m_board->setUncertainSquares(m_uncertain);
     m_syncing = false;
 }
@@ -426,9 +439,14 @@ void DiagramOCRDialog::OnFenEdited()
         Refresh();
         return;
     }
-    m_placement = typed.section(QLatin1Char(' '), 0, 0);
+    // From the board, which has the core's complete spelling: what was typed
+    // may have left the side or the castling rights out.
+    const QString accepted_fen = m_board->fen();
+    m_placement = accepted_fen.section(QLatin1Char(' '), 0, 0);
+    ShowSideAndCastling(accepted_fen.section(QLatin1Char(' '), 1, 1),
+                        accepted_fen.section(QLatin1Char(' '), 2, 2));
     m_uncertain.clear();
-    m_board->setUncertainSquares(m_uncertain);
+    Refresh();
 }
 
 

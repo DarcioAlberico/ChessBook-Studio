@@ -35,6 +35,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QRadioButton;
 
 /**
@@ -120,6 +121,9 @@ private:
     /** Rebuild the FEN field and the board from the current choices. */
     void Refresh();
 
+    /** Set the side-to-move and castling controls without a refresh. */
+    void ShowSideAndCastling(const QString &side, const QString &castling);
+
     /** Assemble the FEN from the placement plus the fields below the board. */
     QString ComposeFen() const;
 
@@ -145,6 +149,7 @@ private:
     QCheckBox *m_castleBlackKing;
     QCheckBox *m_castleBlackQueen;
     QCheckBox *m_replaceImage;
+    QPushButton *m_insert = nullptr;
 
     /** The placement as last read or edited; the fields below are separate. */
     QString m_placement;

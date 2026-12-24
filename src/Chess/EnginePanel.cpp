@@ -329,6 +329,10 @@ void EnginePanel::AnalysisFinished()
         if (!m_running) {
             ChessRoutines routines;
             routines.EngineCloseInPython();
+        } else {
+            // The debounce for the position on screen fired while this search
+            // was still running, and found the engine busy.
+            m_debounce->start();
         }
         return;
     }
@@ -350,8 +354,9 @@ void EnginePanel::AnalysisFinished()
     const int centipawns = score.value("mate").isNull()
         ? score.value("cp").toInt()
         // A mate does not have a centipawn score; the bar is pinned to the end
-        // it is mate for rather than left where the last real score was.
-        : (score.value("mate").toInt() > 0 ? 100000 : -100000);
+        // it is mate for rather than left where the last real score was. The
+        // sign is the value's: a mate already on the board counts zero moves.
+        : (score.value("value").toInt() > 0 ? 100000 : -100000);
     m_bar->setValue(centipawns, text);
 
     const QString terminal = analysis.value("terminal").toString();
