@@ -1,6 +1,5 @@
 from sigil_chess.tools import run_tool, tool_catalog
 
-
 PGN = '[Event "Test"]\n[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n'
 
 
@@ -22,7 +21,7 @@ def test_translation_tool_omits_diagrams():
     source = result["files"]["OEBPS/chess/games/game_0001.pgn"]
     if isinstance(source, bytes):
         source = source.decode("utf-8")
-    assert "CBH1_" in source
+    assert "CBH2_" in source
 
 
 def test_position_tools_support_validation_and_both_renderers():
@@ -84,3 +83,54 @@ def test_reports_and_exports_cover_the_remaining_tool_surface():
     assert "\\documentclass" in run_tool("export-latex", {"text": marked})["latex"]
     assert "\t" in run_tool("export-anki", {"text": marked})["tsv"]
     assert run_tool("repertoire-report", {"text": marked, "player": "alice"})["repertoire"]
+
+
+ANALYSED = (
+    '[Event "Study"]\n[White "Alice"]\n[Black "Bob"]\n[Result "*"]\n\n'
+    '1. e4 e5 (1... c5 2. Nc3 $6 a6 (2... d6 3. f4 $2)) 2. Nf3 $2 *\n'
+)
+
+
+def _positions(tsv):
+    return {line.split("\t")[1]: line.split("\t")[0].split(" ")[0] for line in tsv.splitlines()}
+
+
+def test_a_card_shows_the_position_of_its_own_line():
+    expected = {
+        "Nf3": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR",
+        "Nc3": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR",
+        "f4": "rnbqkbnr/pp2pppp/3p4/2p5/4P3/2N5/PPPP1PPP/R1BQKBNR",
+    }
+    assert _positions(run_tool("export-anki", {"text": ANALYSED})["tsv"]) == expected
+    exercises = run_tool("generate-exercises", {"text": ANALYSED})["exercises"]
+    assert {e["move"]: e["fen_before"].split(" ")[0] for e in exercises} == expected
+    assert {e["move"]: e["kind"] for e in exercises} == {
+        "Nf3": "blunder", "Nc3": "mistake", "f4": "blunder",
+    }
+
+
+def test_an_unfinished_game_is_nobodys_loss():
+    text = ANALYSED + "\n" + ANALYSED.replace('"*"', '"1-0"').replace(" *\n", " 1-0\n")
+    players = run_tool("player-report", {"text": text})["players"]
+    assert players["Alice"] == {"games": 2, "wins": 1, "draws": 0, "losses": 0}
+    assert players["Bob"] == {"games": 2, "wins": 0, "draws": 0, "losses": 1}
+
+
+def test_latex_special_characters_are_escaped_once():
+    text = PGN.replace('"A"', '"A_B {50% $5} #1 & ~C ^D"')
+    latex = run_tool("export-latex", {"text": text})["latex"]
+    assert (
+        r"A\_B \{50\% \$5\} \#1 \& \textasciitilde{}C \textasciicircum{}D" in latex
+    )
+
+
+def test_the_repertoire_can_be_limited_to_one_player():
+    assert len(run_tool("repertoire-report", {"text": ANALYSED, "player": "alice"})["repertoire"]) == 1
+    assert run_tool("repertoire-report", {"text": ANALYSED, "player": "carol"})["repertoire"] == []
+
+
+def test_every_listed_tool_runs_and_every_runnable_tool_is_listed():
+    from sigil_chess.tools import catalog
+
+    runnable = [*catalog._PGN_TOOLS, *catalog._OTHER_TOOLS, *catalog._BRIDGE_TOOLS]
+    assert sorted(runnable) == sorted(entry["id"] for entry in tool_catalog())

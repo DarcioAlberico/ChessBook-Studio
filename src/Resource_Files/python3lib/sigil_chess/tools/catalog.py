@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
-from typing import Any, Callable
+from typing import Any
 
-from sigil_chess.core.game import Game
-from sigil_chess.core.pgn import parse_pgn_text
-from sigil_chess.core.pgn import game_to_pgn
+import chess
+
 from sigil_chess.core.eco import classify_game
+from sigil_chess.core.fen import validate_fen
+from sigil_chess.core.game import Game, Move
+from sigil_chess.core.pgn import game_to_pgn, parse_pgn_text
 from sigil_chess.core.themes import collect_themes
-from sigil_chess.core.translation import restore_game
+from sigil_chess.core.translation import protect_game, restore_game
 from sigil_chess.layout.book import BookSpec, build
 from sigil_chess.render.fontdiag import FontDiagramOptions, render_font_diagram
 from sigil_chess.render.svg import RenderOptions, render_svg
@@ -84,174 +88,220 @@ def _statistics(games: list[Game]) -> dict[str, Any]:
     }
 
 
+#: NAGs that turn a move into an exercise.
+_BLUNDERS = frozenset({2, 4})
+_MISTAKES = frozenset({6})
+
+
+def _moves_with_position(moves: list[Move], fen: str) -> Iterator[tuple[Move, str]]:
+    """Every move with the position it was played in, along its own line."""
+    for move in moves:
+        yield move, fen
+        for variation in move.variations:
+            yield from _moves_with_position(variation, fen)
+        fen = move.fen_after
+
+
 def _exercises(games: list[Game]) -> list[dict[str, Any]]:
     """Return positions explicitly marked as dubious/mistake/blunder."""
-    exercises: list[dict[str, Any]] = []
-    for game_index, game in enumerate(games, start=1):
-        for move in game.all_moves():
-            if not set(move.nags).intersection({2, 4, 6}):
+    return [
+        {
+            "game": game_index,
+            "ply": move.ply,
+            "fen_before": fen,
+            "move": move.san,
+            "nags": list(move.nags),
+            "kind": "blunder" if _BLUNDERS.intersection(move.nags) else "mistake",
+        }
+        for game_index, game in enumerate(games, start=1)
+        for move, fen in _moves_with_position(game.moves, game.start_fen or chess.STARTING_FEN)
+        if (_BLUNDERS | _MISTAKES).intersection(move.nags)
+    ]
+
+
+# --------------------------------------------------------------------------
+# Tools that read a PGN: ``(games, payload) -> result``; issues are added
+# --------------------------------------------------------------------------
+
+
+def _opening_row(game: Game) -> dict[str, str]:
+    opening = classify_game(game)
+    return {
+        "eco": opening.code,
+        "name": opening.name,
+        "white": game.white,
+        "black": game.black,
+    }
+
+
+def _theme_report(games: list[Game], _payload: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "themes": [
+            {"game": index, "themes": [theme.to_dict() for theme in collect_themes(game)]}
+            for index, game in enumerate(games, start=1)
+        ]
+    }
+
+
+#: Result -> what it is to White, and to Black.  An unfinished game is neither.
+_OUTCOMES = {
+    "1-0": ("wins", "losses"),
+    "0-1": ("losses", "wins"),
+    "1/2-1/2": ("draws", "draws"),
+}
+
+
+def _player_report(games: list[Game], _payload: dict[str, Any]) -> dict[str, Any]:
+    rows: dict[str, dict[str, int]] = {}
+    for game in games:
+        outcomes = _OUTCOMES.get(game.result, (None, None))
+        for player, outcome in zip((game.white, game.black), outcomes, strict=True):
+            if not player or player in ("?", "-"):
                 continue
-            exercises.append({
-                "game": game_index,
-                "ply": move.ply,
-                "fen_before": game.start_fen if move.ply == 1 else "",
-                "move": move.san,
-                "nags": list(move.nags),
-                "kind": "blunder" if 2 in move.nags or 4 in move.nags else "mistake",
-            })
-    return exercises
+            row = rows.setdefault(player, {"games": 0, "wins": 0, "draws": 0, "losses": 0})
+            row["games"] += 1
+            if outcome is not None:
+                row[outcome] += 1
+    return {"players": rows}
+
+
+def _duplicate_games(games: list[Game], _payload: dict[str, Any]) -> dict[str, Any]:
+    seen: dict[str, int] = {}
+    duplicates = []
+    for index, game in enumerate(games, start=1):
+        first = seen.setdefault(game_to_pgn(game), index)
+        if first != index:
+            duplicates.append({"game": index, "same_as": first})
+    return {"duplicates": duplicates}
+
+
+def _export_anki(games: list[Game], _payload: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "tsv": "\n".join(
+            f"{e['fen_before']}\t{e['move']}\tGame {e['game']} ply {e['ply']}"
+            for e in _exercises(games)
+        )
+    }
+
+
+def _export_latex(games: list[Game], _payload: dict[str, Any]) -> dict[str, Any]:
+    body = []
+    for index, game in enumerate(games, start=1):
+        body.append(f"\\section*{{Game {index}}}")
+        body.append(f"\\textbf{{{_latex(game.white)} -- {_latex(game.black)}}}\\par")
+        body.append(_latex(" ".join(move.san for move in game.moves)))
+    lines = ["\\documentclass{article}", "\\begin{document}", *body, "\\end{document}", ""]
+    return {"latex": "\n".join(lines)}
+
+
+def _repertoire(games: list[Game], payload: dict[str, Any]) -> dict[str, Any]:
+    player = str(payload.get("player", "")).casefold()
+    return {
+        "player": player,
+        "repertoire": [
+            _opening_row(game)
+            for game in games
+            if player in game.white.casefold() or player in game.black.casefold()
+        ],
+    }
+
+
+def _book(games: list[Game], spec: BookSpec) -> dict[str, Any]:
+    result = build(games, spec)
+    return {"files": result.files, "diagram_count": result.diagram_count}
+
+
+_PGN_TOOLS: dict[str, Callable[[list[Game], dict[str, Any]], dict[str, Any]]] = {
+    "parse-pgn": lambda games, _: {"games": [game.to_dict() for game in games]},
+    "book-statistics": lambda games, _: {"statistics": _statistics(games)},
+    "generate-exercises": lambda games, _: {"exercises": _exercises(games)},
+    "prepare-translation": lambda games, _: _book(
+        [protect_game(game) for game in games], BookSpec(translation_mode=True, indexes=[])
+    ),
+    "finalize-translation": lambda games, _: _book(
+        [restore_game(game) for game in games],
+        BookSpec(diagram_mode="font", font_profile="chessmerida", indexes=[]),
+    ),
+    "build-book": lambda games, payload: _book(
+        games, BookSpec.from_project(payload.get("spec") or {})
+    ),
+    "opening-report": lambda games, _: {"openings": [_opening_row(game) for game in games]},
+    "theme-report": _theme_report,
+    "player-report": _player_report,
+    "duplicate-games": _duplicate_games,
+    "export-anki": _export_anki,
+    "export-latex": _export_latex,
+    "export-pgn": lambda games, _: {"pgn": "\n".join(game_to_pgn(game) for game in games)},
+    "repertoire-report": _repertoire,
+}
+
+
+# --------------------------------------------------------------------------
+# Tools that do not read a PGN: ``payload -> result``
+# --------------------------------------------------------------------------
+
+
+def _render_diagram(payload: dict[str, Any]) -> dict[str, Any]:
+    fen = str(payload.get("fen", ""))
+    if str(payload.get("mode", "svg")) == "svg":
+        return render_svg(fen, RenderOptions(**(payload.get("options") or {}))).to_dict()
+    options = FontDiagramOptions(profile=str(payload.get("profile", "chessmerida")))
+    return render_font_diagram(fen, options).to_dict()
+
+
+def _external_ocr(_payload: dict[str, Any]) -> dict[str, Any]:
+    from sigil_chess.vision.backends import EXTERNAL_SERVICES
+
+    return {"services": [service.to_dict() for service in EXTERNAL_SERVICES]}
+
+
+_OTHER_TOOLS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "validate-fen": lambda payload: {
+        "report": validate_fen(str(payload.get("fen", ""))).to_dict()
+    },
+    "render-diagram": _render_diagram,
+    "external-ocr-handoff": _external_ocr,
+}
+
+#: Existing bridge endpoints remain the authority for operations that have
+#: UI-specific payloads. Calling them here keeps tools, plugins and the
+#: native layer on one JSON contract.
+_BRIDGE_TOOLS = {
+    "translate-notation": "translate_notation_json",
+    "classify-game": "classify_game_json",
+    "analyze-position": "engine_analyse_json",
+    "analyze-game": "engine_analyse_game_json",
+    "validate-book": "validate_book_json",
+    "recognize-diagram": "read_diagram_json",
+    "scan-diagrams": "scan_diagrams_json",
+    "export-book": "export_book_json",
+}
 
 
 def run_tool(tool_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Execute a registered tool and return JSON-serializable data."""
-    known = {tool.id for tool in TOOL_CATALOG}
-    if tool_id not in known:
-        raise ValueError(f"unknown tool {tool_id!r}")
-
-    # Existing bridge endpoints remain the authority for operations that have
-    # UI-specific payloads. Calling them here keeps tools, plugins and the
-    # native layer on one JSON contract.
-    bridge_tools = {
-        "translate-notation": "translate_notation_json",
-        "classify-game": "classify_game_json",
-        "analyze-position": "engine_analyse_json",
-        "analyze-game": "engine_analyse_game_json",
-        "validate-book": "validate_book_json",
-        "recognize-diagram": "read_diagram_json",
-        "scan-diagrams": "scan_diagrams_json",
-        "export-book": "export_book_json",
-    }
-    if tool_id in bridge_tools:
-        import json
+    if tool_id in _PGN_TOOLS:
+        games, issues = _games(str(payload.get("text", "")))
+        return {"issues": issues, **_PGN_TOOLS[tool_id](games, payload)}
+    if tool_id in _OTHER_TOOLS:
+        return _OTHER_TOOLS[tool_id](payload)
+    if tool_id in _BRIDGE_TOOLS:
         from sigil_chess import bridge
 
-        reply = getattr(bridge, bridge_tools[tool_id])(json.dumps(payload, ensure_ascii=False))
+        reply = getattr(bridge, _BRIDGE_TOOLS[tool_id])(json.dumps(payload, ensure_ascii=False))
         return json.loads(reply)
-
-    if tool_id == "external-ocr-handoff":
-        from sigil_chess.vision.backends import EXTERNAL_SERVICES
-
-        return {"services": [service.to_dict() for service in EXTERNAL_SERVICES]}
-
-    if tool_id in {"opening-report", "theme-report", "player-report",
-                   "duplicate-games", "export-anki", "export-latex",
-                   "export-pgn", "repertoire-report"}:
-        games, issues = _games(str(payload.get("text", "")))
-        if tool_id == "opening-report":
-            rows = []
-            for game in games:
-                opening = classify_game(game)
-                rows.append({"eco": opening.code, "name": opening.name,
-                             "white": game.white, "black": game.black})
-            return {"issues": issues, "openings": rows}
-        if tool_id == "theme-report":
-            return {
-                "issues": issues,
-                "themes": [
-                    {"game": index, "themes": [theme.to_dict() for theme in collect_themes(game)]}
-                    for index, game in enumerate(games, start=1)
-                ],
-            }
-        if tool_id == "player-report":
-            rows: dict[str, dict[str, int]] = {}
-            for game in games:
-                for player, result in ((game.white, game.result),
-                                       (game.black, _opposite_result(game.result))):
-                    if not player or player in ("?", "-"):
-                        continue
-                    row = rows.setdefault(player, {"games": 0, "wins": 0, "draws": 0, "losses": 0})
-                    row["games"] += 1
-                    row[{"1-0": "wins", "0-1": "losses", "1/2-1/2": "draws"}.get(result, "losses")] += 1
-            return {"issues": issues, "players": rows}
-        if tool_id == "duplicate-games":
-            seen: dict[str, int] = {}
-            duplicates = []
-            for index, game in enumerate(games, start=1):
-                key = game_to_pgn(game)
-                if key in seen:
-                    duplicates.append({"game": index, "same_as": seen[key]})
-                else:
-                    seen[key] = index
-            return {"issues": issues, "duplicates": duplicates}
-        if tool_id == "export-pgn":
-            return {"issues": issues, "pgn": "\n".join(game_to_pgn(game) for game in games)}
-        if tool_id == "export-anki":
-            rows = []
-            for index, game in enumerate(games, start=1):
-                positions = game.positions()
-                for move in game.all_moves():
-                    if not set(move.nags).intersection({2, 4, 6}):
-                        continue
-                    fen = positions[move.ply - 1] if move.ply - 1 < len(positions) else ""
-                    rows.append(f"{fen}\t{move.san}\tGame {index} ply {move.ply}")
-            return {"issues": issues, "tsv": "\n".join(rows)}
-        if tool_id == "export-latex":
-            body = []
-            for index, game in enumerate(games, start=1):
-                body.append(f"\\section*{{Game {index}}}")
-                body.append(f"\\textbf{{{_latex(game.white)} -- {_latex(game.black)}}}\\par")
-                body.append(_latex(" ".join(move.san for move in game.moves)))
-            return {"issues": issues, "latex": "\\documentclass{article}\n\\begin{document}\n" + "\n".join(body) + "\n\\end{document}\n"}
-        player = str(payload.get("player", "")).casefold()
-        rows = []
-        for game in games:
-            if player and player not in game.white.casefold() and player not in game.black.casefold():
-                continue
-            opening = classify_game(game)
-            rows.append({"eco": opening.code, "name": opening.name, "white": game.white, "black": game.black})
-        return {"issues": issues, "player": player, "repertoire": rows}
-
-    if tool_id == "validate-fen":
-        from sigil_chess.core.fen import validate_fen
-        return {"report": validate_fen(str(payload.get("fen", ""))).to_dict()}
-
-    if tool_id == "render-diagram":
-        fen = str(payload.get("fen", ""))
-        mode = str(payload.get("mode", "svg"))
-        if mode == "svg":
-            result = render_svg(fen, RenderOptions(**(payload.get("options") or {})))
-            return result.to_dict()
-        result = render_font_diagram(
-            fen, FontDiagramOptions(profile=str(payload.get("profile", "chessmerida")))
-        )
-        return result.to_dict()
-
-    if tool_id in {"parse-pgn", "book-statistics", "generate-exercises"}:
-        games, issues = _games(str(payload.get("text", "")))
-        result: dict[str, Any] = {"issues": issues}
-        if tool_id == "parse-pgn":
-            result["games"] = [game.to_dict() for game in games]
-        elif tool_id == "book-statistics":
-            result["statistics"] = _statistics(games)
-        else:
-            result["exercises"] = _exercises(games)
-        return result
-
-    if tool_id == "prepare-translation":
-        from sigil_chess.core.translation import protect_game
-        games, issues = _games(str(payload.get("text", "")))
-        spec = BookSpec(translation_mode=True, indexes=[])
-        result = build([protect_game(game) for game in games], spec)
-        return {"issues": issues, "files": result.files, "diagram_count": result.diagram_count}
-
-    if tool_id == "finalize-translation":
-        games, issues = _games(str(payload.get("text", "")))
-        spec = BookSpec(diagram_mode="font", font_profile="chessmerida", indexes=[])
-        result = build([restore_game(game) for game in games], spec)
-        return {"issues": issues, "files": result.files, "diagram_count": result.diagram_count}
-
-    games, issues = _games(str(payload.get("text", "")))
-    spec = BookSpec.from_project(payload.get("spec") or {})
-    result = build(games, spec)
-    return {"issues": issues, "files": result.files, "diagram_count": result.diagram_count}
+    raise ValueError(f"unknown tool {tool_id!r}")
 
 
-def _opposite_result(result: str) -> str:
-    return {"1-0": "0-1", "0-1": "1-0"}.get(result, result)
+_LATEX_ESCAPES = str.maketrans(
+    {
+        "\\": r"\textbackslash{}",
+        "~": r"\textasciitilde{}",
+        "^": r"\textasciicircum{}",
+        **{char: "\\" + char for char in "&%#_{}$"},
+    }
+)
 
 
 def _latex(value: str) -> str:
-    for source, target in (("\\", "\\textbackslash{}"), ("&", "\\&"), ("%", "\\%"),
-                           ("#", "\\#"), ("_", "\\_"), ("{", "\\{"), ("}", "\\}")):
-        value = value.replace(source, target)
-    return value
+    return value.translate(_LATEX_ESCAPES)
