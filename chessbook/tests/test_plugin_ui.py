@@ -61,12 +61,12 @@ def qt(monkeypatch):
         QApplication=FakeApplication,
         QProgressDialog=FakeProgress,
         QInputDialog=SimpleNamespace(
-            getText=lambda *_a, **_k: answers.text, getItem=lambda *_a: answers.item
+            getText=lambda *_a, **_k: answers.text, getItem=lambda *a: answers.item or (a[3][a[4]], True)
         ),
         QFileDialog=SimpleNamespace(getOpenFileName=lambda *_a: (answers.file, "")),
         QMessageBox=SimpleNamespace(
             StandardButton=SimpleNamespace(Yes=1, No=2),
-            question=lambda *_a: 1 if answers.button == "yes" else 2,
+            question=lambda *a: a[-1] if answers.button == "enter" else 1 if answers.button == "yes" else 2,
         ),
     )
     monkeypatch.setitem(sys.modules, "plugin_utils", SimpleNamespace(QtWidgets=widgets))
@@ -111,6 +111,20 @@ def test_yes_and_no(qt):
     assert plugin_ui.ask_yes_no("t", "q") is False
 
 
+def test_enter_takes_the_default_answer(qt):
+    qt.button = "enter"
+    assert plugin_ui.ask_yes_no("t", "q") is True
+    assert plugin_ui.ask_yes_no("t", "q", default=False) is False
+
+
+def test_the_last_used_service_is_offered_first(qt, monkeypatch):
+    monkeypatch.setattr(plugin_ui, "available_providers", lambda _config: PROVIDERS)
+    qt.item = None  # Enter, without touching the list
+    assert plugin_ui.choose_provider({"provider": "ollama"}, {"provider": "google"}) == PROVIDERS[1]
+    assert plugin_ui.choose_provider({}, {"provider": "ollama"}) == PROVIDERS[1]
+    assert plugin_ui.choose_provider({}, {}) == PROVIDERS[0]
+
+
 def test_the_provider_is_the_chosen_one_and_cancel_is_none(qt, monkeypatch):
     monkeypatch.setattr(plugin_ui, "available_providers", lambda _config: PROVIDERS)
     assert plugin_ui.choose_provider({}, {}) == PROVIDERS[1]
@@ -133,6 +147,8 @@ def test_progress_reports_and_cancel_reaches_the_translator(qt):
     progress.wait(12.4, 20, "HTTP 429")
     assert "esperar" in dialog.label and "12 s" in dialog.label
     assert progress.cancelled() is False
+    progress(0, 0, "")  # a (0, 0) range would show an endless busy bar
+    assert dialog.maximum == 1
 
     dialog.cancel = True
     assert progress.cancelled() is True

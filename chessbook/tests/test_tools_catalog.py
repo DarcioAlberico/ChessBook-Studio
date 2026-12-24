@@ -134,3 +134,35 @@ def test_every_listed_tool_runs_and_every_runnable_tool_is_listed():
 
     runnable = [*catalog._PGN_TOOLS, *catalog._OTHER_TOOLS, *catalog._BRIDGE_TOOLS]
     assert sorted(runnable) == sorted(entry["id"] for entry in tool_catalog())
+
+
+def _game(white, black, result, moves, extra=""):
+    return f'[White "{white}"]\n[Black "{black}"]\n[Result "{result}"]\n{extra}\n{moves} {result}\n\n'
+
+
+def test_unknown_players_are_not_counted_as_people():
+    text = _game("?", "Ana", "1-0", "1. e4") + _game("-", "Ana", "0-1", "1. d4")
+    assert run_tool("book-statistics", {"text": text})["statistics"]["players"] == {"Ana": 2}
+    assert run_tool("player-report", {"text": text})["players"] == {
+        "Ana": {"games": 2, "wins": 1, "draws": 0, "losses": 1}
+    }
+
+
+def test_reports_number_games_from_one():
+    first = _game("A", "B", "*", "1. e4 {[%theme pin]} e5 $4")
+    text = first + _game("A", "B", "*", "1. d4 $6 d5") + first
+    exercises = run_tool("generate-exercises", {"text": text})["exercises"]
+    assert [(e["game"], e["kind"]) for e in exercises] == [
+        (1, "blunder"), (2, "mistake"), (3, "blunder"),
+    ]
+    assert [row["game"] for row in run_tool("theme-report", {"text": text})["themes"]] == [1, 2, 3]
+    assert run_tool("duplicate-games", {"text": text})["duplicates"] == [{"game": 3, "same_as": 1}]
+    latex = run_tool("export-latex", {"text": text})["latex"]
+    assert latex.index("Game 1}") < latex.index("Game 2}") < latex.index("Game 3}")
+    assert "Game 0}" not in latex
+
+
+def test_an_exercise_from_a_set_up_position_starts_there():
+    fen = "8/8/4k3/8/8/8/4P3/4K3 w - - 0 1"
+    text = _game("A", "B", "*", "1. e4 $2", f'[SetUp "1"]\n[FEN "{fen}"]\n')
+    assert run_tool("generate-exercises", {"text": text})["exercises"][0]["fen_before"] == fen

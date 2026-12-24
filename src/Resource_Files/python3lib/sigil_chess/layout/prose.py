@@ -57,8 +57,6 @@ def prose_renderer(
 
 
 def _names_a_piece(token: str) -> bool:
-    if token.startswith(("[%", "$")) or not token[:1].isalpha():
-        return False
     parsed = parse_san(token)
     return bool(parsed.piece or parsed.promotion)
 
