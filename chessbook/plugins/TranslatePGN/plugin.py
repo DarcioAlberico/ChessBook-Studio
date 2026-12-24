@@ -20,10 +20,7 @@ translated is written.
 
 from __future__ import annotations
 
-import faulthandler
 import os
-import sys
-import traceback
 from pathlib import Path
 
 try:
@@ -36,40 +33,30 @@ try:
     from sigil_chess.core.translation_service import (
         TranslationCancelled,
         TranslationMemory,
-        available_providers,
         data_dir,
         load_glossary,
         load_provider_config,
         make_translator,
         write_qa_report,
     )
+    from sigil_chess.plugin_ui import (
+        ask_text,
+        ask_yes_no,
+        choose_provider,
+        make_progress,
+        qt_widgets,
+        run_logged,
+    )
 except ImportError as exc:  # pragma: no cover
     print(f"ChessBook core not found: {exc}")
     raise
 
 
-CRASH_LOG = "TranslatePGN-crash.log"
+MAX_REPORTED_LOSSES = 20
 
 
 def run(bk):
-    # A native crash (access violation, Qt abort) kills the interpreter before
-    # the launcher can report anything: Sigil shows "Launcher process crashed"
-    # and nothing else.  The fault handler writes the Python stack of such a
-    # crash to a file in the data folder, so the next report has a location.
-    log_path = data_dir() / CRASH_LOG
-    crash_log = open(log_path, "w", encoding="utf-8")  # noqa: SIM115 - must outlive run()
-    faulthandler.enable(file=crash_log, all_threads=True)
-    try:
-        return _run(bk)
-    except Exception:
-        traceback.print_exc()
-        print("TranslatePGN falhou; o traceback acima contém a causa completa.")
-        return 1
-    finally:
-        faulthandler.disable()
-        crash_log.close()
-        if log_path.exists() and log_path.stat().st_size == 0:
-            log_path.unlink()
+    return run_logged("TranslatePGN", data_dir(), lambda: _run(bk))
 
 
 def _run(bk):
@@ -79,7 +66,7 @@ def _run(bk):
         print("Cancelado.")
         return 0
 
-    source = _ask_text(
+    source = ask_text(
         "Idioma de origem",
         "Código ISO do idioma dos comentários (en, ru, es...). "
         "'auto' deixa o serviço adivinhar, o que erra em comentários curtos:",
@@ -88,7 +75,7 @@ def _run(bk):
     if not source:
         print("Cancelado.")
         return 0
-    target = _ask_text(
+    target = ask_text(
         "Idioma de destino", "Código ISO, por exemplo pt ou pt-br:", prefs.get("target_language") or "pt"
     )
     if not target:
@@ -103,8 +90,13 @@ def _run(bk):
         return 1
     print(f"{len(parsed.games)} partida(s) lida(s) de {source_file}")
 
+    lost = [issue for issue in parsed.issues if issue.is_error or issue.code == "pgn.unparsed_token"]
+    if lost and not _accept_losses(lost):
+        print("Cancelado. Corrija o PGN e rode de novo; nada foi gravado.")
+        return 0
+
     config = load_provider_config(print)
-    chosen = _choose_provider(prefs, config)
+    chosen = choose_provider(prefs, config)
     if chosen is None:
         print("Cancelado.")
         return 0
@@ -117,7 +109,7 @@ def _run(bk):
     )
     print(f"Memória de tradução: {len(memory)} texto(s) já conhecidos para {source} -> {memory.target}.")
 
-    progress = _make_progress(target)
+    progress = make_progress("Traduzindo comentários de xadrez", "comentário", target)
     cancelled = progress.cancelled if progress is not None else (lambda: False)
     on_wait = progress.wait if progress is not None else None
     translator = make_translator(
@@ -179,91 +171,23 @@ def _run(bk):
     return 0 if not report.aborted else 1
 
 
-def _choose_provider(prefs, config):
-    """Which service to use, from the ones usable right now."""
-    providers = available_providers(config)
-    if len(providers) == 1:
-        return providers[0]
-    preferred = prefs.get("provider") or config.get("provider") or "google"
-    labels = [label for _, label, _ in providers]
-    current = next((index for index, (ident, _, _) in enumerate(providers) if ident == preferred), 0)
-    QtWidgets = _qt()
-    if QtWidgets is None:  # pragma: no cover - headless
-        return providers[current]
-    label, accepted = QtWidgets.QInputDialog.getItem(
-        None, "Serviço de tradução", "Traduzir com:", labels, current, False
+def _accept_losses(lost):
+    """The file is rewritten from what was read; what was not read is lost."""
+    print(f"{len(lost)} trecho(s) do PGN não puderam ser lidos:")
+    for issue in lost[:MAX_REPORTED_LOSSES]:
+        print(f"  partida {issue.game_index + 1}: {issue.message}")
+    if len(lost) > MAX_REPORTED_LOSSES:
+        print(f"  ... e mais {len(lost) - MAX_REPORTED_LOSSES}.")
+    return ask_yes_no(
+        "PGN com erros",
+        f"{len(lost)} trecho(s) do PGN não puderam ser lidos. O primeiro: {lost[0].message}\n\n"
+        "Eles NÃO estarão no arquivo traduzido (o original não muda). Traduzir assim mesmo?",
+        default=False,
     )
-    if not accepted:
-        return None
-    return providers[labels.index(label)]
-
-
-# --------------------------------------------------------------------------
-# Qt glue
-# --------------------------------------------------------------------------
-
-# The plugin runs in its own Python process, where nobody has created a
-# QApplication.  A widget constructed without one does not raise: Qt aborts
-# the process, and Sigil reports "Launcher process crashed".  The application
-# object is created once, on first use, and kept alive for the whole run.
-_QT_APP = None
-
-
-def _qt():
-    """``QtWidgets`` with a live QApplication, or ``None`` when Qt is absent."""
-    global _QT_APP
-    try:
-        from plugin_utils import QtWidgets
-    except ImportError:  # pragma: no cover - headless
-        return None
-    if _QT_APP is None:
-        _QT_APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-    return QtWidgets
-
-
-def _make_progress(target):
-    """A progress callback that keeps Sigil's Qt UI responsive."""
-    QtWidgets = _qt()
-    if QtWidgets is None:
-        return None
-
-    dialog = QtWidgets.QProgressDialog("Preparando tradução...", "Cancelar", 0, 1)
-    dialog.setWindowTitle("Traduzindo comentários de xadrez")
-    dialog.setAutoClose(False)
-    dialog.setAutoReset(False)
-    dialog.setMinimumDuration(0)
-    dialog.show()
-    QtWidgets.QApplication.processEvents()
-
-    def update(done, total, _value):
-        if dialog.wasCanceled():
-            raise TranslationCancelled()
-        dialog.setMaximum(max(total, 1))
-        dialog.setValue(done)
-        dialog.setLabelText(f"Traduzindo comentário {done} de {total} para {target}...")
-        QtWidgets.QApplication.processEvents()
-
-    def cancelled():
-        QtWidgets.QApplication.processEvents()
-        return dialog.wasCanceled()
-
-    def wait(remaining, total, reason):
-        if dialog.wasCanceled():
-            raise TranslationCancelled()
-        why = "o serviço pediu para esperar" if reason == "HTTP 429" else f"falha ({reason})"
-        dialog.setLabelText(
-            f"{why}: nova tentativa em {remaining:.0f} s (de {total:.0f} s). Cancelar interrompe."
-        )
-        QtWidgets.QApplication.processEvents()
-
-    update.cancelled = cancelled
-    update.wait = wait
-    update.close = dialog.close
-    return update
 
 
 def _choose_file(start_dir):
-    QtWidgets = _qt()
+    QtWidgets = qt_widgets()
     if QtWidgets is None:  # pragma: no cover - headless
         return input("Caminho do PGN: ").strip()
     path, _ = QtWidgets.QFileDialog.getOpenFileName(
@@ -274,7 +198,7 @@ def _choose_file(start_dir):
 
 def _choose_output(source_file, target):
     default = str(Path(source_file).with_name(f"{Path(source_file).stem}_{target}.pgn"))
-    QtWidgets = _qt()
+    QtWidgets = qt_widgets()
     if QtWidgets is None:  # pragma: no cover - headless
         return input(f"Salvar como [{default}]: ").strip() or default
     return QtWidgets.QFileDialog.getSaveFileName(
@@ -282,8 +206,8 @@ def _choose_output(source_file, target):
     )[0]
 
 
-def _ask_text(title, label, default):
-    QtWidgets = _qt()
+def ask_text(title, label, default):
+    QtWidgets = qt_widgets()
     if QtWidgets is None:  # pragma: no cover - headless
         return input(f"{label} [{default}]: ").strip() or default
     value, accepted = QtWidgets.QInputDialog.getText(None, title, label, text=default)

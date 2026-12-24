@@ -21,10 +21,7 @@ saving it is the user's decision.
 
 from __future__ import annotations
 
-import faulthandler
 import re
-import sys
-import traceback
 from collections import Counter
 from datetime import datetime
 
@@ -33,7 +30,6 @@ try:
     from sigil_chess.core.translation_service import (
         TranslationCancelled,
         TranslationMemory,
-        available_providers,
         data_dir,
         load_glossary,
         load_provider_config,
@@ -46,31 +42,24 @@ try:
         took_effect,
         translate_documents,
     )
+    from sigil_chess.plugin_ui import (
+        ask_text,
+        ask_yes_no,
+        choose_provider,
+        make_progress,
+        run_logged,
+    )
 except ImportError as exc:  # pragma: no cover
     print(f"ChessBook core not found: {exc}")
     raise
 
 
-CRASH_LOG = "TranslateBook-crash.log"
 XHTML_SUFFIXES = (".xhtml", ".html", ".htm")
 _DC_LANGUAGE_RE = re.compile(r"(<dc:language(?:\s[^>]*)?>)([^<]*)(</dc:language>)", re.I)
 
 
 def run(bk):
-    log_path = data_dir() / CRASH_LOG
-    crash_log = open(log_path, "w", encoding="utf-8")  # noqa: SIM115 - must outlive run()
-    faulthandler.enable(file=crash_log, all_threads=True)
-    try:
-        return _run(bk)
-    except Exception:
-        traceback.print_exc()
-        print("TranslateBook falhou; o traceback acima contém a causa completa.")
-        return 1
-    finally:
-        faulthandler.disable()
-        crash_log.close()
-        if log_path.exists() and log_path.stat().st_size == 0:
-            log_path.unlink()
+    return run_logged("TranslateBook", data_dir(), lambda: _run(bk))
 
 
 def _run(bk):
@@ -84,7 +73,7 @@ def _run(bk):
     sniffed = _sniff_script(bk, files)
     if sniffed and sniffed != book_language:
         print(f"O livro declara dc:language='{book_language or '?'}', mas o texto está em alfabeto {sniffed}.")
-    source = _ask_text(
+    source = ask_text(
         "Idioma de origem",
         "Código ISO do idioma do livro (en, ru, es...). "
         "'auto' deixa o serviço adivinhar, o que erra em textos curtos:",
@@ -93,7 +82,7 @@ def _run(bk):
     if not source:
         print("Cancelado.")
         return 0
-    target = _ask_text(
+    target = ask_text(
         "Idioma de destino", "Código ISO, por exemplo pt ou pt-br:", prefs.get("target_language") or "pt"
     )
     if not target:
@@ -106,7 +95,7 @@ def _run(bk):
 
     convert = False
     if source_base in PIECE_LETTERS and target_base in PIECE_LETTERS and source_base != target_base:
-        convert = _ask_yes_no(
+        convert = ask_yes_no(
             "Notação",
             f"Converter as letras das peças na prosa de {source} para {target} "
             f"(por exemplo {_example_move(source_base)} → {_example_move(target_base)})?\n\n"
@@ -131,7 +120,7 @@ def _run(bk):
         return 0
 
     config = load_provider_config(print)
-    chosen = _choose_provider(prefs, config)
+    chosen = choose_provider(prefs, config)
     if chosen is None:
         print("Cancelado.")
         return 0
@@ -144,7 +133,7 @@ def _run(bk):
     )
     print(f"Memória de tradução: {len(memory)} texto(s) já conhecidos para {source} -> {memory.target}.")
 
-    progress = _make_progress(target)
+    progress = make_progress("Traduzindo o livro", "bloco", target)
     cancelled = progress.cancelled if progress is not None else (lambda: False)
     on_wait = progress.wait if progress is not None else None
     translator = make_translator(
@@ -193,7 +182,8 @@ def _run(bk):
         if new_text != document.source_text:
             bk.writefile(ident, new_text)
             changed_files += 1
-    if took_effect(report) and _set_book_language(bk, target):
+    # A chapter in Portuguese does not make a Portuguese book.
+    if len(files) == len(_xhtml_files(bk)) and took_effect(report) and _set_book_language(bk, target):
         print(f"dc:language do livro atualizado para {target}.")
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -241,9 +231,13 @@ def _run(bk):
 # --------------------------------------------------------------------------
 
 
+def _xhtml_files(bk):
+    return [(ident, href) for ident, href in bk.text_iter() if href.lower().endswith(XHTML_SUFFIXES)]
+
+
 def _chosen_files(bk):
     """The XHTML files to translate: the selection, if the user confirms, else all."""
-    all_files = [(ident, href) for ident, href in bk.text_iter() if href.lower().endswith(XHTML_SUFFIXES)]
+    all_files = _xhtml_files(bk)
     selected = []
     try:
         for id_type, ident in bk.selected_iter():
@@ -257,7 +251,7 @@ def _chosen_files(bk):
         names = ", ".join(href.rsplit("/", 1)[-1] for _, href in selected[:5])
         if len(selected) > 5:
             names += f" (+{len(selected) - 5})"
-        if _ask_yes_no(
+        if ask_yes_no(
             "Arquivos selecionados",
             f"Traduzir só os {len(selected)} arquivo(s) selecionado(s) no navegador do livro?\n{names}\n\n"
             f"'Não' traduz o livro inteiro ({len(all_files)} arquivos).",
@@ -341,102 +335,3 @@ def _book_stem(bk):
 def _example_move(language):
     knight = PIECE_LETTERS.get(language, {}).get("N", "N")
     return f"{knight}f3"
-
-
-def _choose_provider(prefs, config):
-    """Which service to use, from the ones usable right now."""
-    providers = available_providers(config)
-    if len(providers) == 1:
-        return providers[0]
-    preferred = prefs.get("provider") or config.get("provider") or "google"
-    labels = [label for _, label, _ in providers]
-    current = next((index for index, (ident, _, _) in enumerate(providers) if ident == preferred), 0)
-    QtWidgets = _qt()
-    if QtWidgets is None:  # pragma: no cover - headless
-        return providers[current]
-    label, accepted = QtWidgets.QInputDialog.getItem(
-        None, "Serviço de tradução", "Traduzir com:", labels, current, False
-    )
-    if not accepted:
-        return None
-    return providers[labels.index(label)]
-
-
-# --------------------------------------------------------------------------
-# Qt glue
-# --------------------------------------------------------------------------
-
-# The plugin runs in its own Python process, where nobody has created a
-# QApplication.  A widget constructed without one does not raise: Qt aborts
-# the process.  The application object is created once and kept alive.
-_QT_APP = None
-
-
-def _qt():
-    """``QtWidgets`` with a live QApplication, or ``None`` when Qt is absent."""
-    global _QT_APP
-    try:
-        from plugin_utils import QtWidgets
-    except ImportError:  # pragma: no cover - headless
-        return None
-    if _QT_APP is None:
-        _QT_APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-    return QtWidgets
-
-
-def _make_progress(target):
-    """A progress callback that keeps Sigil's Qt UI responsive."""
-    QtWidgets = _qt()
-    if QtWidgets is None:
-        return None
-
-    dialog = QtWidgets.QProgressDialog("Preparando tradução...", "Cancelar", 0, 1)
-    dialog.setWindowTitle("Traduzindo o livro")
-    dialog.setAutoClose(False)
-    dialog.setAutoReset(False)
-    dialog.setMinimumDuration(0)
-    dialog.show()
-    QtWidgets.QApplication.processEvents()
-
-    def update(done, total, _value):
-        if dialog.wasCanceled():
-            raise TranslationCancelled()
-        dialog.setMaximum(max(total, 1))
-        dialog.setValue(done)
-        dialog.setLabelText(f"Traduzindo bloco {done} de {total} para {target}...")
-        QtWidgets.QApplication.processEvents()
-
-    def cancelled():
-        QtWidgets.QApplication.processEvents()
-        return dialog.wasCanceled()
-
-    def wait(remaining, total, reason):
-        if dialog.wasCanceled():
-            raise TranslationCancelled()
-        why = "o serviço pediu para esperar" if reason == "HTTP 429" else f"falha ({reason})"
-        dialog.setLabelText(
-            f"{why}: nova tentativa em {remaining:.0f} s (de {total:.0f} s). Cancelar interrompe."
-        )
-        QtWidgets.QApplication.processEvents()
-
-    update.cancelled = cancelled
-    update.wait = wait
-    update.close = dialog.close
-    return update
-
-
-def _ask_text(title, label, default):
-    QtWidgets = _qt()
-    if QtWidgets is None:  # pragma: no cover - headless
-        return input(f"{label} [{default}]: ").strip() or default
-    value, accepted = QtWidgets.QInputDialog.getText(None, title, label, text=default)
-    return value if accepted else ""
-
-
-def _ask_yes_no(title, question):
-    QtWidgets = _qt()
-    if QtWidgets is None:  # pragma: no cover - headless
-        return input(f"{question} [s/N]: ").strip().lower().startswith("s")
-    buttons = QtWidgets.QMessageBox.StandardButton
-    answer = QtWidgets.QMessageBox.question(None, title, question, buttons.Yes | buttons.No, buttons.Yes)
-    return answer == buttons.Yes
