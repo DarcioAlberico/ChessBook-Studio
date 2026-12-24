@@ -100,7 +100,7 @@ def inspect(path: Path) -> Health:
 
 
 def collect(folder: Path, max_bytes: int) -> dict[str, Path]:
-    """Every .pgn under *folder*, by file name, small enough to be worth it."""
+    """Every .pgn under *folder* small enough to be worth it, by relative path."""
     found: dict[str, Path] = {}
     for root, _, files in os.walk(folder):
         for name in files:
@@ -112,20 +112,33 @@ def collect(folder: Path, max_bytes: int) -> dict[str, Path]:
                     continue
             except OSError:
                 continue
-            found.setdefault(name, path)
+            found[path.relative_to(folder).as_posix()] = path
     return found
 
 
 def find_pairs(files: dict[str, Path]) -> list[tuple[Path, Path]]:
-    """(original, copy) for every copy whose original is also here."""
+    """(original, copy) for every copy whose original is also here.
+
+    The original beside the copy wins; failing that, the only file of that name
+    anywhere. Two candidates elsewhere are a guess, so neither is taken.
+    """
+    by_name: dict[str, list[Path]] = collections.defaultdict(list)
+    for path in files.values():
+        by_name[path.name].append(path)
+
     pairs: list[tuple[Path, Path]] = []
-    for name, path in sorted(files.items()):
-        match = _TWIN_RE.match(name)
+    for key, path in sorted(files.items()):
+        match = _TWIN_RE.match(path.name)
         if not match:
             continue
-        original = match.group("stem").rstrip(" -_") + ".pgn"
-        if original in files and original != name:
-            pairs.append((files[original], path))
+        name = match.group("stem").rstrip(" -_") + ".pgn"
+        if name == path.name:
+            continue
+        original = files.get((Path(key).parent / name).as_posix())
+        if original is None and len(by_name.get(name, ())) == 1:
+            original = by_name[name][0]
+        if original is not None:
+            pairs.append((original, path))
     return pairs
 
 

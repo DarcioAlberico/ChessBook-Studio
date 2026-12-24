@@ -9,12 +9,14 @@ produced.
 from __future__ import annotations
 
 import io
+import json
 
 import chess
 import numpy as np
 import pytest
 from PIL import Image, ImageFilter
 
+from sigil_chess import bridge
 from sigil_chess.core.fen import STARTING_FEN, placement_of
 from sigil_chess.render.svg import RenderOptions, render_svg
 from sigil_chess.vision import (
@@ -550,3 +552,43 @@ def test_a_batch_over_nothing_is_not_an_error():
     result = scan_images([])
     assert result.to_dict()["counts"]["looked_at"] == 0
     assert result.cancelled is False
+
+
+# --------------------------------------------------------------------------
+# Through the bridge
+# --------------------------------------------------------------------------
+
+
+def _read_through_bridge(path, **request) -> dict:
+    reply = bridge.read_diagram_json(json.dumps({"path": str(path), **request}))
+    return json.loads(reply)["detection"]
+
+
+def test_transparent_light_squares_are_read_as_white_paper(tmp_path):
+    opaque = render(ENDGAME).convert("L")
+    # Ink stays, white becomes transparent black -- how many web diagrams ship.
+    clear = Image.new("RGBA", opaque.size, (0, 0, 0, 0))
+    clear.paste(opaque.convert("RGBA"), mask=opaque.point(lambda v: 0 if v > 250 else 255))
+    path = tmp_path / "clear.png"
+    clear.save(path)
+
+    expected = ENDGAME.split()[0]
+    assert _read_through_bridge(path)["placement"] == expected
+    assert detect_fen(clear).placement == expected
+    region = {"left": 0, "top": 0, "width": clear.width, "height": clear.height}
+    assert _read_through_bridge(path, region=region)["placement"] == expected
+
+
+def test_the_board_box_of_a_region_reading_is_in_image_coordinates(tmp_path):
+    page = Image.new("L", (900, 700), 255)
+    page.paste(render(ENDGAME).convert("L"), (350, 200))
+    path = tmp_path / "page.png"
+    page.save(path)
+
+    whole = _read_through_bridge(path)["board_box"]
+    cropped = _read_through_bridge(
+        path, region={"left": 300, "top": 150, "width": 500, "height": 500}
+    )["board_box"]
+
+    for key in ("top", "left", "height", "width"):
+        assert abs(cropped[key] - whole[key]) <= 3, key

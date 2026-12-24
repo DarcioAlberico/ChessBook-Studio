@@ -138,7 +138,11 @@ def validate(path: Path, jar: str) -> tuple[int, int, str]:
         capture_output=True, text=True, check=False,
     )
     output = process.stdout + process.stderr
-    return len(ERROR_RE.findall(output)), len(WARNING_RE.findall(output)), output
+    errors = len(ERROR_RE.findall(output))
+    warnings = len(WARNING_RE.findall(output))
+    if process.returncode and not (errors or warnings):
+        errors = 1  # the validator itself failed, so nothing was validated
+    return errors, warnings, output
 
 
 def main() -> int:
@@ -168,9 +172,11 @@ def main() -> int:
               f"{errors} error(s), {warnings} warning(s)")
         if not ok:
             failed = True
-            for line in output.splitlines():
-                if line.startswith(("ERROR", "FATAL", "WARNING")):
-                    print(f"          {line}")
+            lines = output.splitlines()
+            messages = [line for line in lines
+                        if line.startswith(("ERROR", "FATAL", "WARNING"))]
+            for line in messages or lines:
+                print(f"          {line}")
         print()
 
     if failed:

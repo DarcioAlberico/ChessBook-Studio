@@ -27,6 +27,7 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,12 +39,21 @@ __all__ = [
     "close_session",
     "score_payload",
     "session",
+    "session_is_open",
+    "shut_down",
 ]
 
 #: What a mate is worth in centipawns for arithmetic. Mate in n comes out as
 #: ``MATE_VALUE - n``, so a faster mate outranks a slower one and both outrank
 #: any material advantage.
 MATE_VALUE = 10000
+
+#: Seconds an engine gets to start and answer the handshake.
+HANDSHAKE_TIMEOUT = 10.0
+
+#: Seconds an engine then gets to answer an option or ``quit``, and how far past
+#: its clock a search may run.
+REPLY_TIMEOUT = 10.0
 
 
 @dataclass
@@ -187,11 +197,14 @@ class EngineSession:
             return False
 
         try:
-            engine = chess.engine.SimpleEngine.popen_uci(self.options.command, timeout=10.0)
-        except Exception as exc:  # noqa: BLE001 - report, never raise
+            engine = chess.engine.SimpleEngine.popen_uci(
+                self.options.command, timeout=HANDSHAKE_TIMEOUT
+            )
+        except Exception as exc:  # report, never raise
             self.error = f"{type(exc).__name__}: {exc}"
             return False
 
+        engine.timeout = REPLY_TIMEOUT
         self._engine = engine
         self.identity = {str(k): str(v) for k, v in (engine.id or {}).items()}
         self.available_options = sorted(engine.options.keys())
@@ -217,19 +230,14 @@ class EngineSession:
         for name, value in wanted:
             if name not in self.available_options:
                 continue
-            try:
+            # An unusable option is not fatal.
+            with contextlib.suppress(Exception):
                 self._engine.configure({name: value})
-            except Exception:  # noqa: BLE001, S110 - an unusable option is not fatal
-                pass
 
     def close(self) -> None:
         engine, self._engine = self._engine, None
-        if engine is None:
-            return
-        try:
-            engine.quit()
-        except Exception:  # noqa: BLE001, S110 - the process is going away regardless
-            pass
+        if engine is not None:
+            shut_down(engine)
 
     # -- analysis ----------------------------------------------------------
 
@@ -267,8 +275,14 @@ class EngineSession:
         try:
             import chess.engine
 
-            info = self._engine.analyse(board, limit.to_engine_limit(), multipv=count)
-        except Exception as exc:  # noqa: BLE001 - a dead engine is a message
+            # python-chess refuses to set an option the engine never declared,
+            # so such an engine is asked for its one line.
+            info = self._engine.analyse(
+                board,
+                limit.to_engine_limit(),
+                multipv=count if "MultiPV" in self._engine.options else None,
+            )
+        except Exception as exc:  # a dead engine is a message
             self.close()
             self.error = f"{type(exc).__name__}: {exc}"
             reply["error"] = self.error
@@ -369,6 +383,48 @@ def session(options: Options) -> EngineSession:
     close_session()
     _session = EngineSession(options)
     return _session
+
+
+def session_is_open(options: Options) -> bool:
+    """True when :func:`session` would hand back an already running engine."""
+    return (
+        _session is not None
+        and _session.is_open
+        and _session.options.key() == options.key()
+    )
+
+
+def shut_down(engine) -> None:
+    """End one engine: ask it to quit, and kill it if it will not.
+
+    ``quit`` alone times out on a hung engine and leaves both the process and
+    python-chess's non-daemon thread behind; ``close`` drops the transport,
+    which kills the process.
+    """
+    _abandon_commands(engine.protocol)
+    try:
+        # A dead or hung engine fails to quit; it is closed below either way.
+        with contextlib.suppress(Exception):
+            engine.quit()
+    finally:
+        engine.close()
+
+
+def _abandon_commands(protocol) -> None:
+    """Forget the commands of an engine that is about to be shut down.
+
+    Needed for python-chess 1.11: a search that timed out leaves a cancelled
+    future behind, and reporting the process exit to it raises before the
+    engine's thread is told to finish. Calls are synchronous, so by now nobody
+    is waiting for an answer.
+    """
+
+    def forget() -> None:
+        protocol.command = protocol.next_command = None
+
+    # A loop that is already closed has nothing left to release.
+    with contextlib.suppress(RuntimeError):
+        protocol.loop.call_soon_threadsafe(forget)
 
 
 def close_session() -> None:

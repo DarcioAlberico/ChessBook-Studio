@@ -35,8 +35,8 @@ import numpy as np
 
 __all__ = [
     "FILES",
-    "OrientationReading",
     "RANKS",
+    "OrientationReading",
     "detect_orientation",
     "orientation_from_pieces",
 ]
@@ -89,7 +89,7 @@ def detect_orientation(
     """
     try:
         reading = _from_coordinates(grey, box)
-    except Exception as exc:  # noqa: BLE001 - a bad crop is data, not a crash
+    except Exception as exc:  # a bad crop is data, not a crash
         reading = None
         grid_note = f"the margins could not be read: {exc}"
     else:

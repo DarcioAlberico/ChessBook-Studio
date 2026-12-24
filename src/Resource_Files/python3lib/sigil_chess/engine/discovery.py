@@ -24,9 +24,12 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from sigil_chess.engine import uci
 
 __all__ = [
     "Candidate",
@@ -57,7 +60,7 @@ PROBE_TIMEOUT = 5.0
 
 #: Keyed by (path, size, mtime, args), so replacing the binary re-probes it and
 #: the same binary with different arguments is a different candidate.
-_probe_cache: dict[tuple, "Candidate"] = {}
+_probe_cache: dict[tuple, Candidate] = {}
 
 
 @dataclass
@@ -163,19 +166,17 @@ def probe(
     engine = None
     try:
         engine = chess.engine.SimpleEngine.popen_uci(command, timeout=timeout)
+        engine.timeout = min(timeout, uci.REPLY_TIMEOUT)  # what ``quit`` waits
         identity = dict(engine.id or {})
         candidate.name = str(identity.get("name", ""))
         candidate.author = str(identity.get("author", ""))
         candidate.options = sorted(engine.options.keys())
         candidate.ok = True
-    except Exception as exc:  # noqa: BLE001 - any failure means "not usable"
+    except Exception as exc:  # any failure means "not usable"
         candidate.error = f"{type(exc).__name__}: {exc}"
     finally:
         if engine is not None:
-            try:
-                engine.quit()
-            except Exception:  # noqa: BLE001, S110 - already shutting down
-                pass
+            uci.shut_down(engine)
 
     _probe_cache[signature] = candidate
     return candidate
@@ -271,28 +272,35 @@ def find_engines(
     if configured:
         consider(configured, "configured", verify=True, args=configured_args)
 
+    for path, source in _discovered():
+        consider(path, source, verify=probe_all)
+
+    return sorted(results, key=_rank)
+
+
+def _discovered() -> Iterator[tuple[str, str]]:
+    """Every ``(path, source)`` that looks like an engine, ``PATH`` first."""
     for name in _ENGINE_NAMES:
         located = shutil.which(name)
         if located:
-            consider(located, "path", verify=probe_all)
+            yield located, "path"
 
     for folder in _install_locations():
         source = "user" if folder == user_engine_dir() else "installed"
         for entry in _executables_in(folder):
-            consider(str(entry), source, verify=probe_all)
+            yield str(entry), source
 
-    # Working engines first, then the configured one even if broken, then the
-    # rest. Stable within each group, so the order does not shuffle between runs.
-    def rank(item: tuple[int, Candidate]) -> tuple[int, int]:
-        index, candidate = item
-        if candidate.ok:
-            return (0 if candidate.source == "configured" else 1, index)
-        if candidate.source == "configured":
-            return (2, index)
-        return (3, index)
 
-    ordered = [candidate for _, candidate in sorted(enumerate(results), key=rank)]
-    return ordered
+def _rank(candidate: Candidate) -> int:
+    """Working engines first, then the configured one even if broken.
+
+    The sort is stable, so the order within a group does not shuffle between
+    runs.
+    """
+    configured = candidate.source == "configured"
+    if candidate.ok:
+        return 0 if configured else 1
+    return 2 if configured else 3
 
 
 def best_engine(

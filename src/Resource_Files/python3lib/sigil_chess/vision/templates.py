@@ -50,7 +50,7 @@ CELL_INSET = 0.06
 
 #: Templates are drawn at this size and then trimmed down to CELL, so the
 #: trimming loses no detail.
-_DRAW = int(round(CELL / (1 - 2 * CELL_INSET)))
+_DRAW = round(CELL / (1 - 2 * CELL_INSET))
 
 #: The thirteen things a square can contain, in FEN letters plus empty.
 CLASSES: tuple[str | None, ...] = (
@@ -151,9 +151,6 @@ def _vector_set(light: str, dark: str, name: str) -> _Drawing:
     """Render the project's own piece set."""
     from PIL import Image, ImageDraw
 
-    from sigil_chess.render.pieces import SQUARE_SIZE, piece_shapes
-
-    scale = _DRAW / SQUARE_SIZE
     result = _Drawing(identifier=name, display_name=name, source="vector")
 
     for is_light in (True, False):
@@ -161,30 +158,33 @@ def _vector_set(light: str, dark: str, name: str) -> _Drawing:
         for piece in CLASSES:
             image = Image.new("RGB", (_DRAW, _DRAW), background)
             if piece is not None:
-                draw = ImageDraw.Draw(image)
-                white = piece.isupper()
-                fill = "#FFFFFF" if white else "#2B2B2B"
-                detail = "#111111" if white else "#F2F2F2"
-                for shape in piece_shapes(piece):
-                    body = shape.role == "body"
-                    if shape.kind == "polygon":
-                        draw.polygon(
-                            [(x * scale, y * scale) for x, y in shape.data],
-                            fill=fill if body else detail,
-                            outline="#111111" if body else None,
-                        )
-                    else:
-                        cx, cy, rx, ry = shape.data
-                        draw.ellipse(
-                            [
-                                (cx - rx) * scale, (cy - ry) * scale,
-                                (cx + rx) * scale, (cy + ry) * scale,
-                            ],
-                            fill=fill if body else detail,
-                            outline="#111111" if body else None,
-                        )
+                _draw_piece(ImageDraw.Draw(image), piece)
             result.cells[(piece, is_light)] = fit_cell(trim_cell(np.asarray(image)))
     return result
+
+
+def _draw_piece(draw, piece: str) -> None:
+    """One piece of the vector set, on a ``_DRAW`` pixel square."""
+    from sigil_chess.render.pieces import SQUARE_SIZE, piece_shapes
+
+    scale = _DRAW / SQUARE_SIZE
+    white = piece.isupper()
+    fill = "#FFFFFF" if white else "#2B2B2B"
+    detail = "#111111" if white else "#F2F2F2"
+    for shape in piece_shapes(piece):
+        body = shape.role == "body"
+        colour = fill if body else detail
+        outline = "#111111" if body else None
+        if shape.kind == "polygon":
+            points = [(x * scale, y * scale) for x, y in shape.data]
+            draw.polygon(points, fill=colour, outline=outline)
+        else:
+            cx, cy, rx, ry = shape.data
+            box = [
+                (cx - rx) * scale, (cy - ry) * scale,
+                (cx + rx) * scale, (cy + ry) * scale,
+            ]
+            draw.ellipse(box, fill=colour, outline=outline)
 
 
 # --------------------------------------------------------------------------
@@ -205,7 +205,7 @@ def _font_set(identifier: str) -> _Drawing | None:
 
     try:
         profile = load_profile(identifier)
-    except Exception:  # noqa: BLE001 - a bad profile must not stop the others
+    except Exception:  # a bad profile must not stop the others
         return None
 
     path = find_font_file(profile)

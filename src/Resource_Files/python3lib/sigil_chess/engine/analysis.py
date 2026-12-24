@@ -390,98 +390,133 @@ def assess(
         value_after = _value(after)
         if value_before is None or value_after is None:
             continue
-
-        sign = 1.0 if planned.side == "w" else -1.0
-        loss = (win_percent(value_before) - win_percent(value_after)) * sign
-        loss_cp = (value_before - value_after) * sign
-
-        assessment = Assessment(
-            path=list(planned.path),
-            ply=planned.ply,
-            san=planned.san,
-            side=planned.side,
-            depth=planned.depth,
-            fen_before=planned.fen_before,
-            fen_after=planned.fen_after,
-            score_before=dict(before.get("score") or {}),
-            score_after=dict(after.get("score") or {}),
-            loss=max(0.0, loss),
-            loss_cp=int(round(max(0.0, min(loss_cp, 2 * MATE_VALUE)))),
+        results.append(
+            _assess_move(planned, before, after, value_before, value_after, limits)
         )
-
-        assessment.best_uci = str(before.get("best_uci") or "")
-        assessment.best_san = str(before.get("best_san") or "")
-        lines = before.get("lines") or []
-        if lines:
-            assessment.best_line = list(lines[0].get("pv_san") or [])[:8]
-        assessment.played_best = bool(
-            planned.uci and assessment.best_uci and planned.uci == assessment.best_uci
-        )
-
-        if assessment.loss >= limits.blunder:
-            assessment.category = "blunder"
-            assessment.suggested_move_nag = 4     # ??
-        elif assessment.loss >= limits.mistake:
-            assessment.category = "mistake"
-            assessment.suggested_move_nag = 2     # ?
-        elif assessment.loss >= limits.inaccuracy:
-            assessment.category = "inaccuracy"
-            assessment.suggested_move_nag = 6     # ?!
-        elif assessment.played_best:
-            assessment.category = "best"
-        else:
-            assessment.category = "good"
-
-        assessment.only_move = _is_only_move(lines, planned.side, limits)
-        if (
-            assessment.only_move
-            and assessment.played_best
-            and assessment.suggested_move_nag is None
-        ):
-            assessment.suggested_move_nag = 1     # !
-
-        # A mate the mover had and did not take. Win percentage cannot see this:
-        # mate in three and +9 are both 100%, and an author annotating a game
-        # says so anyway.
-        mate_before = (before.get("score") or {}).get("mate")
-        mate_after = (after.get("score") or {}).get("mate")
-        if mate_before is not None:
-            had_mate = mate_before > 0 if planned.side == "w" else mate_before < 0
-            keeps_mate = mate_after is not None and (
-                mate_after > 0 if planned.side == "w" else mate_after < 0
-            )
-            assessment.missed_mate = bool(had_mate and not keeps_mate)
-
-        assessment.suggested_position_nag = _position_nag(value_after)
-        assessment.band_changed = (
-            _position_nag(value_before) != assessment.suggested_position_nag
-        )
-        assessment.suggested_nags = _merge_nags(planned.nags, assessment)
-        results.append(assessment)
 
     return results
+
+
+def _assess_move(
+    planned: PlannedMove,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    value_before: float,
+    value_after: float,
+    limits: Thresholds,
+) -> Assessment:
+    """Judge one move from the positions on either side of it."""
+    sign = 1.0 if planned.side == "w" else -1.0
+    loss = (win_percent(value_before) - win_percent(value_after)) * sign
+    loss_cp = (value_before - value_after) * sign
+
+    assessment = Assessment(
+        path=list(planned.path),
+        ply=planned.ply,
+        san=planned.san,
+        side=planned.side,
+        depth=planned.depth,
+        fen_before=planned.fen_before,
+        fen_after=planned.fen_after,
+        score_before=dict(before.get("score") or {}),
+        score_after=dict(after.get("score") or {}),
+        loss=max(0.0, loss),
+        loss_cp=round(max(0.0, min(loss_cp, 2 * MATE_VALUE))),
+    )
+
+    lines = before.get("lines") or []
+    _record_best(assessment, planned, before, lines)
+    _grade(assessment, limits)
+
+    assessment.only_move = _is_only_move(lines, planned.side, limits)
+    if (
+        assessment.only_move
+        and assessment.played_best
+        and assessment.suggested_move_nag is None
+    ):
+        assessment.suggested_move_nag = 1     # !
+
+    assessment.missed_mate = _missed_mate(assessment)
+    assessment.suggested_position_nag = _position_nag(value_after)
+    assessment.band_changed = (
+        _position_nag(value_before) != assessment.suggested_position_nag
+    )
+    assessment.suggested_nags = _merge_nags(planned.nags, assessment)
+    return assessment
+
+
+def _record_best(
+    assessment: Assessment,
+    planned: PlannedMove,
+    before: dict[str, Any],
+    lines: list[dict[str, Any]],
+) -> None:
+    """What the engine would have played instead."""
+    assessment.best_uci = str(before.get("best_uci") or "")
+    assessment.best_san = str(before.get("best_san") or "")
+    if lines:
+        assessment.best_line = list(lines[0].get("pv_san") or [])[:8]
+    assessment.played_best = bool(
+        planned.uci and assessment.best_uci and planned.uci == assessment.best_uci
+    )
+
+
+def _grade(assessment: Assessment, limits: Thresholds) -> None:
+    """The category, and the move symbol that goes with an error."""
+    for threshold, category, nag in (
+        (limits.blunder, "blunder", 4),            # ??
+        (limits.mistake, "mistake", 2),            # ?
+        (limits.inaccuracy, "inaccuracy", 6),      # ?!
+    ):
+        if assessment.loss >= threshold:
+            assessment.category = category
+            assessment.suggested_move_nag = nag
+            return
+    assessment.category = "best" if assessment.played_best else "good"
+
+
+def _missed_mate(assessment: Assessment) -> bool:
+    """A mate the mover had and did not keep or deliver.
+
+    Win percentage cannot see this: mate in three and +9 are both 100%, and an
+    author annotating a game says so anyway.
+    """
+    sign = 1 if assessment.side == "w" else -1
+    mate_before = assessment.score_before.get("mate")
+    if mate_before is None or mate_before * sign <= 0:
+        return False
+    # Checkmate on the board is "mate in 0", which has no sign; the value does.
+    if assessment.score_after.get("value") == sign * MATE_VALUE:
+        return False
+    mate_after = assessment.score_after.get("mate")
+    return mate_after is None or mate_after * sign <= 0
 
 
 def _merge_nags(existing: list[int], assessment: Assessment) -> list[int]:
     """The author's NAGs with this run's assessments substituted in.
 
-    Only the two kinds of symbol this run has an opinion about are replaced.
-    Everything else the author wrote — ``N`` for a novelty, ``∆`` for an idea,
-    the initiative and counterplay symbols — is theirs and survives untouched.
+    Empty when the run has nothing to offer. Otherwise a symbol of the
+    author's is replaced only by one of the same kind: a run with no opinion
+    about the move leaves their ``!?`` where it was. Everything else they
+    wrote — ``N`` for a novelty, ``∆`` for an idea — always survives.
     """
     from sigil_chess.core.nag import is_move_assessment, is_position_assessment
 
-    kept = [
+    move = assessment.suggested_move_nag
+    position = (
+        assessment.suggested_position_nag
+        if assessment.band_changed or move is not None
+        else None
+    )
+    if move is None and position is None:
+        return []
+
+    merged = [
         code for code in existing
-        if not is_move_assessment(code) and not is_position_assessment(code)
+        if not (move is not None and is_move_assessment(code))
+        and not (position is not None and is_position_assessment(code))
     ]
-    merged = list(kept)
-    if assessment.suggested_move_nag is not None:
-        merged.append(assessment.suggested_move_nag)
-    if assessment.suggested_position_nag is not None and (
-        assessment.band_changed or assessment.suggested_move_nag is not None
-    ):
-        merged.append(assessment.suggested_position_nag)
+    merged += [code for code in (move, position) if code is not None]
 
     # Ordered, so the same judgement always produces the same list and a book
     # rebuilt twice does not diff.

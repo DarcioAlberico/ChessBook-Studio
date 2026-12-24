@@ -140,6 +140,8 @@ def validate(jar: str, target: Path) -> tuple[int, int, str]:
     severities = _MESSAGE.findall(output)
     errors = sum(1 for s in severities if s in ("ERROR", "FATAL"))
     warnings = severities.count("WARNING")
+    if finished.returncode and not (errors or warnings):
+        errors = 1  # the validator itself failed, so nothing was validated
     return errors, warnings, output
 
 
@@ -196,7 +198,8 @@ def main() -> int:
 
     if jar:
         print(f"\nAll {len(rows)} combinations: 0 errors, 0 warnings.")
-    if not args.keep and not args.out:
+    # Unvalidated books stay: checking one by hand is all they are good for.
+    if jar and not args.keep and not args.out:
         for path in out.glob("*.epub"):
             path.unlink()
         if out.is_dir() and not any(out.iterdir()):

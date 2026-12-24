@@ -32,11 +32,16 @@ def package(name: str) -> Path:
     target = DIST_DIR / f"{name}.zip"
 
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-        # Sorted, so rebuilding an unchanged plugin gives an identical zip.
-        for path in sorted(source.rglob("*")):
+        # Sorted, and stamped with a fixed date and mode instead of the file's
+        # own, so rebuilding an unchanged plugin gives an identical zip.
+        for path in sorted(source.rglob("*"), key=lambda p: p.as_posix()):
             if not path.is_file() or any(part in SKIP for part in path.parts):
                 continue
-            archive.write(path, f"{name}/{path.relative_to(source).as_posix()}")
+            info = zipfile.ZipInfo(f"{name}/{path.relative_to(source).as_posix()}")
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, path.read_bytes())
     return target
 
 

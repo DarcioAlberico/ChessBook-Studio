@@ -51,6 +51,7 @@ __all__ = [
     "detect_fen",
     "find_board",
     "locate_board",
+    "on_white_paper",
 ]
 
 #: A square below this score is flagged for review rather than trusted.
@@ -233,7 +234,7 @@ def detect_fen(
     result = FenDetection(orientation="white")
     try:
         grey = _to_greyscale(image)
-    except Exception as exc:  # noqa: BLE001 - a bad file is data, not a crash
+    except Exception as exc:  # a bad file is data, not a crash
         result.warnings.append(f"the image could not be read: {exc}")
         return result
 
@@ -327,8 +328,23 @@ def _to_greyscale(image) -> np.ndarray:
         return array.mean(axis=2) if array.ndim == 3 else array
     if isinstance(image, (str, bytes)) or hasattr(image, "__fspath__"):
         with Image.open(image) as opened:
-            return np.asarray(opened.convert("L"), dtype=float)
-    return np.asarray(image.convert("L"), dtype=float)
+            return np.asarray(on_white_paper(opened), dtype=float)
+    return np.asarray(on_white_paper(image), dtype=float)
+
+
+def on_white_paper(image):
+    """A PIL image in greyscale, transparency showing the page behind it.
+
+    A plain conversion drops the alpha channel, and a fully transparent pixel
+    is usually stored as black: the light squares of a web diagram came out
+    dark and its black pieces read as white.
+    """
+    from PIL import Image
+
+    if "A" in image.getbands() or "transparency" in image.info:
+        rgba = image.convert("RGBA")
+        image = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba)
+    return image.convert("L")
 
 
 def find_board(grey: np.ndarray) -> tuple[np.ndarray | None, str]:
@@ -457,7 +473,7 @@ def _fit_grid(grey: np.ndarray) -> BoardBox | None:
         return total, left, top
 
     best = max(
-        (fit(pitch) + (pitch,) for pitch in np.arange(smallest, largest + 0.5, 0.5)),
+        ((*fit(pitch), pitch) for pitch in np.arange(smallest, largest + 0.5, 0.5)),
         default=None,
     )
     if best is None:
@@ -468,11 +484,11 @@ def _fit_grid(grey: np.ndarray) -> BoardBox | None:
     # the spacing puts the last file four pixels from where it is — and it is
     # the eighth file that pays for all of it.
     best = max(
-        [best] + [
-            fit(pitch) + (pitch,)
+        [best, *(
+            (*fit(pitch), pitch)
             for pitch in np.arange(best[3] - 0.75, best[3] + 0.75, 0.05)
             if pitch > 1.0
-        ]
+        )]
     )
     total, left, top, pitch = best
 
@@ -483,10 +499,10 @@ def _fit_grid(grey: np.ndarray) -> BoardBox | None:
 
     return _clamp(
         BoardBox(
-            region.top + int(round(top)),
-            region.left + int(round(left)),
-            int(round(8 * pitch)),
-            int(round(8 * pitch)),
+            region.top + round(top),
+            region.left + round(left),
+            round(8 * pitch),
+            round(8 * pitch),
         ),
         grey.shape,
     )

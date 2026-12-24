@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src" / "Resource_Files" / "python3lib"))
 
+from sigil_chess.engine.uci import close_session  # noqa: E402
 from sigil_chess.tools import run_tool, tool_catalog  # noqa: E402
 
 
@@ -42,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
             result = run_tool(args.tool, payload)
         except Exception as error:  # CLI boundary: emit structured failure.
             result = {"ok": False, "error": f"{type(error).__name__}: {error}"}
+        finally:
+            # An engine left running keeps the process from ever exiting.
+            close_session()
 
     serialized = json.dumps(result, ensure_ascii=False, indent=2, default=_json_default)
     if getattr(args, "output", None):

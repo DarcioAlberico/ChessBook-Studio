@@ -40,6 +40,14 @@
   erros falsos; o relatório mostra o nome (não o Elo) e conta só a linha
   principal.
 
+**Motor e reconhecimento de diagramas**
+
+- Dar mate não é mais apontado como "mate perdido"; aceitar uma sugestão
+  preserva o `!?` do autor; motores sem MultiPV funcionam.
+- Um motor travado é encerrado de verdade, e uma análise por script termina.
+- Diagramas PNG com fundo transparente são lidos como impressos em papel branco,
+  e o retângulo encontrado dentro de uma região marcada fica no lugar certo.
+
 **No Sigil**
 
 - Um plugin que altera um PGN do livro não derruba mais o programa.
@@ -56,6 +64,8 @@
   reúne os diálogos dos plugins; `CACHE_INPUTS_VERSION` 4.
 - O ruff passa a checar o pacote `sigil_chess`, que uma exclusão ampla demais
   deixava de fora.
+- Um epubcheck que quebra conta como erro na matriz; `package_plugins` gera o
+  mesmo zip a partir das mesmas fontes.
 
 ### Antes da revisão
 

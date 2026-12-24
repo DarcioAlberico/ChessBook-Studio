@@ -19,13 +19,20 @@ platform, forever. A test that fails once a fortnight is worse than no test.
 Run as ``python fake_engine.py``; ``uci.Options(path=sys.executable,
 args=[__file__])`` is how the tests start it.
 
+Flags make it misbehave the way real engines do: ``--no-multipv`` omits that
+option, ``--hang-on-go`` and ``--ignore-quit`` stop answering at that command,
+``--silent-on-go`` never answers a search but still obeys ``quit``, and
+``--pid-file PATH`` records which process to check afterwards.
+
 Copyright (C) 2026 ChessBook Studio contributors.
 Licensed under the GNU General Public License v3 or later.
 """
 
 from __future__ import annotations
 
+import os
 import sys
+import time
 
 import chess
 
@@ -91,7 +98,16 @@ def emit(line: str) -> None:
     sys.stdout.flush()
 
 
+def _hang() -> None:
+    """Stop reading stdin. Bounded, so a failed test cannot orphan it forever."""
+    time.sleep(60)
+
+
 def main() -> int:
+    flags = sys.argv[1:]
+    if "--pid-file" in flags:
+        with open(flags[flags.index("--pid-file") + 1], "w", encoding="utf-8") as out:
+            out.write(str(os.getpid()))
     board = chess.Board()
     multipv = 1
 
@@ -113,7 +129,8 @@ def main() -> int:
             emit(f"id author {AUTHOR}")
             emit("option name Threads type spin default 1 min 1 max 8")
             emit("option name Hash type spin default 16 min 1 max 1024")
-            emit("option name MultiPV type spin default 1 min 1 max 16")
+            if "--no-multipv" not in flags:
+                emit("option name MultiPV type spin default 1 min 1 max 16")
             emit("uciok")
         elif command == "isready":
             emit("readyok")
@@ -128,8 +145,13 @@ def main() -> int:
         elif command == "position":
             board = _position(parts)
         elif command == "go" or command == "stop":
-            _go(board, multipv)
+            if "--hang-on-go" in flags:
+                _hang()
+            if "--silent-on-go" not in flags:
+                _go(board, multipv)
         elif command == "quit":
+            if "--ignore-quit" in flags:
+                _hang()
             return 0
 
 

@@ -42,7 +42,10 @@ from sigil_chess.render.fontembed import (  # noqa: E402
     profile_character_set,
     subset_font,
 )
-from sigil_chess.render.fontprofile import available_profiles, load_profile  # noqa: E402
+from sigil_chess.render.fontprofile import (  # noqa: E402
+    available_profiles,
+    load_profile,
+)
 
 
 def deflated_size(data: bytes) -> int:

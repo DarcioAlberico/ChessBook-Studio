@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import chess
+import pytest
 from PIL import Image
 
 from sigil_chess import bridge
@@ -269,3 +270,15 @@ def test_font_inventory_ignores_a_corrupt_font(monkeypatch):
 
     monkeypatch.setattr(fontTools.ttLib, "TTFont", broken_font)
     assert isinstance(bridge._installed_font_families(), set)
+
+
+@pytest.mark.parametrize(
+    ("fen", "castling"),
+    [
+        ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "KQkq"),
+        ("r3k2r/8/8/8/8/8/8/R3K2R w Kq - 0 1", "Kq"),
+        ("4k3/8/8/8/8/8/8/4K3 w - - 0 1", "-"),
+    ],
+)
+def test_position_reports_the_castling_rights(fen, castling):
+    assert call(bridge.position_json, {"fen": fen})["castling"] == castling

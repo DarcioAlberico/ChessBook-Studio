@@ -56,8 +56,8 @@ __all__ = [
     "render_diagram_json",
     "scan_diagrams_json",
     "setup_position_json",
-    "translate_notation_json",
     "tools_json",
+    "translate_notation_json",
     "validate_book_json",
     "validate_fen_json",
 ]
@@ -81,7 +81,7 @@ def _guard(handler: Callable[..., dict[str, Any]], *args: Any) -> str:
     """
     try:
         return _reply(handler(*args))
-    except Exception as exc:  # noqa: BLE001 - the boundary must not leak
+    except Exception as exc:  # the boundary must not leak
         return _failure(f"{type(exc).__name__}: {exc}", detail=traceback.format_exc())
 
 
@@ -389,9 +389,7 @@ def position_json(request_json: str) -> str:
             "fen": board.fen(),
             "pieces": pieces,
             "turn": "w" if board.turn == chess.WHITE else "b",
-            "castling": board.castling_xfen().split(" ")[2]
-            if len(board.castling_xfen().split(" ")) > 2
-            else "-",
+            "castling": board.castling_xfen(),
             "fullmove": board.fullmove_number,
             "halfmove": board.halfmove_clock,
             "check": board.is_check(),
@@ -904,7 +902,7 @@ def book_options_json(request_json: str = "{}") -> str:
 
         try:
             profiles = sorted(available_profiles())
-        except Exception:  # noqa: BLE001 - a missing profile dir is not fatal
+        except Exception:  # a missing profile dir is not fatal
             profiles = []
 
         return {
@@ -968,7 +966,7 @@ def font_profiles_json(request_json: str = "{}") -> str:
             entry: dict[str, Any] = {"id": identifier, "path": str(path)}
             try:
                 profile = load_profile(identifier)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 # A broken profile is listed with its problem rather than
                 # dropped: an invisible failure is what sends somebody looking
                 # for a font that was never going to load.
@@ -1063,7 +1061,7 @@ def _installed_font_families() -> set[str]:
                     if record.nameID == 1:
                         families.add(str(record).strip().lower())
                 font.close()
-            except Exception:  # noqa: BLE001 - one bad font is not a failure
+            except Exception:  # one bad font is not a failure
                 continue
     return families
 
@@ -1160,33 +1158,43 @@ def read_diagram_json(request_json: str) -> str:
             return {"ok": False, "error": "no image was given to read"}
 
         source: Any = path
+        offset_top = offset_left = 0
         region = request.get("region")
         if region:
-            source = _cropped(path, region)
+            source, offset_top, offset_left = _cropped(path, region)
 
         detection = detect_fen(
             source,
             orientation=request.get("orientation") or "auto",
             caption=request.get("caption") or "",
         )
+        if detection.board_box:
+            # The caller draws the box on the whole image, not on the crop.
+            top, left, height, width = detection.board_box
+            detection.board_box = (top + offset_top, left + offset_left, height, width)
         return {"detection": detection.to_dict()}
 
     return _guard(run, request_json)
 
 
 def _cropped(path: str, region: dict[str, Any]):
-    """The part of *path* the caller drew a rectangle around."""
+    """The part of *path* the caller drew a rectangle around.
+
+    Returns ``(image, top, left)``: where the crop sits in the whole picture.
+    """
     from PIL import Image
 
+    from sigil_chess.vision.detect import on_white_paper
+
     with Image.open(path) as opened:
-        image = opened.convert("L")
+        image = on_white_paper(opened)
     left = max(0, int(region.get("left", 0)))
     top = max(0, int(region.get("top", 0)))
     right = min(image.width, left + int(region.get("width", image.width)))
     bottom = min(image.height, top + int(region.get("height", image.height)))
     if right - left < 32 or bottom - top < 32:
-        return image
-    return image.crop((left, top, right, bottom))
+        return image, 0, 0
+    return image.crop((left, top, right, bottom)), top, left
 
 
 def scan_diagrams_json(request_json: str) -> str:
@@ -1393,6 +1401,10 @@ def engine_analyse_game_json(request_json: str) -> str:
     is under a minute, a survey with variations is several. Never call it from
     an interface thread; it is here for the plugin and Automate paths, which
     have nobody watching a progress bar.
+
+    An engine this call had to start is shut down before it returns: a script
+    that left it running would never exit. One that was already running with
+    the same options belongs to whoever started it and is left alone.
     """
 
     def run(raw: str) -> dict[str, Any]:
@@ -1412,20 +1424,25 @@ def engine_analyse_game_json(request_json: str) -> str:
         options = uci.Options.from_dict(request.get("options"))
         limit = uci.Limit.from_dict(request.get("limit"))
         multipv = request.get("multipv")
+        borrowed = uci.session_is_open(options)
         session = uci.session(options)
 
         evaluations: dict[str, Any] = {}
         failed = ""
-        for fen in plan.positions:
-            analysis = session.analyse(
-                fen, limit, multipv=None if multipv is None else int(multipv)
-            )
-            evaluations[fen] = analysis
-            if not analysis.get("ok"):
-                # One dead engine, not one dead position: stop rather than
-                # spend a minute collecting the same failure eighty times.
-                failed = str(analysis.get("error") or "")
-                break
+        try:
+            for fen in plan.positions:
+                analysis = session.analyse(
+                    fen, limit, multipv=None if multipv is None else int(multipv)
+                )
+                evaluations[fen] = analysis
+                if not analysis.get("ok"):
+                    # One dead engine, not one dead position: stop rather than
+                    # spend a minute collecting the same failure eighty times.
+                    failed = str(analysis.get("error") or "")
+                    break
+        finally:
+            if not borrowed:
+                uci.close_session()
 
         result = review(
             game, plan, evaluations,
