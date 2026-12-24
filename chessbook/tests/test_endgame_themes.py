@@ -328,3 +328,17 @@ def test_themes_come_back_in_a_stable_order():
     assert [t.theme for t in collect_themes(game)] == sorted(
         t.theme for t in collect_themes(game)
     )
+
+
+@pytest.mark.parametrize("fen, move, expected, absent", [
+    ("6k1/5ppp/8/8/8/8/8/R6K w - - 0 1", "1. Ra8#", "back-rank-mate", "discovered-check"),
+    # The same mate with nothing in front of the king is technique, not a motif.
+    ("6k1/8/6K1/8/8/8/8/R7 w - - 0 1", "1. Ra8#", "checkmate", "back-rank-mate"),
+    ("r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1", "1... Ra1#", "back-rank-mate", "smothered-mate"),
+    # Knight moves off the file: rook and knight both give check.
+    ("4k3/8/8/8/4N3/8/8/4R2K w - - 0 1", "1. Nf6+", "double-check", "checkmate"),
+])
+def test_mates_and_checks_are_named(fen, move, expected, absent):
+    game = game_from(header(SetUp="1", FEN=fen) + f"\n{move} *\n")
+    tags = {tag.theme for tag in collect_themes(game)}
+    assert expected in tags and absent not in tags

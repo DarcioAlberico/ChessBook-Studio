@@ -338,29 +338,22 @@ def _board(fen: str) -> chess.Board | None:
 
 
 def _mate_themes(move) -> list[tuple[str, int]]:
-    found = [("checkmate", move.ply)]
+    found = [("checkmate", move.ply), *_check_themes(move)]
     board = _board(move.fen_after)
     if board is None:
         return found
 
-    checkers = board.checkers()
-    if len(checkers) == 2:
-        found.append(("double-check", move.ply))
-    if _is_discovered(board, move, checkers):
-        found.append(("discovered-check", move.ply))
-
     king = board.king(board.turn)
-    if king is None:
+    mating = list(board.checkers())
+    if king is None or len(mating) != 1:
         return found
-    mating = list(checkers)
-    if len(mating) == 1:
-        piece = board.piece_at(mating[0])
-        if piece and piece.piece_type == chess.KNIGHT and _is_smothered(board, king):
-            found.append(("smothered-mate", move.ply))
-        elif piece and piece.piece_type in (chess.ROOK, chess.QUEEN):
-            home = 0 if board.turn == chess.WHITE else 7
-            if chess.square_rank(king) == home and _is_back_rank(board, king):
-                found.append(("back-rank-mate", move.ply))
+    piece_type = board.piece_type_at(mating[0])
+    if piece_type == chess.KNIGHT and _is_smothered(board, king):
+        found.append(("smothered-mate", move.ply))
+    elif piece_type in (chess.ROOK, chess.QUEEN):
+        home = 0 if board.turn == chess.WHITE else 7
+        if chess.square_rank(king) == home and _is_back_rank(board, king):
+            found.append(("back-rank-mate", move.ply))
     return found
 
 

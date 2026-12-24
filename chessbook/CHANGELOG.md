@@ -16,6 +16,8 @@
 - Tradutores: resposta vazia, truncada ou com marcação alterada nunca substitui
   o texto nem entra na memória; `dc:language` só muda com o livro inteiro
   traduzido.
+- Finalizar uma tradução devolve vazios os cabeçalhos vazios; saíam impressos
+  como `CBH2_0_0_`.
 - Exportações (HTML, PDF, PGN) gravam o arquivo inteiro ou deixam o anterior.
 
 **Reconstruir Livro**

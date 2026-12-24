@@ -196,3 +196,16 @@ def test_the_saved_file_still_inlines_everything(built):
     """The single file is what somebody saves, and it has to work alone."""
     html = single_file_html(built.files, title="Sample")
     assert "data:image" in html
+
+
+@pytest.mark.parametrize("name, media", [
+    ("a.png", "image/png"), ("a.JPG", "image/jpeg"), ("a.jpeg", "image/jpeg"),
+    ("a.gif", "image/gif"), ("a.webp", "application/octet-stream"),
+])
+def test_an_authors_picture_is_inlined_as_what_it_is(built, name, media):
+    files = dict(built.files)
+    chapter = next(path for path in sorted(files) if path.endswith("chapter_001.xhtml"))
+    text = files[chapter] if isinstance(files[chapter], str) else files[chapter].decode("utf-8")
+    files[chapter] = text.replace("</body>", f'<img src="../Images/{name}" alt=""/></body>')
+    files[f"OEBPS/Images/{name}"] = b"picture"
+    assert f'src="data:{media};base64,cGljdHVyZQ=="' in single_file_html(files, title="T")

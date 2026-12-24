@@ -1,5 +1,7 @@
 """Tests for the online-translation preparation flow."""
 
+import pytest
+
 from sigil_chess.core.game import Game
 from sigil_chess.core.translation import (
     decode_header,
@@ -62,3 +64,29 @@ def test_translation_mode_has_no_diagrams_and_keeps_protected_pgn():
     assert "CBH2_" in chapter
     assert "CBH2_" in source
     assert '"translation_mode": true' in result.files["OEBPS/chess/project.json"].decode()
+
+
+def test_an_empty_header_is_restored_empty():
+    game = Game(headers={"White": "A", "Round": ""})
+    assert restore_game(protect_game(game)).headers == game.headers
+
+
+@pytest.mark.parametrize("damaged", [
+    "CBH2_",
+    "CBH2_x_1_65",
+    "CBH2_1_1",
+    "CBH2_1_1_65",
+    "CBH2_1_1_99999999999",
+    "CBH2_1_1_A",
+    "CBH1_\u00e9",
+    "CBH1_AQ",  # decodes to a control character
+])
+def test_a_damaged_token_is_left_as_it_is(damaged):
+    assert decode_header(damaged) == damaged
+    assert decode_snapshot(damaged.replace("CBH2_", "CBS2_")) is None
+
+
+def test_a_snapshot_must_hold_headers():
+    for payload in ("[]", "{}", "not json"):
+        token = "CBS2_" + encode_header(payload).removeprefix("CBH2_")
+        assert decode_snapshot(token) is None

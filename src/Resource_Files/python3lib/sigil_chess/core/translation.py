@@ -25,26 +25,35 @@ _SNAPSHOT_RE = re.compile(
 
 def encode_header(value: str) -> str:
     """Encode one header as length/checksum plus Unicode code points."""
-    checksum = zlib.crc32(value.encode("utf-8"))
-    codepoints = "_".join(str(ord(char)) for char in value)
-    return f"{MARKER}{len(value)}_{checksum}_{codepoints}"
+    return _pack(MARKER, value)
+
+
+def _pack(marker: str, text: str) -> str:
+    """*text* as digits a translator leaves alone, with length and checksum."""
+    checksum = zlib.crc32(text.encode("utf-8"))
+    codepoints = "_".join(str(ord(char)) for char in text)
+    return f"{marker}{len(text)}_{checksum}_{codepoints}"
+
+
+def _unpack(marker: str, token: str) -> str | None:
+    """The text :func:`_pack` was given, or None when the token was damaged."""
+    parts = token[len(marker) :].split("_", 2)
+    if len(parts) != 3:
+        return None
+    try:
+        length, checksum = int(parts[0]), int(parts[1])
+        text = "".join(chr(int(item)) for item in parts[2].split("_") if item)
+        intact = len(text) == length and zlib.crc32(text.encode("utf-8")) == checksum
+    except (ValueError, OverflowError):  # not digits, or no such character
+        return None
+    return text if intact else None
 
 
 def decode_header(value: str) -> str:
     """Decode a protected value; return ordinary text unchanged."""
     if value.startswith(MARKER):
-        parts = value[len(MARKER) :].split("_", 2)
-        if len(parts) != 3 or not all(part.isdigit() for part in parts[:2]):
-            return value
-        length, checksum, encoded = int(parts[0]), int(parts[1]), parts[2]
-        try:
-            decoded = "".join(chr(int(item)) for item in encoded.split("_"))
-            if len(decoded) != length or zlib.crc32(decoded.encode("utf-8")) != checksum:
-                return value
-            return decoded
-        except (ValueError, UnicodeError):
-            return value
-
+        decoded = _unpack(MARKER, value)
+        return value if decoded is None else decoded
     if not value.startswith(LEGACY_MARKER):
         return value
     encoded = value[len(LEGACY_MARKER):]
@@ -98,27 +107,19 @@ def encode_snapshot(game: Game) -> str:
         ensure_ascii=False,
         separators=(",", ":"),
     )
-    codepoints = "_".join(str(ord(char)) for char in payload)
-    checksum = zlib.crc32(payload.encode("utf-8"))
-    return f"{SNAPSHOT_MARKER}{len(payload)}_{checksum}_{codepoints}"
+    return _pack(SNAPSHOT_MARKER, payload)
 
 
 def decode_snapshot(token: str) -> dict | None:
     """Validate and decode a numeric snapshot; return None when damaged."""
     if not token.startswith(SNAPSHOT_MARKER):
         return None
-    parts = token[len(SNAPSHOT_MARKER) :].split("_", 2)
-    if len(parts) != 3 or not all(part.isdigit() for part in parts[:2]):
+    payload = _unpack(SNAPSHOT_MARKER, token)
+    if payload is None:
         return None
-    length, checksum, encoded = int(parts[0]), int(parts[1]), parts[2]
     try:
-        payload = "".join(chr(int(value)) for value in encoded.split("_"))
-        if len(payload) != length:
-            return None
-        if zlib.crc32(payload.encode("utf-8")) != checksum:
-            return None
         decoded = json.loads(payload)
-    except (ValueError, TypeError, UnicodeError, json.JSONDecodeError):
+    except ValueError:
         return None
     if not isinstance(decoded, dict) or not isinstance(decoded.get("headers"), dict):
         return None

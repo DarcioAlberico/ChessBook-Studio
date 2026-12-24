@@ -7,6 +7,7 @@ testing is how they rot.
 
 from __future__ import annotations
 
+import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -704,3 +705,22 @@ def test_run_in_still_counts_every_move_and_variation():
     assert flowing.move_count == blocked.move_count
     assert flowing.variation_count == blocked.variation_count
     assert flowing.deepest_variation == blocked.deepest_variation
+
+
+@pytest.mark.parametrize("limit, depths", [(0, 2), (1, 1)])
+def test_run_in_alternatives_get_their_own_paragraph_and_respect_the_depth(limit, depths):
+    from sigil_chess.core.pgn import parse_pgn_text
+    from sigil_chess.layout.typeset import TypesetOptions, typeset_game
+
+    game = parse_pgn_text(
+        "1. e4 e5 ({first} 1... c5 $1 2. Nf3 (2. c3)) (1... e6) 2. Nf3 *"
+    ).games[0]
+    result = typeset_game(
+        game, 1, TypesetOptions(run_in_prose=True, max_variation_depth=limit)
+    )
+    paragraphs = re.findall(r'<p class="([^"]*)">(.*?)</p>', result.html, re.S)
+    alternative = [body for css, body in paragraphs if "e7e6" in body]
+    assert len(alternative) == 1 and "c7c5" not in alternative[0]
+    assert ('data-san="c3"' in result.html or ">c3<" in result.html) is (limit == 0)
+    assert result.deepest_variation == depths
+    assert 'data-nag="1"' in result.html and "first" in result.html

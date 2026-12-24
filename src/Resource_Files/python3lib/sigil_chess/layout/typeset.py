@@ -462,32 +462,36 @@ def _emit_run_in(
             # number back even though the paragraph did not break.
             restate = True
 
-        for index, variation in enumerate(move.variations):
-            if state.options.max_variation_depth and (
-                depth + 1 > state.options.max_variation_depth
-            ):
-                continue
-            state.variation_count += 1
-            opener, closer = DELIMITERS[depth % len(DELIMITERS)]
-
-            if index == 0:
-                # Into the same sentence, where the PGN put it.
-                flow.prefix(opener)
-                _emit_run_in(variation, depth + 1, state, flow, restate=True)
-                flow.join(closer)
-            else:
-                # The second alternative to the same move gets its own
-                # paragraph: two lines answering the same question, run
-                # together, cannot be told apart while reading.
-                flow.flush()
-                inner = _Flow(f"cb-variation cb-depth-{depth + 1}")
-                inner.prefix(opener)
-                _emit_run_in(variation, depth + 1, state, inner, restate=True)
-                inner.join(closer)
-                inner.flush()
-                flow.out.extend(inner.out)
-            state.deepest = max(state.deepest, depth + 1)
+        limit = state.options.max_variation_depth
+        if move.variations and not (limit and depth + 1 > limit):
+            _run_in_variations(move.variations, depth + 1, state, flow)
             restate = True
+
+
+def _run_in_variations(
+    variations: list[list[Move]], depth: int, state: _State, flow: _Flow
+) -> None:
+    """Write the alternatives to one move, themselves at *depth*, into *flow*."""
+    state.deepest = max(state.deepest, depth)
+    opener, closer = DELIMITERS[(depth - 1) % len(DELIMITERS)]
+    for index, variation in enumerate(variations):
+        state.variation_count += 1
+        if index == 0:
+            # Into the same sentence, where the PGN put it.
+            flow.prefix(opener)
+            _emit_run_in(variation, depth, state, flow, restate=True)
+            flow.join(closer)
+        else:
+            # The second alternative to the same move gets its own
+            # paragraph: two lines answering the same question, run
+            # together, cannot be told apart while reading.
+            flow.flush()
+            inner = _Flow(f"cb-variation cb-depth-{depth}")
+            inner.prefix(opener)
+            _emit_run_in(variation, depth, state, inner, restate=True)
+            inner.join(closer)
+            inner.flush()
+            flow.out.extend(inner.out)
 
 
 def _render_line(moves: list[Move], depth: int, state: _State) -> list[str]:
