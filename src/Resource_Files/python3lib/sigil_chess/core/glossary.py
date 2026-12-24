@@ -206,6 +206,8 @@ def load_rules(path: str, *, default_scope: str = "") -> list[Rule]:
             text = handle.read()
     except FileNotFoundError:
         return []
+    except UnicodeDecodeError as exc:
+        raise GlossaryError(f"o arquivo não está em UTF-8 ({exc})") from exc
     return parse_rules(text, default_scope=default_scope)
 
 

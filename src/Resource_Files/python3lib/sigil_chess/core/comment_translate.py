@@ -29,8 +29,9 @@ applied; a PGN translated here still round-trips through every other tool.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, MutableMapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, MutableMapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from sigil_chess.core.game import Game
@@ -89,12 +90,12 @@ class TranslationAborted(RuntimeError):
 # coordinate notation, castling, promotions, checks, mate and NAG/eval tags.
 _CHESS_TOKEN = re.compile(
     r"(?<![A-Za-z0-9])(?:"
-    r"\[%(?:eval|clk|emt|cal|csl|csl|[^\s\]]+)[^\]]*\]"
+    r"\[%[^\s\]]+[^\]]*\]"
     r"|\$[0-9]+"
     r"|(?:O|0)-(?:O|0)(?:-(?:O|0))?[+#=!?]*"
     r"|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#=!?]*"
-    r"|[a-h]x[a-h][1-8](?:=[QRBN])?[+#=!?]*"
-    r"|[a-h][1-8](?:=[QRBN])?[+#=!?]*"
+    r"|[a-h]x[a-h][1-8](?:=?[QRBN])?[+#=!?]*"
+    r"|[a-h][1-8](?:=?[QRBN])?[+#=!?]*"
     r"|[a-h][1-8][a-h][1-8]"
     r"|\d+\.(?:\.\.)?"
     r")(?![A-Za-z0-9])"
@@ -156,15 +157,15 @@ def restore_chess_text(text: str, protected: dict[str, str]) -> str:
     return substitute_sentinels(text, values)
 
 
-_SENTENCE_END_RE = re.compile(r"(?<=[.!?;:])\s+")
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?;:])[ \t\r\n\f]+")
 
 
 def split_long_text(text: str, max_chars: int) -> list[str]:
     """Cut *text* at sentence ends so no piece exceeds *max_chars*.
 
-    A single sentence longer than the limit is cut at the limit; the join is a
-    space, which is what the sentence boundary was.  ``max_chars`` of zero
-    means no cutting.
+    A single sentence longer than the limit is cut between words; the join is
+    a space, which is what either boundary was.  ``max_chars`` of zero means
+    no cutting.
     """
     if max_chars <= 0 or len(text) <= max_chars:
         return [text]
@@ -177,9 +178,7 @@ def split_long_text(text: str, max_chars: int) -> list[str]:
             if current:
                 pieces.append(current)
                 current = ""
-            pieces.extend(
-                sentence[start : start + max_chars] for start in range(0, len(sentence), max_chars)
-            )
+            pieces.extend(_cut_sentence(sentence, max_chars))
             continue
         candidate = sentence if not current else f"{current} {sentence}"
         if len(candidate) <= max_chars:
@@ -190,6 +189,21 @@ def split_long_text(text: str, max_chars: int) -> list[str]:
     if current:
         pieces.append(current)
     return pieces
+
+
+def _cut_sentence(sentence: str, max_chars: int) -> Iterator[str]:
+    """Pieces of one over-long sentence: between words, else between sentinels."""
+    while len(sentence) > max_chars:
+        window = sentence[: max_chars + 1]
+        cut = window.rfind(" ")
+        if cut <= 0:
+            opening = window.rfind("⟦")
+            inside = opening > 0 and "⟧" not in window[opening:max_chars]
+            cut = opening if inside else max_chars
+        yield sentence[:cut]
+        sentence = sentence[cut:].lstrip(" ")
+    if sentence:
+        yield sentence
 
 
 def translate_comment(
@@ -248,11 +262,15 @@ def join_batch(texts: Sequence[str]) -> str:
 
 
 def split_batch(translated: str, expected: int) -> list[str] | None:
-    """Split a batch answer back, or ``None`` when the count does not match."""
+    """Split a batch answer back, or ``None`` when it does not line up.
+
+    Nothing blank is ever sent, so a blank part means the service moved its
+    text into a neighbour -- as misaligned as a wrong count.
+    """
     if expected == 1:
         return [translated.strip()]
     parts = [part.strip() for part in _BATCH_SPLIT_RE.split(translated)]
-    if len(parts) == expected:
+    if len(parts) == expected and all(parts):
         return parts
     return None
 
@@ -351,6 +369,7 @@ def translate_texts(
     progress: Callable[[int, int, str], None] | None = None,
     protect: Callable[[str], tuple[str, Any]] = protect_chess_text,
     restore: Callable[[str, Any], str] = restore_chess_text,
+    check: Callable[[str, str], None] = lambda _original, _translation: None,
 ) -> tuple[dict[str, str], TranslationReport]:
     """Translate distinct *texts*; returns ``(original -> translation, report)``.
 
@@ -367,130 +386,59 @@ def translate_texts(
     *restore* raises :class:`TranslationIntegrityError` when the answer does
     not carry every protected part back, which fails that text only.
 
-    A text longer than *max_batch_chars* is cut at sentence ends and sent in
+    *check* receives ``(original, translation)`` and raises
+    :class:`TranslationIntegrityError` when the caller could not use it.  It
+    guards both ways in: a fresh answer that fails it is not stored, and a
+    stored one that fails it is asked again.
+
+    A text longer than *max_batch_chars* is cut between sentences and sent in
     pieces; a failed piece fails the whole text.  A failed text is absent from
     the result and present in the report; the caller leaves it as it was.
-    When *max_consecutive_failures* batches in a row get no answer,
+    When *max_consecutive_failures* requests in a row get no answer,
     :class:`TranslationAborted` is raised with the partial result and report
     attached.
     """
-    memo = cache if cache is not None else {}
-    cleanup = rules_for(glossary, kind="cleanup", source=source, target=target)
-    automatic = rules_for(glossary, kind="automatic", source=source, target=target)
-    suggestions = rules_for(glossary, kind="suggestion", source=source, target=target)
-
+    run = _Run(
+        translator=translator,
+        memo=cache if cache is not None else {},
+        automatic=rules_for(glossary, kind="automatic", source=source, target=target),
+        restore=restore,
+        check=check,
+        warn=partial(
+            quality_warnings,
+            source=source,
+            target=target,
+            suggestions=rules_for(glossary, kind="suggestion", source=source, target=target),
+        ),
+        progress=progress,
+        max_consecutive_failures=max_consecutive_failures,
+    )
     unique = list(dict.fromkeys(value for value in texts if value and value.strip()))
-    report = TranslationReport(total=len(unique))
-    result: dict[str, str] = {}
-    done = 0
+    run.report.total = len(unique)
 
-    def resolved(original: str, translation: str | None, *, store: bool = True) -> None:
-        nonlocal done
-        done += 1
-        if translation is not None:
-            result[original] = translation
-            if store:
-                memo[original] = translation
-            warnings = quality_warnings(
-                original, translation, source=source, target=target, suggestions=suggestions
-            )
-            if warnings:
-                report.warnings[original] = warnings
-        if progress is not None:
-            progress(done, report.total, original)
-
-    entries: list[_Entry] = []
+    cleanup = rules_for(glossary, kind="cleanup", source=source, target=target)
     for original in unique:
-        cached = memo.get(original)
-        if cached is not None:
-            report.cached += 1
-            resolved(original, cached, store=False)
-            continue
-        cleaned = " ".join(apply_rules(original, cleanup).split())
+        cleaned = _LINE_SPACE_RE.sub(" ", apply_rules(original, cleanup)).strip()
         if not cleaned:
-            report.cleaned_empty += 1
-            resolved(original, "")
-            continue
-        protected_text, tokens = protect(cleaned)
-        pieces = split_long_text(protected_text, max_batch_chars)
-        entries.append(_Entry(original, tokens, pieces, [None] * len(pieces)))
+            # Not stored: the rule may be gone tomorrow, the comment is not.
+            run.report.cleaned_empty += 1
+            run.resolve(original, "")
+        elif not run.recall(original):
+            protected_text, tokens = protect(cleaned)
+            pieces = split_long_text(protected_text, max_batch_chars)
+            run.entries.append(_Entry(original, tokens, pieces, [None] * len(pieces)))
 
-    def fail(entry: _Entry, reason: str) -> None:
-        if entry.failed:
-            return
-        entry.failed = True
-        report.failures.append(TranslationFailure(entry.original, reason))
-        resolved(entry.original, None)
+    flat = [
+        (entry, index, piece) for entry in run.entries for index, piece in enumerate(entry.pieces)
+    ]
+    for group in batch_groups([piece for _, _, piece in flat], max_batch_chars):
+        run.send([flat[index] for index in group])
+    return run.result, run.report
 
-    def deliver(entry: _Entry, index: int, answer: str) -> None:
-        if entry.failed:
-            return
-        entry.answers[index] = answer
-        if any(part is None for part in entry.answers):
-            return
-        joined = apply_rules(" ".join(part or "" for part in entry.answers), automatic)
-        try:
-            restored = restore(joined, entry.tokens)
-        except TranslationIntegrityError as exc:
-            fail(entry, str(exc))
-            return
-        report.translated += 1
-        resolved(entry.original, restored)
 
-    def request(text: str) -> tuple[str | None, str]:
-        """``(answer, reason)``: one of the two is empty."""
-        report.requests += 1
-        try:
-            answer = translator(text)
-        except TranslationServiceError as exc:
-            return None, str(exc) or "sem resposta do serviço"
-        if answer is None or not str(answer).strip():
-            return None, "resposta vazia do serviço"
-        return str(answer), ""
-
-    flat = [(entry, index, piece) for entry in entries for index, piece in enumerate(entry.pieces)]
-    consecutive = 0
-    groups = batch_groups([piece for _, _, piece in flat], max_batch_chars)
-    for position, group in enumerate(groups):
-        items = [flat[index] for index in group]
-        answer, reason = request(join_batch([piece for _, _, piece in items]))
-        if answer is None:
-            consecutive += 1
-            for entry, _, _ in items:
-                fail(entry, reason)
-            if consecutive >= max_consecutive_failures:
-                report.aborted = True
-                for later in groups[position + 1 :]:
-                    for index in later:
-                        fail(flat[index][0], "não enviado: execução abortada")
-                raise TranslationAborted(
-                    f"{consecutive} lotes seguidos sem resposta do serviço de tradução",
-                    result,
-                    report,
-                )
-            continue
-
-        consecutive = 0
-        parts = split_batch(answer, len(items))
-        if parts is not None:
-            for (entry, index, _), part in zip(items, parts, strict=True):
-                deliver(entry, index, part)
-            continue
-
-        # The answer came back but does not split into as many parts as went
-        # in: the service merged or split a separator.  One request per
-        # piece is the only safe realignment.
-        report.misaligned_batches += 1
-        for entry, index, piece in items:
-            if entry.failed:
-                continue
-            single, reason = request(piece)
-            if single is None:
-                fail(entry, reason)
-            else:
-                deliver(entry, index, single)
-
-    return result, report
+#: The whitespace of a source file.  Non-breaking and thin spaces are not in
+#: it: "10 000" and "Mr. Smith" carry them on purpose.
+_LINE_SPACE_RE = re.compile(r"[ \t\r\n\f]+")
 
 
 @dataclass
@@ -501,7 +449,123 @@ class _Entry:
     tokens: Any
     pieces: list[str]
     answers: list[str | None]
-    failed: bool = False
+    settled: bool = False
+
+
+@dataclass
+class _Run:
+    """The state of one :func:`translate_texts` call."""
+
+    translator: Callable[[str], str]
+    memo: MutableMapping[str, str]
+    automatic: Sequence[Rule]
+    restore: Callable[[str, Any], str]
+    check: Callable[[str, str], None]
+    warn: Callable[[str, str], list[str]]
+    progress: Callable[[int, int, str], None] | None
+    max_consecutive_failures: int
+    entries: list[_Entry] = field(default_factory=list)
+    result: dict[str, str] = field(default_factory=dict)
+    report: TranslationReport = field(default_factory=TranslationReport)
+    done: int = 0
+    dead_requests: int = 0
+
+    def resolve(self, original: str, translation: str | None) -> None:
+        """Account for one text; ``None`` leaves it out of the result."""
+        self.done += 1
+        if translation is not None:
+            self.result[original] = translation
+            warnings = self.warn(original, translation)
+            if warnings:
+                self.report.warnings[original] = warnings
+        if self.progress is not None:
+            self.progress(self.done, self.report.total, original)
+
+    def recall(self, original: str) -> bool:
+        """Answer from the memory, unless what it holds cannot be used."""
+        cached = self.memo.get(original)
+        if cached is None or not cached.strip():
+            return False
+        try:
+            self.check(original, cached)
+        except TranslationIntegrityError:
+            return False
+        self.report.cached += 1
+        self.resolve(original, cached)
+        return True
+
+    def fail(self, entry: _Entry, reason: str) -> None:
+        if entry.settled:
+            return
+        entry.settled = True
+        self.report.failures.append(TranslationFailure(entry.original, reason))
+        self.resolve(entry.original, None)
+
+    def deliver(self, entry: _Entry, index: int, answer: str) -> None:
+        """Take one piece; the last one completes the text."""
+        entry.answers[index] = answer
+        if entry.settled or None in entry.answers:
+            return
+        joined = apply_rules(" ".join(part or "" for part in entry.answers), self.automatic)
+        try:
+            restored = self.restore(joined, entry.tokens)
+            self.check(entry.original, restored)
+        except TranslationIntegrityError as exc:
+            self.fail(entry, str(exc))
+            return
+        entry.settled = True
+        self.report.translated += 1
+        self.memo[entry.original] = restored
+        self.resolve(entry.original, restored)
+
+    def request(self, items: Sequence[tuple[_Entry, int, str]]) -> str | None:
+        """Ask for *items* in one request; no answer fails all of them."""
+        self.report.requests += 1
+        try:
+            answer = str(self.translator(join_batch([piece for _, _, piece in items])) or "")
+            reason = "resposta vazia do serviço"
+        except TranslationServiceError as exc:
+            answer, reason = "", str(exc) or "sem resposta do serviço"
+        if answer.strip():
+            self.dead_requests = 0
+            return answer
+        self.dead_requests += 1
+        for entry, _, _ in items:
+            self.fail(entry, reason)
+        if self.dead_requests >= self.max_consecutive_failures:
+            self.abort()
+        return None
+
+    def abort(self) -> None:
+        self.report.aborted = True
+        for entry in self.entries:
+            self.fail(entry, "não enviado: execução abortada")
+        raise TranslationAborted(
+            f"{self.dead_requests} pedidos seguidos sem resposta do serviço de tradução",
+            self.result,
+            self.report,
+        )
+
+    def send(self, items: Sequence[tuple[_Entry, int, str]]) -> None:
+        answer = self.request(items)
+        if answer is None:
+            return
+        parts = split_batch(answer, len(items))
+        if parts is not None:
+            for (entry, index, _), part in zip(items, parts, strict=True):
+                self.deliver(entry, index, part)
+            return
+        # The answer came back but does not split into as many parts as went
+        # in: the service merged or split a separator.  One request per
+        # piece is the only safe realignment.
+        self.report.misaligned_batches += 1
+        for item in items:
+            entry, index, _ = item
+            if entry.settled:
+                continue
+            single = self.request([item])
+            if single is not None:
+                self.deliver(entry, index, single.strip())
 
 
 def translate_games(

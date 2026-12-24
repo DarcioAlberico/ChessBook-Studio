@@ -1,7 +1,11 @@
 from collections import Counter
 
 from sigil_chess.core.glossary import SEED_RULES, rules_for
-from sigil_chess.core.translation_qa import eval_symbols, quality_warnings, suspect_terms
+from sigil_chess.core.translation_qa import (
+    eval_symbols,
+    quality_warnings,
+    suspect_terms,
+)
 
 
 def test_no_warnings_for_a_good_translation():

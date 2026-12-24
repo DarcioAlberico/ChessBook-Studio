@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 
 from sigil_chess.core.comment_translate import (
     TranslationAborted,
-    TranslationFailure,
+    TranslationIntegrityError,
     TranslationReport,
     translate_texts,
     verify_sentinels,
@@ -413,6 +413,9 @@ class Unit:
     protected: str = ""
     tokens: list[_Token] = field(default_factory=list)
     translated: str | None = None  # protected form, after the service
+    #: Spaces at the edges of an inline unit, which separate it from the
+    #: moves around it; the service never sees them.
+    edges: tuple[str, str] = ("", "")
 
     @property
     def kinds(self) -> list[str]:
@@ -424,7 +427,7 @@ class Unit:
     def _inner(self, source: str, target: str, convert: bool) -> str:
         if self.translated is not None:
             values = [self._value(token, source, target, convert) for token in self.tokens]
-            return _render_text(self.translated, values)
+            return self.edges[0] + _render_text(self.translated, values) + self.edges[1]
         # Untranslated: the source is kept as it is, apart from nested units.
         # A bare line of moves gets its notation converted, because that is
         # all there is to translate in it; a unit with prose that was NOT
@@ -487,14 +490,13 @@ def _is_opaque(element: Element) -> bool:
     )
 
 
+#: What XHTML collapses.  Non-breaking and thin spaces are characters.
+_LINE_SPACE_RE = re.compile(r"[ \t\r\n\f]+")
+
+
 def _collapse(text: str) -> str:
     """Whitespace runs become one space; the edges keep one if they had any."""
-    if not text:
-        return text
-    inner = " ".join(text.split())
-    head = " " if text[0].isspace() else ""
-    tail = " " if text[-1].isspace() and inner else ""
-    return head + inner + tail
+    return _LINE_SPACE_RE.sub(" ", text)
 
 
 class _Collector:
@@ -516,7 +518,11 @@ class _Collector:
         self.units.append(unit)
         parts: list[str] = []
         self._walk(element, unit, parts)
-        unit.protected = "".join(parts).strip()
+        text = "".join(parts)
+        unit.protected = text.strip()
+        if unit.protected and element.tag not in BLOCK_TAGS:
+            head, _, tail = text.partition(unit.protected)
+            unit.edges = (head, tail)
         return unit
 
     def _sentinel(self, unit: Unit, kind: str, value: str | Unit) -> str:
@@ -582,10 +588,6 @@ class DocumentTranslation:
         text = "".join(emit(child) for child in self.root.children)
         return _set_language(text, target) if set_language else text
 
-    @property
-    def translated_units(self) -> int:
-        return sum(1 for unit in self.units if unit.translated is not None)
-
 
 def _set_language(text: str, target: str) -> str:
     """Point the ``<html>`` element's language attributes at *target*."""
@@ -639,12 +641,11 @@ def translate_documents(
                 continue
             by_text.setdefault(unit.protected, []).append(unit)
 
-    def protect(text: str) -> tuple[str, int]:
-        return text, len(_SENTINEL_RE.findall(text))
-
-    def restore(answer: str, expected: int) -> str:
-        verify_sentinels(answer, expected)
-        return answer
+    def check(protected: str, answer: str) -> None:
+        # The same words can stand under different markup in two places, and
+        # they share one answer: it has to fit all of them.
+        for kinds in {tuple(unit.kinds) for unit in by_text[protected]}:
+            verify_markup(answer, kinds)
 
     try:
         translations, report = translate_texts(
@@ -657,26 +658,18 @@ def translate_documents(
             max_batch_chars=max_batch_chars,
             max_consecutive_failures=max_consecutive_failures,
             progress=progress,
-            protect=protect,
-            restore=restore,
+            # Already protected, markup and all, when the units were cut.
+            protect=lambda text: (text, None),
+            restore=lambda answer, _tokens: answer,
+            check=check,
         )
     except TranslationAborted as exc:
         translations, report = exc.translations, exc.report
     report.skipped = foreign
 
     for protected, units in by_text.items():
-        translated = translations.get(protected)
-        if translated is None:
-            continue
-        problem = _markup_problem(translated, units[0].kinds)
-        if problem:
-            report.failures.append(TranslationFailure(protected, problem))
-            report.translated -= 1
-            if cache is not None:
-                cache.pop(protected, None)
-            continue
         for unit in units:
-            unit.translated = translated
+            unit.translated = translations.get(protected)
     mark = took_effect(report)
     results = {
         document.name: document.result(
@@ -697,17 +690,21 @@ def took_effect(report: TranslationReport) -> bool:
     return not report.aborted and (report.translated + report.cached) > 0
 
 
-def _markup_problem(translated: str, kinds: Sequence[str]) -> str:
-    """Why the answer cannot be written back as markup, or an empty string.
+def verify_markup(translated: str, kinds: Sequence[str]) -> None:
+    """Raise unless the answer can be written back as markup.
 
-    The sentinel check guarantees every token is there once; this checks the
-    order the service put them in.  A closing tag before its opening tag, or
-    the pairs interleaved (``<i>`` ``<b>`` ``</i>`` ``</b>``), would be markup
-    that no longer nests.
+    Every token has to be there once, and in an order that still nests.  A
+    closing tag before its opening tag, or the pairs interleaved (``<i>``
+    ``<b>`` ``</i>`` ``</b>``), would be markup that no longer does.
     """
-    order = [int(index) for index in _SENTINEL_RE.findall(translated)]
-    if len(order) != len(kinds) or any(index >= len(kinds) for index in order):
-        return "the service changed the number of protected tokens"
+    verify_sentinels(translated, len(kinds))
+    problem = _nesting_problem([int(index) for index in _SENTINEL_RE.findall(translated)], kinds)
+    if problem:
+        raise TranslationIntegrityError(problem)
+
+
+def _nesting_problem(order: Sequence[int], kinds: Sequence[str]) -> str:
+    """Why the tags in *order* do not nest, or an empty string."""
     stack: list[int] = []
     for index in order:
         kind = kinds[index]

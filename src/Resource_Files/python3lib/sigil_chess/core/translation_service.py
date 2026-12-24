@@ -24,6 +24,8 @@ module talks to the network and to the data folder.
 from __future__ import annotations
 
 import contextlib
+import html
+import http.client
 import json
 import os
 import random
@@ -35,9 +37,12 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, MutableMapping
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
-from sigil_chess.core.comment_translate import TranslationReport, TranslationServiceError
+from sigil_chess.core.comment_translate import (
+    TranslationReport,
+    TranslationServiceError,
+)
 from sigil_chess.core.glossary import (
     SEED_RULES,
     GlossaryError,
@@ -104,8 +109,49 @@ COOLDOWN_MAX_SECONDS = 300.0
 COOLDOWN_BUDGET_SECONDS = 15 * 60.0
 
 
+#: A connection that failed, also one cut in the middle of the answer.
+NETWORK_ERRORS = (OSError, http.client.HTTPException)
+#: An answer that is not JSON, or not JSON of the documented shape.
+MALFORMED_ANSWER = (ValueError, KeyError, IndexError, TypeError, AttributeError)
+
+
 class TranslationCancelled(Exception):
     """The user pressed Cancel."""
+
+
+def _form_request(
+    url: str, params: dict[str, str], headers: dict[str, str] | None = None
+) -> urllib.request.Request:
+    """A form POST: it keeps the text, and any key, out of the URL."""
+    return urllib.request.Request(
+        url,
+        data=urllib.parse.urlencode(params).encode("utf-8"),
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+            **(headers or {}),
+        },
+    )
+
+
+def _fetch_json(request: urllib.request.Request, timeout: float) -> Any:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _wait(
+    seconds: float,
+    reason: str,
+    cancelled: Callable[[], bool],
+    on_wait: Callable[[float, float, str], object] | None,
+) -> None:
+    """Sleep in short slices so Cancel and the countdown stay alive."""
+    deadline = time.monotonic() + seconds
+    while (remaining := deadline - time.monotonic()) > 0:
+        if cancelled():
+            raise TranslationCancelled()
+        if on_wait is not None and seconds >= 2:
+            on_wait(remaining, seconds, reason)
+        time.sleep(min(0.5, remaining))
 
 
 class RequestPacer:
@@ -197,11 +243,11 @@ class GoogleTranslator:
                     raise TranslationServiceError(f"HTTP {status}") from exc
                 attempt += 1
                 self.log(f"  - serviço respondeu HTTP {status}; tentativa {attempt}/{MAX_ATTEMPTS}")
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            except NETWORK_ERRORS as exc:
                 status = None
                 attempt += 1
                 self.log(f"  - falha de rede ({exc}); tentativa {attempt}/{MAX_ATTEMPTS}")
-            except (ValueError, KeyError, IndexError, TypeError) as exc:
+            except MALFORMED_ANSWER as exc:
                 raise TranslationServiceError(f"resposta inesperada do serviço: {exc}") from exc
             else:
                 self.pacer.record_success()
@@ -229,36 +275,17 @@ class GoogleTranslator:
         self.cooldown_used += wait
 
     def _sleep(self, seconds: float, reason: str = "") -> None:
-        """Sleep in short slices so Cancel and the countdown stay alive."""
-        if seconds <= 0:
-            return
-        deadline = time.monotonic() + seconds
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return
-            if self.cancelled():
-                raise TranslationCancelled()
-            if self.on_wait is not None and seconds >= 2:
-                self.on_wait(remaining, seconds, reason)
-            time.sleep(min(0.5, remaining))
+        _wait(seconds, reason, self.cancelled, self.on_wait)
 
     def _post(self, text: str) -> str:
         # POST keeps a 4500-character batch out of the URL, where Cyrillic
         # would triple in size once percent-encoded.
-        body = urllib.parse.urlencode(
-            {"client": "gtx", "sl": self.source, "tl": self.target, "dt": "t", "q": text}
-        ).encode("utf-8")
-        request = urllib.request.Request(
+        request = _form_request(
             GTX_URL,
-            data=body,
-            headers={
-                "User-Agent": "Mozilla/5.0 (ChessBook Studio)",
-                "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
-            },
+            {"client": "gtx", "sl": self.source, "tl": self.target, "dt": "t", "q": text},
+            {"User-Agent": "Mozilla/5.0 (ChessBook Studio)"},
         )
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        payload = _fetch_json(request, REQUEST_TIMEOUT)
         return "".join(segment[0] for segment in payload[0] if segment and segment[0])
 
 
@@ -433,8 +460,8 @@ class OllamaTranslator:
             self.url + "/api/chat", data=body, headers={"Content-Type": "application/json"}
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
+            payload = _fetch_json(request, self.timeout)
+            answer = str((payload.get("message") or {}).get("content") or "").strip()
         except urllib.error.HTTPError as exc:
             detail = ""
             with contextlib.suppress(Exception):  # the body is only for the message
@@ -442,25 +469,29 @@ class OllamaTranslator:
             raise TranslationServiceError(
                 f"Ollama respondeu HTTP {exc.code} para o modelo {model}: {detail or 'sem detalhe'}"
             ) from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except NETWORK_ERRORS as exc:
             raise TranslationServiceError(f"Ollama não respondeu em {self.url}: {exc}") from exc
-        except (ValueError, KeyError, TypeError) as exc:
+        except MALFORMED_ANSWER as exc:
             raise TranslationServiceError(f"resposta inesperada do Ollama: {exc}") from exc
-        message = payload.get("message") or {}
-        return str(message.get("content") or "").strip()
+        if payload.get("done_reason") == "length":
+            raise TranslationServiceError(
+                f"resposta cortada: o parágrafo passou do limite do modelo {model}"
+            )
+        return answer
 
 
-class DeepLTranslator:
-    """The official DeepL API, free or paid key, one paragraph per request.
+class _KeyedTranslator:
+    """What the official APIs share: one POST per call, and what can go wrong.
 
-    Placeholders travel as XML tags (``<x i="3"/>``), which the API is told
-    to leave alone and copies into place.  ``pt`` is sent as Brazilian
-    Portuguese.  A 456 is the monthly quota running out; that ends the run
-    with a message rather than failing paragraph by paragraph.
+    A subclass says how to ask (:meth:`_question`), where the answer is
+    (:meth:`_answer`) and which statuses mean a refusal rather than trouble.
     """
 
-    name = "deepl"
-    batch_chars = 0
+    name: str
+    service: str
+    batch_chars: int
+    #: HTTP status -> what to tell the user.
+    refusals: dict[int, str]
 
     def __init__(
         self,
@@ -481,8 +512,74 @@ class DeepLTranslator:
         self.requests = 0
         self.pacer = RequestPacer()
         self.cooldown_used = 0.0
+
+    def _question(self, text: str) -> urllib.request.Request:
+        raise NotImplementedError
+
+    def _answer(self, payload: Any) -> str:
+        raise NotImplementedError
+
+    def __call__(self, text: str) -> str:
+        while True:
+            if self.cancelled():
+                raise TranslationCancelled()
+            self.requests += 1
+            try:
+                return self._answer(_fetch_json(self._question(text), REQUEST_TIMEOUT))
+            except urllib.error.HTTPError as exc:
+                if exc.code != 429:
+                    reason = self.refusals.get(exc.code, f"{self.service} respondeu")
+                    raise TranslationServiceError(f"{reason} (HTTP {exc.code})") from exc
+                self.pacer.record_rate_limited()
+            except NETWORK_ERRORS as exc:
+                raise TranslationServiceError(
+                    f"falha de rede ao chamar o {self.service}: {exc}"
+                ) from exc
+            except MALFORMED_ANSWER as exc:
+                raise TranslationServiceError(
+                    f"resposta inesperada do {self.service}: {exc}"
+                ) from exc
+            self._wait_for_429()
+
+    def _wait_for_429(self) -> None:
+        """A bounded, cancel-aware pause.
+
+        Five seconds, ten, twenty... and after the budget the run stops with a
+        reason: a paid service that keeps refusing is a quota, not a hiccup.
+        """
+        seconds = min(5.0 * 2 ** (self.pacer.rate_limited - 1), 60.0)
+        if self.cooldown_used + seconds > COOLDOWN_BUDGET_SECONDS:
+            raise TranslationServiceError(
+                f"{self.service} limitou o ritmo (HTTP 429) por tempo demais; tente mais tarde"
+            )
+        self.log(
+            f"  - {self.service} pediu para esperar (HTTP 429): nova tentativa em {seconds:.0f} s"
+        )
+        _wait(seconds, "HTTP 429", self.cancelled, self.on_wait)
+        self.cooldown_used += seconds
+
+
+class DeepLTranslator(_KeyedTranslator):
+    """The official DeepL API, free or paid key, one paragraph per request.
+
+    Placeholders travel as XML tags (``<x i="3"/>``), which the API is told
+    to leave alone and copies into place; the prose around them is escaped to
+    match.  ``pt`` is sent as Brazilian Portuguese.
+    """
+
+    name = "deepl"
+    service = "DeepL"
+    batch_chars = 0
+    refusals: ClassVar[dict[int, str]] = {
+        401: "chave do DeepL recusada",
+        403: "chave do DeepL recusada",
+        456: "cota mensal do DeepL esgotada",
+    }
+
+    @property
+    def url(self) -> str:
         host = "api-free.deepl.com" if self.key.endswith(":fx") else "api.deepl.com"
-        self.url = f"https://{host}/v2/translate"
+        return f"https://{host}/v2/translate"
 
     @staticmethod
     def _deepl_language(code: str, *, target: bool) -> str:
@@ -493,12 +590,9 @@ class DeepLTranslator:
             return "EN-US"
         return code.split("-", 1)[0].upper()
 
-    def __call__(self, text: str) -> str:
-        if self.cancelled():
-            raise TranslationCancelled()
-        tagged = _SENTINEL_RE.sub(lambda m: f'<x i="{m.group(1)}"/>', text)
+    def _question(self, text: str) -> urllib.request.Request:
         params = {
-            "text": tagged,
+            "text": _SENTINEL_RE.sub(r'<x i="\1"/>', html.escape(text, quote=False)),
             "target_lang": self._deepl_language(self.target, target=True),
             "tag_handling": "xml",
             "ignore_tags": "x",
@@ -506,37 +600,18 @@ class DeepLTranslator:
         }
         if self.source and self.source != "auto":
             params["source_lang"] = self._deepl_language(self.source, target=False)
-        request = urllib.request.Request(
-            self.url,
-            data=urllib.parse.urlencode(params).encode("utf-8"),
-            headers={
-                "Authorization": f"DeepL-Auth-Key {self.key}",
-                "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
-            },
-        )
-        self.requests += 1
-        try:
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            if exc.code == 456:
-                raise TranslationServiceError("cota mensal do DeepL esgotada (HTTP 456)") from exc
-            if exc.code in (401, 403):
-                raise TranslationServiceError(f"chave do DeepL recusada (HTTP {exc.code})") from exc
-            if exc.code == 429:
-                self.pacer.record_rate_limited()
-                _wait_for_429(self, "DeepL")
-                return self(text)
-            raise TranslationServiceError(f"DeepL respondeu HTTP {exc.code}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise TranslationServiceError(f"falha de rede ao chamar o DeepL: {exc}") from exc
-        except (ValueError, KeyError, TypeError) as exc:
-            raise TranslationServiceError(f"resposta inesperada do DeepL: {exc}") from exc
-        answer = payload["translations"][0]["text"]
-        return re.sub(r'<x\s+i="(\d+)"\s*/?>', lambda m: f"\u27e6{m.group(1)}\u27e7", answer)
+        return _form_request(self.url, params, {"Authorization": f"DeepL-Auth-Key {self.key}"})
+
+    def _answer(self, payload: Any) -> str:
+        answer = str(payload["translations"][0]["text"])
+        return html.unescape(_DEEPL_TAG_RE.sub("\u27e6\\1\u27e7", answer))
 
 
-class GoogleCloudTranslator:
+#: The placeholder as DeepL returns it: self-closed, or as an empty pair.
+_DEEPL_TAG_RE = re.compile(r'<x\s+i="(\d+)"\s*(?:/>|>\s*</x>)')
+
+
+class GoogleCloudTranslator(_KeyedTranslator):
     """The official Cloud Translation API (v2) with an API key.
 
     Same engine as the free endpoint, no blocking, paid per character.
@@ -544,80 +619,25 @@ class GoogleCloudTranslator:
     """
 
     name = "google-cloud"
+    service = "Google Cloud"
     batch_chars = MAX_BATCH_CHARS
+    refusals: ClassVar[dict[int, str]] = dict.fromkeys(
+        (400, 401, 403), "chave do Google Cloud recusada"
+    )
 
-    def __init__(
-        self,
-        source: str,
-        target: str,
-        *,
-        key: str,
-        log: Callable[[str], object] = print,
-        cancelled: Callable[[], bool] = lambda: False,
-        on_wait: Callable[[float, float, str], object] | None = None,
-    ) -> None:
-        self.source = source
-        self.target = target
-        self.key = key.strip()
-        self.log = log
-        self.cancelled = cancelled
-        self.on_wait = on_wait
-        self.requests = 0
-        self.pacer = RequestPacer()
-        self.cooldown_used = 0.0
-
-    def __call__(self, text: str) -> str:
-        if self.cancelled():
-            raise TranslationCancelled()
-        params = {"q": text, "target": self.target.split("-", 1)[0], "format": "text", "key": self.key}
+    def _question(self, text: str) -> urllib.request.Request:
+        params = {
+            "q": text,
+            "target": self.target.split("-", 1)[0],
+            "format": "text",
+            "key": self.key,
+        }
         if self.source and self.source != "auto":
             params["source"] = self.source.split("-", 1)[0]
-        request = urllib.request.Request(
-            "https://translation.googleapis.com/language/translate/v2",
-            data=urllib.parse.urlencode(params).encode("utf-8"),
-            headers={"Content-Type": "application/x-www-form-urlencoded;charset=utf-8"},
-        )
-        self.requests += 1
-        try:
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            if exc.code in (400, 401, 403):
-                raise TranslationServiceError(f"chave do Google Cloud recusada (HTTP {exc.code})") from exc
-            if exc.code == 429:
-                self.pacer.record_rate_limited()
-                _wait_for_429(self, "Google Cloud")
-                return self(text)
-            raise TranslationServiceError(f"Google Cloud respondeu HTTP {exc.code}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise TranslationServiceError(f"falha de rede ao chamar o Google Cloud: {exc}") from exc
-        except (ValueError, KeyError, TypeError) as exc:
-            raise TranslationServiceError(f"resposta inesperada do Google Cloud: {exc}") from exc
-        return payload["data"]["translations"][0]["translatedText"]
+        return _form_request("https://translation.googleapis.com/language/translate/v2", params)
 
-
-def _wait_for_429(translator: Any, service: str) -> None:
-    """A bounded, cancel-aware pause for a keyed service that answered 429.
-
-    Five seconds, ten, twenty... and after the budget the run stops with a
-    reason: a paid service that keeps refusing is a quota, not a hiccup.
-    """
-    waited = translator.pacer.rate_limited
-    seconds = min(5.0 * 2 ** max(waited - 1, 0), 60.0)
-    if translator.cooldown_used + seconds > COOLDOWN_BUDGET_SECONDS:
-        raise TranslationServiceError(f"{service} limitou o ritmo (HTTP 429) por tempo demais; tente mais tarde")
-    translator.log(f"  - {service} pediu para esperar (HTTP 429): nova tentativa em {seconds:.0f} s")
-    deadline = time.monotonic() + seconds
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            break
-        if translator.cancelled():
-            raise TranslationCancelled()
-        if translator.on_wait is not None:
-            translator.on_wait(remaining, seconds, "HTTP 429")
-        time.sleep(min(0.5, remaining))
-    translator.cooldown_used += seconds
+    def _answer(self, payload: Any) -> str:
+        return str(payload["data"]["translations"][0]["translatedText"])
 
 
 # --------------------------------------------------------------------------
@@ -744,7 +764,9 @@ class TranslationMemory(MutableMapping):
     def __init__(self, path: Path, source: str, target: str, *, provider: str = "google") -> None:
         self.source = source
         self.target = target if provider in ("", "google") else f"{target}@{provider}"
-        self.connection = sqlite3.connect(path)
+        # Autocommit: a run spends its time waiting for the network, and a
+        # transaction left open meanwhile locks every other plugin out.
+        self.connection = sqlite3.connect(path, isolation_level=None, timeout=30)
         self.connection.execute(
             """
             CREATE TABLE IF NOT EXISTS translations (
@@ -756,7 +778,6 @@ class TranslationMemory(MutableMapping):
             )
             """
         )
-        self.written = 0
 
     def __getitem__(self, original: str) -> str:
         row = self.connection.execute(
@@ -773,9 +794,6 @@ class TranslationMemory(MutableMapping):
             "VALUES (?, ?, ?, ?)",
             (original, self.source, self.target, translated),
         )
-        self.written += 1
-        if self.written % 50 == 0:
-            self.connection.commit()
 
     def __delitem__(self, original: str) -> None:
         self.connection.execute(
@@ -797,7 +815,6 @@ class TranslationMemory(MutableMapping):
         ).fetchone()[0]
 
     def close(self) -> None:
-        self.connection.commit()
         self.connection.close()
 
 
