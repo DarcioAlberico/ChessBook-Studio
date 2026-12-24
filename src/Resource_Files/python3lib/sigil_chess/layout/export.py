@@ -43,6 +43,12 @@ _BODY_RE = re.compile(r"<body[^>]*>(.*?)</body>", re.S | re.I)
 #: An image reference in a chapter, as the markup contract writes them.
 _IMG_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.I)
 
+#: A link to another document of the book, with the place in it.
+_DOCUMENT_LINK_RE = re.compile(r'(<a\b[^>]*\bhref=")([^"#:]+)#([^"]+")')
+
+#: A font the stylesheet loads from the book.
+_CSS_FONT_RE = re.compile(r'url\("\.\./(Fonts/[^"]+)"\)')
+
 #: Print rules the EPUB does not need and a page does.
 #:
 #: The templates already say `page-break-inside: avoid` on a game header and on
@@ -189,6 +195,28 @@ def _assemble(
     }
 
     used: dict[str, bytes] = {}
+
+    def font_url(match: re.Match) -> str:
+        key = match.group(1)
+        payload = assets.get(key)
+        if payload is None:
+            return match.group(0)
+        if inline_images:
+            media = "font/otf" if key.endswith(".otf") else "font/ttf"
+            return f'url("{_data_uri(payload, media)}")'
+        used[key] = payload
+        return f'url("{key}")'
+
+    styles = _CSS_FONT_RE.sub(font_url, styles)
+
+    documents = {href.rsplit("/", 1)[-1] for href in order}
+
+    def local_link(match: re.Match) -> str:
+        head, path, fragment = match.groups()
+        if path.rsplit("/", 1)[-1] not in documents:
+            return match.group(0)
+        return f"{head}#{fragment}"
+
     sections: list[str] = []
     for href in order:
         payload = files.get(f"OEBPS/{href}")
@@ -197,9 +225,8 @@ def _assemble(
         body = _BODY_RE.search(_decode(payload))
         if not body:
             continue
-        sections.append(
-            _rewrite_images(body.group(1), assets, used, inline=inline_images)
-        )
+        section = _rewrite_images(body.group(1), assets, used, inline=inline_images)
+        sections.append(_DOCUMENT_LINK_RE.sub(local_link, section))
 
     heading = f"<h1 class=\"cb-book-title\">{xml_escape(title)}</h1>" if title else ""
     html = (

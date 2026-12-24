@@ -80,6 +80,11 @@ missing tag never prints as `?`.
 | `cb-nag` | An annotation symbol. `data-nag` is the numeric code. |
 | `cb-comment` | Prose between moves, in its own paragraph. |
 
+Moves quoted inside `cb-comment` are set in the book's notation, and in a
+figurine book their pieces carry the same `cb-piece` span. They are prose, not
+`cb-move` spans, so nothing reads them as moves of the game. A comment already
+written in the book's language is left as the author wrote it.
+
 **A move's `data-fen` is the position *after* it.** That is what makes a
 published book readable back into a game.
 

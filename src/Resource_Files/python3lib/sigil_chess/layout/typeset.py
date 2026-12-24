@@ -33,10 +33,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from sigil_chess.core.game import Game, Move
-from sigil_chess.core.nag import format_nags, is_move_assessment
+from sigil_chess.core.nag import format_nags
 from sigil_chess.core.pgn import comment_paragraphs
-from sigil_chess.core.san import translate_san
+from sigil_chess.core.san import FIGURINES, PIECE_LETTERS, parse_san, translate_san
 from sigil_chess.layout.epub import comment_html, xml_escape
+from sigil_chess.layout.prose import prose_renderer
 
 __all__ = ["TypesetOptions", "TypesetResult", "typeset_game"]
 
@@ -145,7 +146,7 @@ def typeset_game(
         state.diagram_fens.append(game.start_fen)
 
     if game.comment_before:
-        body.append(comment_html(game.comment_before))
+        body.append(_comment_blocks(game.comment_before, opts))
 
     body.append('<div class="cb-moves">')
     render = _render_line_run_in if opts.run_in_prose else _render_line
@@ -351,7 +352,7 @@ def _emit_main_line_run_in(moves: list[Move], state: _State, main: _Flow) -> Non
 
         if pending_before:
             main.flush()
-            main.out.append(comment_html(pending_before))
+            main.out.append(_comment_blocks(pending_before, state.options))
             restate = True
 
         main.add(_move_html(move, state, restate=restate))
@@ -373,11 +374,8 @@ def _emit_main_line_run_in(moves: list[Move], state: _State, main: _Flow) -> Non
             restate = True
 
         note = move.comment_after
-        variations = [
-            v for v in move.variations
-            if not state.options.max_variation_depth
-            or 1 <= state.options.max_variation_depth
-        ]
+        # A limit of one level or more never folds a first-level variation.
+        variations = move.variations
 
         if not note and not variations:
             continue
@@ -387,7 +385,7 @@ def _emit_main_line_run_in(moves: list[Move], state: _State, main: _Flow) -> Non
         restate = True
 
         if not variations:
-            main.out.append(comment_html(note))
+            main.out.append(_comment_blocks(note, state.options))
             continue
 
         for index, variation in enumerate(variations):
@@ -399,7 +397,7 @@ def _emit_main_line_run_in(moves: list[Move], state: _State, main: _Flow) -> Non
             if index == 0 and note:
                 # The note and the line it introduces, in one breath, which is
                 # how the PGN has them and how a book sets them.
-                _run_in_comment(block, note, introduces=True)
+                _run_in_comment(block, note, state.options, introduces=True)
             block.prefix(opener)
             _emit_run_in(variation, 1, state, block, restate=True)
             block.join(closer)
@@ -407,7 +405,9 @@ def _emit_main_line_run_in(moves: list[Move], state: _State, main: _Flow) -> Non
             main.out.extend(block.out)
 
 
-def _run_in_comment(flow: _Flow, text: str, *, introduces: bool = False) -> None:
+def _run_in_comment(
+    flow: _Flow, text: str, options: TypesetOptions, *, introduces: bool = False
+) -> None:
     """Run a note into the sentence -- unless it has paragraphs of its own.
 
     One paragraph goes in line with the moves, as run-in prose does. Any
@@ -417,13 +417,14 @@ def _run_in_comment(flow: _Flow, text: str, *, introduces: bool = False) -> None
     move keeps its first paragraph beside that move; a note that
     *introduces* what follows -- a move, a variation -- keeps its last.
     """
+    render = _prose(text, options)
     parts = comment_paragraphs(text) or [""]
     inline = len(parts) - 1 if introduces else 0
     for index, part in enumerate(parts):
         if index == inline:
-            flow.add(f'<span class="cb-comment">{xml_escape(part)}</span>')
+            flow.add(f'<span class="cb-comment">{render(part)}</span>')
         else:
-            flow.block(f'<p class="cb-comment">{xml_escape(part)}</p>')
+            flow.block(f'<p class="cb-comment">{render(part)}</p>')
 
 
 def _emit_run_in(
@@ -432,7 +433,7 @@ def _emit_run_in(
     """Write *moves* into *flow*, in the order the PGN has them."""
     for move in moves:
         if move.comment_before:
-            _run_in_comment(flow, move.comment_before, introduces=True)
+            _run_in_comment(flow, move.comment_before, state.options, introduces=True)
             restate = True
 
         flow.add(_move_html(move, state, restate=restate))
@@ -456,7 +457,7 @@ def _emit_run_in(
             restate = True
 
         if move.comment_after:
-            _run_in_comment(flow, move.comment_after)
+            _run_in_comment(flow, move.comment_after, state.options)
             # A note between the two halves of a move: the reader needs the
             # number back even though the paragraph did not break.
             restate = True
@@ -511,7 +512,7 @@ def _render_line(moves: list[Move], depth: int, state: _State) -> list[str]:
     for move in moves:
         if move.comment_before:
             flush()
-            out.append(comment_html(move.comment_before))
+            out.append(_comment_blocks(move.comment_before, state.options))
             restate = True
 
         buffer.append(_move_html(move, state, restate=restate))
@@ -536,7 +537,7 @@ def _render_line(moves: list[Move], depth: int, state: _State) -> list[str]:
 
         if move.comment_after:
             flush()
-            out.append(comment_html(move.comment_after))
+            out.append(_comment_blocks(move.comment_after, state.options))
             restate = True
 
         for variation in move.variations:
@@ -554,7 +555,7 @@ def _render_line(moves: list[Move], depth: int, state: _State) -> list[str]:
 def _wrap_variation(rendered: list[str], parent_depth: int) -> list[str]:
     """Put the delimiters round a variation, alternating by depth."""
     opener, closer = DELIMITERS[parent_depth % len(DELIMITERS)]
-    first, last = rendered[0], rendered[-1]
+    first = rendered[0]
 
     # The delimiters go inside the first and last paragraphs so they hug the
     # text rather than floating on their own lines.
@@ -569,17 +570,33 @@ def _append_before_close(html: str, text: str) -> str:
     return html[:index] + text + html[index:] if index != -1 else html + text
 
 
-def _move_html(move: Move, state: _State, *, restate: bool) -> str:
-    options = state.options
+def _prose(text: str, options: TypesetOptions):
+    return prose_renderer(
+        text,
+        language=options.notation_language,
+        figurine=options.figurine,
+        show=lambda san: _san_html(san, options),
+    )
+
+
+def _comment_blocks(text: str, options: TypesetOptions) -> str:
+    return comment_html(text, _prose(text, options))
+
+
+def _san_html(english: str, options: TypesetOptions) -> str:
+    """One English SAN token as this book prints it."""
     san = translate_san(
-        move.san,
+        english,
         source="en",
         target=options.notation_language,
         figurine=False,
         castling=options.castling,
     )
+    return _figurine_markup(san, english, options) if options.figurine else xml_escape(san)
 
-    body = _figurine_markup(san, move, options) if options.figurine else xml_escape(san)
+
+def _move_html(move: Move, state: _State, *, restate: bool) -> str:
+    body = _san_html(move.san, state.options)
     number = ""
     prefix = move.number_prefix(force=restate)
     if prefix:
@@ -595,16 +612,14 @@ def _move_html(move: Move, state: _State, *, restate: bool) -> str:
     )
 
 
-def _figurine_markup(san: str, move: Move, options: TypesetOptions) -> str:
+def _figurine_markup(san: str, english: str, options: TypesetOptions) -> str:
     """Wrap a move's piece letter in a figurine span.
 
     The glyph is marked up rather than substituted so a stylesheet can swap the
     figurine font without the text losing its meaning, and so a search for
     "Nf3" still finds the move.
     """
-    from sigil_chess.core.san import FIGURINES, parse_san
-
-    token = parse_san(move.san, language="en")
+    token = parse_san(english, language="en")
 
     def wrap(piece: str, shown: str) -> str:
         return (
@@ -622,8 +637,12 @@ def _figurine_markup(san: str, move: Move, options: TypesetOptions) -> str:
         leads_with_letter = bool(san) and not san[0].isdigit()
         if not leads_with_letter:
             return _promotion_figurine(san, token, options, wrap, drawn_as)
-        head = wrap(token.piece, drawn_as(token.piece, san[0]))
-        tail = san[1:]
+        # The piece is spelled with as many letters as the language uses:
+        # the Russian king is two.
+        letters = PIECE_LETTERS.get(options.notation_language, PIECE_LETTERS["en"])
+        width = len(letters[token.piece])
+        head = wrap(token.piece, drawn_as(token.piece, san[:width]))
+        tail = san[width:]
 
     return head + _promotion_figurine(tail, token, options, wrap, drawn_as)
 

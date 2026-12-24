@@ -30,8 +30,8 @@ import json
 import os
 from dataclasses import dataclass, field
 
-from sigil_chess.core.endgame import EndgameResult, classify_endgame
 from sigil_chess.core.eco import classify_game
+from sigil_chess.core.endgame import EndgameResult, classify_endgame
 from sigil_chess.core.game import Game
 from sigil_chess.core.themes import ThemeTag, collect_themes
 
@@ -262,5 +262,6 @@ class BuildCache:
         try:
             with open(path, encoding="utf-8") as handle:
                 return cls.from_dict(json.load(handle))
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            # The last three are JSON of the wrong shape.
             return cls()

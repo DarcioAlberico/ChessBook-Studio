@@ -40,15 +40,16 @@ Licensed under the GNU General Public License v3 or later.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 import chess
 
-from sigil_chess.core.fen import STARTING_FEN
+from sigil_chess.core.san import PIECE_LETTERS, translate_san
 
-__all__ = ["Issue", "ValidationReport", "validate_book", "ERROR", "WARNING", "INFO"]
+__all__ = ["ERROR", "INFO", "WARNING", "Issue", "ValidationReport", "validate_book"]
 
 ERROR = "error"
 WARNING = "warning"
@@ -94,6 +95,12 @@ _FONT_FAMILY_RE = re.compile(r"font-family\s*:\s*([^;}\n]+)", re.I)
 _FONT_FACE_SRC_RE = re.compile(r"@font-face\b[^}]*?url\(\s*['\"]?([^'\")]+)", re.I | re.S)
 _FONT_FACE_NAME_RE = re.compile(
     r"@font-face\b[^}]*?font-family\s*:\s*([^;}\n]+)", re.I | re.S
+)
+
+#: Run-in prose sits between move spans and has brackets of its own, which
+#: open no variation; neither does anything inside an annotation symbol.
+_ASIDE_RE = re.compile(
+    r'<span\b[^>]*\bclass="[^"]*\bcb-(?:comment|nag)\b[^"]*"[^>]*>'
 )
 
 #: Written by the generator on every move span. Its absence is the signal that
@@ -229,9 +236,26 @@ def _check_document(
     #: a diagram can be checked against the move immediately above it.
     position_at: list[tuple[int, str]] = []
 
+    #: Moves whose ``data-uci`` checks out, waiting for their spelling to be
+    #: checked once the book's notation is known.
+    written: list[tuple[int, _Move, str]] = []
+
     for line_match in _LINE_RE.finditer(text):
         previous: str = ""
-        for entry in _moves_in(line_match.group("body"), line_match.start("body")):
+        #: The position each open bracket interrupted.
+        interrupted: list[str] = []
+        body = line_match.group("body")
+        base = line_match.start("body")
+        done = 0
+        for entry in _moves_in(body, base):
+            for bracket in _brackets(body[done : entry.start - base]):
+                if bracket in "([{":
+                    interrupted.append(previous)
+                    previous = ""
+                else:
+                    previous = interrupted.pop() if interrupted else ""
+            done = entry.end - base
+
             line = _line_of(offsets, entry.start)
             san = entry.san
             fen = entry.attrs.get(_FEN_ATTR, "")
@@ -254,12 +278,15 @@ def _check_document(
             if candidates:
                 notation_languages[candidates].append(bookpath)
 
-            issues.extend(
-                _check_move_follows(
-                    bookpath, line, san, board.fen(), previous, entry.piece
+            if previous and _uci_reaches(previous, entry.attrs, board.fen()):
+                written.append((line, entry, previous))
+            else:
+                issues.extend(
+                    _check_move_follows(bookpath, line, entry, board.fen(), previous)
                 )
-            )
             previous = board.fen()
+
+    issues.extend(_check_spelling(bookpath, written))
 
     for match in _DIAGRAM_RE.finditer(text):
         issues.extend(
@@ -282,15 +309,80 @@ def _check_document(
     return issues
 
 
+def _brackets(markup: str) -> list[str]:
+    """The variation delimiters printed between two moves, in order."""
+    while aside := _ASIDE_RE.search(markup):
+        _, end = _span_body(markup, aside.end())
+        markup = markup[: aside.start()] + markup[end:]
+    return [c for c in _TAG_RE.sub("", markup) if c in "()[]{}"]
+
+
+def _uci_reaches(previous: str, attrs: dict[str, str], fen: str) -> bool:
+    """Does the move's ``data-uci`` lead from *previous* to *fen*?"""
+    board, _ = _board_from(previous)
+    if board is None:
+        return False
+    try:
+        board.push_uci(attrs.get("data-uci", ""))
+    except ValueError:
+        return False
+    return board.fen() == fen
+
+
+def _bare(san: str) -> str:
+    """A move without its check and assessment marks, castling in letters."""
+    return san.rstrip("!?±∓⩲⩱∞→↑⇆∆⊙+#=-/").replace("0", "O")
+
+
+def _check_spelling(
+    bookpath: str, written: list[tuple[int, _Move, str]]
+) -> list[Issue]:
+    """Does each move read as the move its ``data-uci`` says it is?
+
+    ``data-uci`` settles which move was played, which the visible text cannot:
+    ``R`` is a rook in English and a king in Portuguese. What is left is to see
+    that the text names that move in the notation of this document -- the
+    language that explains most of its moves, or English.
+    """
+    readings: list[tuple[int, _Move, str, set[str]]] = []
+    votes: Counter[str] = Counter()
+    for line, entry, previous in written:
+        board = chess.Board(previous)
+        english = board.san(board.parse_uci(entry.attrs["data-uci"]))
+        shown = _bare(_visible_san(entry))
+        languages = {
+            language
+            for language in PIECE_LETTERS
+            if _bare(translate_san(english, target=language)) == shown
+        }
+        votes.update(languages)
+        readings.append((line, entry, previous, languages))
+
+    most = max(votes.values(), default=0)
+    spoken = {language for language, count in votes.items() if count == most} | {"en"}
+
+    issues = []
+    for line, entry, previous, languages in readings:
+        if languages & spoken:
+            continue
+        board = chess.Board(previous)
+        board.push_uci(entry.attrs["data-uci"])
+        # A second language in the book is the consistency check's business;
+        # here it only has to be readable without guessing.
+        issues.extend(
+            _check_move_follows(bookpath, line, entry, board.fen(), previous)
+        )
+    return issues
+
+
 def _check_move_follows(
     bookpath: str,
     line: int,
-    san: str,
+    entry: _Move,
     fen: str,
     previous: str,
-    piece: str = "",
 ) -> list[Issue]:
-    """Is ``san`` playable from ``previous``, and does it produce ``fen``?
+    """Is the move's SAN playable from ``previous``, and does it produce ``fen``?
 
     ``previous`` is empty for the first move of a run, which continues from a
     position the document does not state -- the first move of a variation
@@ -298,6 +390,7 @@ def _check_move_follows(
     Guessing would report correct analysis as illegal, so the first move of
     each line is checked only for a FEN that parses.
     """
+    san = entry.san
     if not previous or not san:
         return []
     board, _ = _board_from(previous)
@@ -307,7 +400,7 @@ def _check_move_follows(
     # The figurine markup writes ♘f3, or Cf3, or Nf3 drawn as a knight. The
     # letter it stands for is in the data-piece attribute, read while the tags
     # were still there. Put the English letter back so python-chess can read it.
-    plain = _plain_san(san, piece)
+    plain = _plain_san(san, entry.piece, entry.tail)
     try:
         board.push_san(plain)
     except (ValueError, AssertionError):
@@ -368,7 +461,15 @@ def _unambiguous_piece_letters() -> dict[str, str]:
 _FOREIGN_LETTERS = _unambiguous_piece_letters()
 
 
-def _plain_san(san: str, piece: str = "") -> str:
+def _visible_san(entry: _Move) -> str:
+    """The printed move with figurines and a marked-up head put into letters."""
+    san = entry.piece + entry.tail if entry.piece else entry.san
+    for glyph, letter in _FIGURINE.items():
+        san = san.replace(glyph, letter)
+    return san
+
+
+def _plain_san(san: str, piece: str = "", tail: str = "") -> str:
     """A move as python-chess reads it: no figurines, no annotation symbols.
 
     *piece* is the English letter the markup declared in `data-piece`. It is
@@ -386,7 +487,7 @@ def _plain_san(san: str, piece: str = "") -> str:
         # The first character is the piece as this book spells it, whatever
         # language or font that is. Replace it with the letter SAN wants.
         # A pawn move has no piece span at all, so nothing is dropped here.
-        san = piece + san[1:]
+        san = piece + _visible_san(_Move(0, {}, tail, "", ""))
     elif san and san[0] in _FOREIGN_LETTERS:
         # No piece span: the book set its notation without figurines. The
         # letter is the only evidence, and it is only used where it cannot
@@ -426,8 +527,13 @@ def _check_diagram(
             )
         else:
             issues.extend(
-                _check_diagram_matches_line(bookpath, line, board, match.start(),
-                                            position_at)
+                _check_diagram_matches_line(
+                    bookpath, line, board,
+                    # Moves of an earlier game are not "above" this diagram.
+                    max((m.start() for m in _GAME_RE.finditer(text, 0, match.start())),
+                        default=0),
+                    match.start(), position_at,
+                )
             )
 
     for img in _IMG_RE.finditer(body):
@@ -453,16 +559,17 @@ def _check_diagram_matches_line(
     bookpath: str,
     line: int,
     board: chess.Board,
+    floor: int,
     start: int,
     position_at: list[tuple[int, str]],
 ) -> list[Issue]:
     """Does the diagram show the position of the move it follows?
 
-    Only when there is a move above it in the same document. A diagram at the
+    Only when there is a move above it in the same game. A diagram at the
     head of a game shows the starting array or a set-up position, and there is
     nothing in the text to check it against.
     """
-    preceding = [fen for offset, fen in position_at if offset < start]
+    preceding = [fen for offset, fen in position_at if floor < offset < start]
     if not preceding:
         return []
     expected = preceding[-1]
@@ -558,7 +665,7 @@ def _check_duplicate_games(
 
 def _check_duplicate_diagrams(positions: dict[str, set[str]]) -> list[Issue]:
     issues = []
-    for fen, paths in positions.items():
+    for paths in positions.values():
         if len(paths) < 2:
             continue
         issues.append(
@@ -677,6 +784,9 @@ class _Move:
     #: The English piece letter, read from the nested `cb-piece` span's
     #: `data-piece`. Empty when the move carries no piece span.
     piece: str = ""
+    #: What the move prints after that head span.
+    tail: str = ""
+    end: int = 0
 
 
 #: The piece span a move wraps its head in. `data-piece` is always the English
@@ -687,7 +797,7 @@ class _Move:
 #: its head at all -- so a search would find the promotion's `Q` and rewrite
 #: the move as `Q8=Q`. Only a span that *opens* the move says what moved.
 _PIECE_SPAN_RE = re.compile(
-    r'\s*<span[^>]*class="[^"]*\bcb-piece\b[^"]*"[^>]*data-piece="([KQRBNP])"', re.I
+    r'\s*<span[^>]*class="[^"]*\bcb-piece\b[^"]*"[^>]*data-piece="([KQRBNP])"[^>]*>[^<]*</span\s*>', re.I
 )
 
 
@@ -695,11 +805,12 @@ def _moves_in(fragment: str, base: int = 0) -> list[_Move]:
     """Every `cb-move` span in ``fragment``, offsets relative to ``base``."""
     moves = []
     for match in _MOVE_OPEN_RE.finditer(fragment):
-        body, _ = _span_body(fragment, match.end())
-        piece = _PIECE_SPAN_RE.match(body)
+        body, end = _span_body(fragment, match.end())
+        head = _PIECE_SPAN_RE.match(body)
         moves.append(
             _Move(base + match.start(), _attributes(match.group("attrs")),
-                  _text_of(body), piece.group(1) if piece else "")
+                  _text_of(body), head.group(1) if head else "",
+                  _text_of(body[head.end():]) if head else "", base + end)
         )
     return moves
 
@@ -723,7 +834,7 @@ def _span_body(text: str, start: int) -> tuple[str, int]:
 
 
 def _attributes(fragment: str) -> dict[str, str]:
-    return {name: value for name, value in _ATTR_RE.findall(fragment)}
+    return dict(_ATTR_RE.findall(fragment))
 
 
 def _text_of(markup: str) -> str:

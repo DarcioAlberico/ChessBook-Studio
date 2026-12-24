@@ -44,7 +44,10 @@ from sigil_chess.core.fen import STARTING_FEN, validate_fen  # noqa: E402
 from sigil_chess.core.pgn import read_pgn_file  # noqa: E402
 from sigil_chess.layout.book import BookSpec, build  # noqa: E402
 from sigil_chess.layout.templates import ChapterRule, available_templates  # noqa: E402
-from sigil_chess.render.fontdiag import FontDiagramOptions, render_font_diagram  # noqa: E402
+from sigil_chess.render.fontdiag import (  # noqa: E402
+    FontDiagramOptions,
+    render_font_diagram,
+)
 from sigil_chess.render.fontprofile import available_profiles  # noqa: E402
 from sigil_chess.render.svg import RenderOptions, render_svg  # noqa: E402
 from sigil_chess.vision import EXTERNAL_SERVICES, detect_fen  # noqa: E402

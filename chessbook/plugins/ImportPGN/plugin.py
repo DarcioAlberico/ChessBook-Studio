@@ -21,8 +21,9 @@ import os
 import sys
 
 try:
-    from sigil_chess.core.pgn import parse_pgn_text, read_pgn_file
+    from sigil_chess.core.pgn import read_pgn_file
     from sigil_chess.layout.basic import BookOptions, build_book
+    from sigil_chess.plugin_ui import ask_for_pgn
     from sigil_chess.render.svg import RenderOptions
 except ImportError as exc:  # pragma: no cover - installation problem
     print(f"ChessBook core not found: {exc}")
@@ -45,7 +46,7 @@ def run(bk):
     for key, value in PREFS_DEFAULTS.items():
         prefs.setdefault(key, value)
 
-    path = _ask_for_pgn(prefs.get("last_dir") or "")
+    path = ask_for_pgn("Choose a PGN file", prefs.get("last_dir") or "")
     if not path:
         print("Cancelled.")
         return 0
@@ -54,7 +55,7 @@ def run(bk):
         return 1
 
     print(f"Reading {path}")
-    report = _read_external_pgn(path)
+    report = read_pgn_file(path)
     _report_issues(report)
 
     if not report.games:
@@ -104,20 +105,6 @@ def _sigil_payload(book_href, data):
     return data
 
 
-def _read_external_pgn(path):
-    """Read Cyrillic Windows PGNs correctly even with an older runtime."""
-    with open(path, "rb") as handle:
-        raw = handle.read()
-    cp1251 = raw.decode("cp1251")
-    cp1252 = raw.decode("cp1252", errors="replace")
-    cyrillic = sum("\u0400" <= char <= "\u052f" for char in cp1251)
-    if cyrillic >= 3 and not any("\u0400" <= char <= "\u052f" for char in cp1252):
-        report = parse_pgn_text(cp1251, path=path)
-        report.encoding = "cp1251"
-        return report
-    return read_pgn_file(path)
-
-
 def _report_issues(report):
     if not report.issues:
         return
@@ -139,23 +126,6 @@ def _book_title(path, report):
     if len(events) == 1:
         return events.pop()
     return os.path.splitext(os.path.basename(path))[0]
-
-
-def _ask_for_pgn(start_dir):
-    try:
-        from plugin_utils import QtWidgets
-    except ImportError:  # pragma: no cover - headless or old Sigil
-        return input("Path to PGN file: ").strip()
-
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-    path, _filter = QtWidgets.QFileDialog.getOpenFileName(
-        None,
-        "Choose a PGN file",
-        start_dir,
-        "Chess games (*.pgn);;All files (*)",
-    )
-    del app
-    return path
 
 
 def main():

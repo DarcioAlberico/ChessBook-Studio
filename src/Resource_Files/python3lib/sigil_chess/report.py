@@ -33,14 +33,16 @@ Licensed under the GNU General Public License v3 or later.
 from __future__ import annotations
 
 import re
-from collections import Counter, defaultdict
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 from sigil_chess.validate import (
     _DIAGRAM_RE,
     _GAME_RE,
     _IMG_RE,
+    _LINE_RE,
     _attributes,
     _font_usage,
     _moves_in,
@@ -50,7 +52,7 @@ from sigil_chess.validate import (
     _text_of,
 )
 
-__all__ = ["BookReport", "GameRow", "DiagramRow", "build_report"]
+__all__ = ["BookReport", "DiagramRow", "GameRow", "build_report"]
 
 
 @dataclass(frozen=True)
@@ -210,15 +212,38 @@ def _game_row(number: int, bookpath: str, attrs: dict[str, str],
     return GameRow(
         number=number,
         bookpath=bookpath,
-        white=_header_field(section, "cb-white"),
-        black=_header_field(section, "cb-black"),
+        white=_player(section, "cb-white"),
+        black=_player(section, "cb-black"),
         result=attrs.get("data-result", "") or _header_field(section, "cb-result"),
         event=_header_field(section, "cb-event-name"),
         eco=attrs.get("data-eco", "") or _header_field(section, "cb-eco"),
         # Plies, halved: an editor counts moves, and a game of 84 plies is a
         # 42-move game in every book ever printed.
-        moves=(len(_moves_in(section)) + 1) // 2,
+        moves=(_main_line_plies(section) + 1) // 2,
         diagrams=len(_DIAGRAM_RE.findall(section)),
+    )
+
+
+def _player(section: str, css_class: str) -> str:
+    """The name on a player's line, which also carries the rating."""
+    line = re.search(
+        rf'<p\b[^>]*\bclass="[^"]*\b{css_class}\b[^"]*"[^>]*>(.*?)</p\s*>',
+        section, re.S,
+    )
+    if not line:
+        return _header_field(section, css_class)
+    return _header_field(line.group(1), "cb-name") or _text_of(line.group(1))
+
+
+def _main_line_plies(section: str) -> int:
+    """Moves of the game itself, not of the variations printed with it."""
+    lines = list(_LINE_RE.finditer(section))
+    if not lines:
+        return len(_moves_in(section))
+    return sum(
+        len(_moves_in(line.group("body")))
+        for line in lines
+        if "cb-mainline" in line.group("attrs")
     )
 
 

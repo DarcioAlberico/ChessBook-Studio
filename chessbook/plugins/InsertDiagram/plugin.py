@@ -29,12 +29,20 @@ import sys
 try:
     from sigil_chess.core.fen import parse_fen
     from sigil_chess.render.svg import RenderOptions, render_svg
+    from sigil_chess.render.xmltext import xml_escape
 except ImportError as exc:  # pragma: no cover - installation problem
     print(f"ChessBook core not found: {exc}")
     print("This plugin needs ChessBook Studio, not stock Sigil.")
     raise
 
 PLACEHOLDER_RE = re.compile(r"\[\[\s*FEN\s*:\s*([^\]]+?)\s*\]\]", re.IGNORECASE)
+
+#: Elements that hold text only, so a figure cannot be written inside one.
+TEXT_BLOCK_RE = re.compile(
+    r"<(p|h[1-6])\b([^>]*)(?<!/)>(.*?)</\1\s*>", re.IGNORECASE | re.DOTALL
+)
+_TAG_RE = re.compile(r"<(/?)([\w:-]+)[^>]*?(/?)>")
+_ID_RE = re.compile(r"""\s+id\s*=\s*("[^"]*"|'[^']*')""")
 
 PREFS_DEFAULTS = {
     "size_mm": 45.0,
@@ -130,13 +138,68 @@ def _replace_placeholders(bk, found, options):
             added += 1 if was_new else 0
             return figure
 
-        new_text = PLACEHOLDER_RE.sub(substitute, text)
+        new_text = PLACEHOLDER_RE.sub(
+            substitute, _lift_placeholders(text)
+        ) if PLACEHOLDER_RE.search(text) else text
         if new_text != text:
             bk.writefile(ident, new_text)
         for bad in errors:
             print(f"  Skipped unreadable FEN: {bad}")
 
     return placed, added
+
+
+def _lift_placeholders(text):
+    """Move every usable placeholder out of the paragraph or heading around it.
+
+    The paragraph is split where that leaves both halves well-formed; where the
+    placeholder sits inside inline markup, it goes after the paragraph instead.
+    """
+
+    def lift(match):
+        tag, attrs, inner = match.groups()
+        usable = [
+            found for found in PLACEHOLDER_RE.finditer(inner)
+            if parse_fen(found.group(1)).normalized is not None
+        ]
+        if not usable:
+            return match.group(0)
+
+        # *held* is the text since the last place the block could be split,
+        # *deferred* the figures whose placeholders sit inside that text.
+        out, deferred, held, done, opened = [], [], "", 0, False
+
+        def close(part):
+            nonlocal opened
+            if part.strip():
+                use = _ID_RE.sub("", attrs) if opened else attrs
+                out.append(f"<{tag}{use}>{part}</{tag}>")
+                opened = True
+
+        for found in usable:
+            held += inner[done:found.start()]
+            done = found.end()
+            if not _balanced(held):
+                deferred.append(found.group(0))
+                continue
+            close(held)
+            out.extend(deferred)
+            out.append(found.group(0))
+            deferred, held = [], ""
+        close(held + inner[done:])
+        out.extend(deferred)
+        return "".join(out)
+
+    return TEXT_BLOCK_RE.sub(lift, text)
+
+
+def _balanced(fragment):
+    """Whether every element *fragment* opens is also closed in it."""
+    depth = 0
+    for closing, _name, empty in _TAG_RE.findall(fragment):
+        if not empty:
+            depth += -1 if closing else 1
+    return depth == 0
 
 
 def _append_single(bk, ident, fen, options):
@@ -179,8 +242,8 @@ def _diagram_figure(bk, fen, options, cache):
 
     stm = "b" if " b " in fen else "w"
     figure = (
-        f'<figure class="cb-diagram" data-fen="{_esc(fen)}" data-stm="{stm}">'
-        f'<img src="../Images/{basename}" alt="{_esc(result.alt_text)}"/>'
+        f'<figure class="cb-diagram" data-fen="{xml_escape(fen)}" data-stm="{stm}">'
+        f'<img src="../Images/{basename}" alt="{xml_escape(result.alt_text)}"/>'
         "</figure>"
     )
     return figure, was_new
@@ -217,16 +280,6 @@ def _ask_for_fen(bk):
     )
     del app
     return text.strip() if accepted else ""
-
-
-def _esc(text):
-    return (
-        str(text)
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
 
 
 def main():

@@ -30,7 +30,7 @@ from html import escape as html_escape
 from urllib.parse import quote
 
 try:
-    from sigil_chess.core.pgn import parse_pgn_text, read_pgn_file
+    from sigil_chess.core.pgn import read_pgn_bytes, read_pgn_file
     from sigil_chess.core.translation import (
         decode_header,
         extract_snapshots,
@@ -40,6 +40,7 @@ try:
     from sigil_chess.layout.cache import BuildCache
     from sigil_chess.layout.indexes import INDEX_KINDS
     from sigil_chess.layout.templates import TEMPLATES, available_templates
+    from sigil_chess.plugin_ui import ask_for_pgn
     from sigil_chess.render.fontdiag import (
         FontDiagramOptions,
         css_for_profile,
@@ -52,6 +53,8 @@ except ImportError as exc:  # pragma: no cover - installation problem
 
 PROJECT_HREF = "chess/project.json"
 GAMES_PREFIX = "chess/games/"
+#: A game source, wherever the OPF's folder puts it.
+GAMES_RE = re.compile(r"(?:^|/)chess/games/[^/]+\.pgn$", re.IGNORECASE)
 
 #: Files this plugin owns and may delete on a rebuild. Everything else in the
 #: book belongs to the author.
@@ -76,25 +79,17 @@ def run(bk):
     # A translated EPUB may have had its source folder removed by an older
     # export step.  In that case do not open the PGN chooser before trying the
     # direct XHTML recovery path below.
-    if _has_embedded_pgn(bk) or not _has_protected_xhtml(bk):
-        games, issues = _load_games(bk, prefs)
+    protected = _has_protected_xhtml(bk)
+    sources = _game_sources(bk)
+    if sources or not protected:
+        games, issues, lossy = _load_games(bk, prefs, sources)
     else:
-        games, issues = [], []
+        games, issues, lossy = [], [], []
     _report_issues(issues)
     if not games:
-        recovered = _recover_protected_xhtml(bk)
-        diagrams = _recover_diagrams_from_xhtml(bk)
-        if recovered:
-            print(
-                f"Recovered {recovered} protected header value(s) directly in the XHTML."
-            )
-            print(
-                "This EPUB has no embedded PGN, so headers were restored but "
-                f"{diagrams} diagram(s) were recovered from existing FEN data."
-            )
-            return 0
-        if diagrams:
-            print(f"Recovered {diagrams} diagram(s) from existing FEN data.")
+        # Recovery edits the chapters, so it is only for a book that carries
+        # the marks of a translation -- not for a cancelled file chooser.
+        if protected and _recover(bk):
             return 0
         print("No games found, so there is nothing to build.")
         print(
@@ -119,7 +114,6 @@ def run(bk):
         spec.diagram_mode = "font"
         spec.font_profile = "chessmerida"
         spec.embed_font = True
-        spec.auto_diagram_every = 0
         print("Finalizing translation: restoring headers and Chess Merida diagrams.")
 
     cache = _load_cache(bk, prefs)
@@ -128,6 +122,7 @@ def run(bk):
 
     removed = _remove_generated(bk)
     written = _write(bk, result)
+    _retire_sources(bk, sources, lossy, result)
 
     print(
         f"Rebuilt {result.game_count} game(s) in {result.chapter_count} chapter(s): "
@@ -154,69 +149,141 @@ def run(bk):
 # --------------------------------------------------------------------------
 
 
+def _recover(bk):
+    """Repair what can be repaired in a book without its PGN. True if it did."""
+    recovered = _recover_protected_xhtml(bk)
+    diagrams = _recover_diagrams_from_xhtml(bk)
+    if recovered:
+        print(f"Recovered {recovered} protected header value(s) directly in the XHTML.")
+        print(
+            "This EPUB has no embedded PGN, so headers were restored but "
+            f"{diagrams} diagram(s) were recovered from existing FEN data."
+        )
+    elif diagrams:
+        print(f"Recovered {diagrams} diagram(s) from existing FEN data.")
+    return bool(recovered or diagrams)
+
+
 def _load_project(bk):
     """The BookSpec stored in the book, or a default one.
 
     A project file that does not parse is reported and ignored rather than
     fatal: the author can still rebuild with defaults and fix the file after.
     """
-    try:
-        raw = bk.readotherfile(PROJECT_HREF)
-    except Exception:
+    found = _find(bk, PROJECT_HREF)
+    if found is None:
         return BookSpec(), "defaults (no project.json in this book)"
     try:
-        return BookSpec.from_project(json.loads(raw)), PROJECT_HREF
+        return BookSpec.from_project(json.loads(_read(bk, found))), PROJECT_HREF
     except (ValueError, TypeError) as exc:
         print(f"{PROJECT_HREF} could not be read ({exc}); using defaults.")
         return BookSpec(), "defaults"
 
 
-def _load_games(bk, prefs):
-    """Games from the book's own PGN, or from a file the user picks."""
-    collected = []
-    issues = []
-    for book_href in sorted(_other_files(bk)):
-        if not book_href.startswith(GAMES_PREFIX) or not book_href.endswith(".pgn"):
+# A file of the book is ``(bookpath, manifest id)``; the id is None for one
+# kept outside the manifest, which Sigil reads through other calls.
+
+
+def _files(bk):
+    """Every file of the book, listed in the manifest or not."""
+    found = [(href, None) for href in _other_files(bk)]
+    if hasattr(bk, "manifest_iter"):
+        found += [
+            (bk.id_to_bookpath(ident), ident) for ident, _h, _m in bk.manifest_iter()
+        ]
+    return sorted(found, key=lambda item: item[0])
+
+
+def _find(bk, suffix):
+    """The file at *suffix* below any folder, or None."""
+    for item in _files(bk):
+        if item[0] == suffix or item[0].endswith("/" + suffix):
+            return item
+    return None
+
+
+def _read(bk, item):
+    path, ident = item
+    return bk.readotherfile(path) if ident is None else bk.readfile(ident)
+
+
+def _game_sources(bk):
+    """``[(file, contents as bytes)]`` for every PGN the book carries."""
+    sources = []
+    for item in _files(bk):
+        if not GAMES_RE.search(item[0]):
             continue
         try:
-            data = bk.readotherfile(book_href)
+            data = _read(bk, item)
         except Exception as exc:
-            print(f"Could not read {book_href}: {exc}")
+            print(f"Could not read {item[0]}: {exc}")
             continue
-        if isinstance(data, bytes):
-            data = data.decode("utf-8", errors="replace")
-        report = parse_pgn_text(data, path=book_href)
+        sources.append((item, data.encode("utf-8") if isinstance(data, str) else data))
+    return sources
+
+
+def _load_games(bk, prefs, sources):
+    """Games from the book's own PGN, or from a file the user picks.
+
+    The third value lists the sources the parser could not read in full.
+    """
+    collected = []
+    issues = []
+    lossy = []
+    for item, data in sources:
+        report = read_pgn_bytes(data, path=item[0])
         collected.extend(report.games)
         issues.extend(report.issues)
+        if report.losses:
+            lossy.append(item[0])
 
     if collected:
-        return collected, issues
+        return collected, issues, lossy
 
-    path = _ask_for_pgn(prefs.get("last_dir") or "")
+    path = ask_for_pgn("This book carries no PGN — choose one", prefs.get("last_dir") or "")
     if not path or not os.path.isfile(path):
-        return [], issues
-    report = _read_external_pgn(path)
+        return [], issues, lossy
+    report = read_pgn_file(path)
     print(f"Read {report.game_count} game(s), encoding {report.encoding}.")
     prefs["last_dir"] = os.path.dirname(path)
-    return report.games, list(issues) + list(report.issues)
+    return report.games, list(issues) + list(report.issues), lossy
 
 
-def _read_external_pgn(path):
-    """Read a picked PGN with a plugin-local Cyrillic fallback.
+def _retire_sources(bk, sources, lossy, result):
+    """Remove the PGN files whose games now live in the rebuilt ones.
 
-    This keeps imports correct even when an older Sigil executable is still
-    running a bundled ``sigil_chess`` package without the CP1251 heuristic.
+    Left in place they would be read again next time, and the book would grow a
+    second copy of every game. A file the parser could not read in full is kept
+    under another name, because what it could not read is nowhere else.
     """
-    with open(path, "rb") as handle:
-        raw = handle.read()
-    cp1251 = raw.decode("cp1251")
-    cp1252 = raw.decode("cp1252", errors="replace")
-    cyrillic = sum("\u0400" <= char <= "\u052f" for char in cp1251)
-    if cyrillic >= 3 and not any("\u0400" <= char <= "\u052f" for char in cp1252):
-        report = parse_pgn_text(cp1251, path=path)
-        report.encoding = "cp1251"
-        return report
-    return read_pgn_file(path)
+    written = {
+        relative
+        for relative in (_strip_container(href) for href in result.files)
+        if relative and GAMES_RE.search(relative)
+    }
+    if not written:  # the book keeps no source, so nothing replaces these
+        return
+    for item, data in sources:
+        path, ident = item
+        if path in lossy:
+            kept = _keep_copy(bk, path, data)
+            print(f"{path} was not read in full; the original is kept as {kept}.")
+        if path[path.find("chess/games/"):] not in written:
+            if ident is None:
+                bk.deleteotherfile(path)
+            else:
+                bk.deletefile(ident)
+
+
+def _keep_copy(bk, path, data):
+    """Save *data* beside *path* under a name no rebuild reads."""
+    taken = {href for href, _ident in _files(bk)}
+    name, number = f"{path}.orig", 1
+    while name in taken:
+        number += 1
+        name = f"{path}.orig{number}"
+    bk.addotherfile(name, data)
+    return name
 
 
 def _other_files(bk):
@@ -243,7 +310,7 @@ def _has_protected_xhtml(bk):
             continue
         if isinstance(text, bytes):
             text = text.decode("utf-8", errors="replace")
-        if PROTECTED_TOKEN.search(text):
+        if PROTECTED_TOKEN.search(text) or extract_snapshots(text):
             return True
     return False
 
@@ -315,7 +382,9 @@ def _restore_snapshot_markup(text, snapshot):
             re.DOTALL,
         )
         text = pattern.sub(
-            lambda match: match.group(1) + html_escape(str(value), quote=False) + match.group(2),
+            lambda match, value=value: (
+                match.group(1) + html_escape(str(value), quote=False) + match.group(2)
+            ),
             text,
             count=1,
         )
@@ -325,7 +394,6 @@ def _restore_snapshot_markup(text, snapshot):
 def _recover_diagrams_from_xhtml(bk):
     """Insert one Chess Merida diagram below each header using existing FEN."""
     recovered = 0
-    cache = set()
     font_added = False
     css_added = False
     section_re = re.compile(r'(<section class="cb-game"[^>]*>.*?</section>)', re.DOTALL)
@@ -367,9 +435,6 @@ def _recover_diagrams_from_xhtml(bk):
             if not font_added:
                 font_added = _add_chessmerida_font(bk)
                 css_added = _add_chessmerida_css(bk, result)
-            basename = "chessmerida.ttf"
-            if result.cache_key not in cache:
-                cache.add(result.cache_key)
             stm = "b" if " b " in result.fen else "w"
             lichess_fen = result.fen.replace(" ", "_")
             lichess_url = (
@@ -479,23 +544,49 @@ def _write(bk, result):
     in, since the OPF, NAV and container.xml belong to the application.
     """
     written = 0
+    # Where the book already keeps its chess files: in a book built by Import
+    # PGN that is the manifest, under the OPF's folder.
+    held = {}
+    folder = None
+    for path, ident in _files(bk):
+        at = path.find("chess/")
+        if at >= 0:
+            held[path[at:]] = (path, ident)
+            if ident is not None:
+                folder = path[:at]
     for book_href in sorted(result.files):
         data = result.files[book_href]
         relative = _strip_container(book_href)
         if relative is None:
             continue
         basename = os.path.basename(relative)
+        existing = held.get(relative)
 
         if relative.startswith("Text/") or relative.startswith("Styles/") \
                 or relative.startswith("Images/") or relative.startswith("Fonts/"):
             mime = _mime_for(basename)
             if mime is None:
                 continue
-            bk.addfile(_ident_for(basename), basename, _as_text(data, mime), mime)
+            # A font is not deleted beforehand -- the author may use it too --
+            # so a rebuild replaces the one that is there.
+            font = bk.basename_to_id(basename) if relative.startswith("Fonts/") else None
+            if font is None:
+                bk.addfile(_ident_for(basename), basename, _as_text(data, mime), mime)
+            else:
+                bk.writefile(font, _as_text(data, mime))
+        elif existing and existing[1] is not None:
+            bk.writefile(existing[1], _as_text(data, "text/plain"))
+        elif folder is not None and not existing:
+            mime = (
+                "application/x-chess-pgn" if basename.endswith(".pgn")
+                else "application/json"
+            )
+            bk.addbookpath(
+                _ident_for(basename), folder + relative, _as_text(data, mime), mime
+            )
         else:
-            # chess/games/*.pgn and chess/project.json: kept out of the
-            # manifest, which is where they were read from.
-            _replace_other(bk, relative, data)
+            # chess/games/*.pgn and chess/project.json
+            _replace_other(bk, existing[0] if existing else relative, data)
         written += 1
     return written
 
@@ -630,23 +721,6 @@ def _ask_for_settings(spec, prefs):
     chosen = dialog.result_spec() if accepted else None
     del app
     return chosen
-
-
-def _ask_for_pgn(start_dir):
-    try:
-        from plugin_utils import QtWidgets
-    except ImportError:  # pragma: no cover - headless
-        return input("Path to PGN file: ").strip()
-
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-    path, _filter = QtWidgets.QFileDialog.getOpenFileName(
-        None,
-        "This book carries no PGN — choose one",
-        start_dir,
-        "Chess games (*.pgn);;All files (*)",
-    )
-    del app
-    return path
 
 
 try:

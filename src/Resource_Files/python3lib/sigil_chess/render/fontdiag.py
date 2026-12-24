@@ -29,6 +29,7 @@ import chess
 from sigil_chess.core.fen import parse_fen
 from sigil_chess.render.fontprofile import FontProfile, load_profile
 from sigil_chess.render.svg import describe_position
+from sigil_chess.render.xmltext import xml_escape
 
 __all__ = [
     "FontDiagramOptions",
@@ -87,9 +88,9 @@ class FontDiagramResult:
         board.
         """
         lines = "".join(
-            f'<span class="cb-rank">{_escape(row)}</span>' for row in self.rows
+            f'<span class="cb-rank">{xml_escape(row)}</span>' for row in self.rows
         )
-        return f'<div class="{css_class}" role="img" aria-label="{_escape(self.alt_text)}">{lines}</div>'
+        return f'<div class="{css_class}" role="img" aria-label="{xml_escape(self.alt_text)}">{lines}</div>'
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -223,13 +224,4 @@ def css_for_profile(
         "  display: block;\n"
         f"  line-height: {profile.line_height:g};\n"
         "}\n"
-    )
-
-
-def _escape(text: str) -> str:
-    return (
-        text.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
     )

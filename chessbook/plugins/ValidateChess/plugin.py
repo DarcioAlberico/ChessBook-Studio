@@ -95,14 +95,28 @@ def _declared_licences(bk):
     """
     import json
 
+    for raw in _project_files(bk):
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8", errors="replace")
+        try:
+            project = json.loads(raw)
+        except ValueError:
+            return []
+        return list((project.get("fonts") or {}).get("licensed") or [])
+    return []
+
+
+def _project_files(bk):
+    """The project file's contents, wherever the book keeps it.
+
+    Import PGN lists it in the manifest; Rebuild writes it outside.
+    """
     for manifest_id, _href, _mime in bk.manifest_iter():
         if bk.id_to_bookpath(manifest_id).endswith(PROJECT_HREF):
-            try:
-                project = json.loads(bk.readfile(manifest_id))
-            except (ValueError, OSError):
-                return []
-            return list((project.get("fonts") or {}).get("licensed") or [])
-    return []
+            yield bk.readfile(manifest_id)
+    for book_href in getattr(bk, "other_iter", list)():
+        if book_href.endswith(PROJECT_HREF):
+            yield bk.readotherfile(book_href)
 
 
 def main():

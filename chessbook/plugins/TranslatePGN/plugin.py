@@ -40,6 +40,7 @@ try:
         write_qa_report,
     )
     from sigil_chess.plugin_ui import (
+        ask_for_pgn,
         ask_text,
         ask_yes_no,
         choose_provider,
@@ -61,7 +62,7 @@ def run(bk):
 
 def _run(bk):
     prefs = bk.getPrefs()
-    source_file = _choose_file(prefs.get("last_dir") or "")
+    source_file = ask_for_pgn("Escolher PGN", prefs.get("last_dir") or "")
     if not source_file:
         print("Cancelado.")
         return 0
@@ -185,16 +186,6 @@ def _accept_losses(lost):
     )
 
 
-def _choose_file(start_dir):
-    QtWidgets = qt_widgets()
-    if QtWidgets is None:  # pragma: no cover - headless
-        return input("Caminho do PGN: ").strip()
-    path, _ = QtWidgets.QFileDialog.getOpenFileName(
-        None, "Escolher PGN", start_dir, "PGN (*.pgn);;Todos os arquivos (*)"
-    )
-    return path
-
-
 def _choose_output(source_file, target):
     default = str(Path(source_file).with_name(f"{Path(source_file).stem}_{target}.pgn"))
     QtWidgets = qt_widgets()
@@ -203,11 +194,3 @@ def _choose_output(source_file, target):
     return QtWidgets.QFileDialog.getSaveFileName(
         None, "Salvar PGN traduzido", default, "PGN (*.pgn);;Todos os arquivos (*)"
     )[0]
-
-
-def ask_text(title, label, default):
-    QtWidgets = qt_widgets()
-    if QtWidgets is None:  # pragma: no cover - headless
-        return input(f"{label} [{default}]: ").strip() or default
-    value, accepted = QtWidgets.QInputDialog.getText(None, title, label, text=default)
-    return value if accepted else ""

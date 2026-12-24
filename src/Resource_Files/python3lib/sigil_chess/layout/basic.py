@@ -21,6 +21,7 @@ from sigil_chess.core.game import Game, Move
 from sigil_chess.core.nag import format_nags
 from sigil_chess.core.san import translate_san
 from sigil_chess.layout.epub import EpubBuilder, comment_html, xml_escape
+from sigil_chess.layout.prose import prose_renderer
 from sigil_chess.render.fontdiag import (
     FontDiagramOptions,
     css_for_profile,
@@ -115,9 +116,6 @@ FALLBACK_SUPPORTS_CSS = """
     }
 }
 """
-
-#: Both halves, for callers that re-export the old name.
-FALLBACK_CSS = FALLBACK_BASE_CSS + FALLBACK_SUPPORTS_CSS
 
 
 #: How diagrams are produced. SVG is the default because it renders everywhere.
@@ -270,7 +268,7 @@ def _font_assets(
             # still the font's problem and not this book's.
             except ValueError as exc:
                 warnings.append(str(exc))
-            except Exception as exc:  # noqa: BLE001 - untrusted font file
+            except Exception as exc:
                 warnings.append(
                     f"{profile.display_name} could not be subset "
                     f"({type(exc).__name__}: {exc}), so it was not embedded."
@@ -357,7 +355,7 @@ def _figurine_assets(
             figurine_letters(options.notation_language),
             family=family,
         )
-    except Exception as exc:  # noqa: BLE001 - untrusted font file
+    except Exception as exc:
         return "", "", [
             f"{profile.display_name} could not be re-addressed for figurines "
             f"({type(exc).__name__}: {exc}); the Unicode symbols were used."
@@ -404,7 +402,7 @@ def game_to_xhtml(
     counter = _DiagramCounter()
 
     if game.comment_before:
-        body.append(comment_html(game.comment_before))
+        body.append(_comment_blocks(game.comment_before, options))
 
     body.append('<div class="cb-moves">')
     body.extend(_render_line(game, game.moves, 0, options, sink, counter))
@@ -518,7 +516,7 @@ def _render_line(
     for move in moves:
         if move.comment_before:
             flush()
-            out.append(comment_html(move.comment_before))
+            out.append(_comment_blocks(move.comment_before, options))
             needs_number = True
 
         buffer.append(_move_span(move, options, force_number=needs_number))
@@ -546,7 +544,7 @@ def _render_line(
 
         if move.comment_after:
             flush()
-            out.append(comment_html(move.comment_after))
+            out.append(_comment_blocks(move.comment_after, options))
             needs_number = True
 
         for variation in move.variations:
@@ -558,6 +556,28 @@ def _render_line(
 
     flush()
     return out
+
+
+def _comment_blocks(text: str, options: BookOptions) -> str:
+    def show(san: str) -> str:
+        return xml_escape(
+            translate_san(
+                san,
+                source="en",
+                target=options.notation_language,
+                figurine=options.figurine,
+            )
+        )
+
+    return comment_html(
+        text,
+        prose_renderer(
+            text,
+            language=options.notation_language,
+            figurine=options.figurine,
+            show=show,
+        ),
+    )
 
 
 def _move_span(move: Move, options: BookOptions, *, force_number: bool) -> str:

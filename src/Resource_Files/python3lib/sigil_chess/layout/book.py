@@ -16,10 +16,9 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass, field
-
-import hashlib
 
 from sigil_chess.core.eco import classify_game
 from sigil_chess.core.game import Game
@@ -27,7 +26,6 @@ from sigil_chess.core.pgn import game_to_pgn
 from sigil_chess.core.translation import protect_game, snapshot_svg
 from sigil_chess.layout.basic import (
     DIAGRAM_MODES,
-    FALLBACK_CSS,
     _figurine_assets,
     _font_assets,
 )
@@ -87,6 +85,10 @@ class BookSpec:
     #: diagrams/fonts are deliberately omitted until the translation is
     #: finalized by the rebuild action.
     translation_mode: bool = False
+
+    #: What the author recorded about fonts, e.g. ``{"licensed": [...]}``. The
+    #: validator reads it; the builder only has to carry it through a rebuild.
+    fonts: dict = field(default_factory=dict)
 
     def to_project(self) -> dict:
         data = asdict(self)
@@ -389,7 +391,8 @@ def _fingerprint(plan: BookSpec, template, figurine_family: str = "") -> str:
 #: 3: the SVG no longer draws its own side-to-move square, because the caption
 #: already carries one and every diagram was showing it twice. A cache written
 #: before this holds the doubled SVGs.
-CACHE_INPUTS_VERSION = 3
+#: 4: comments are set in the book's notation.
+CACHE_INPUTS_VERSION = 4
 
 
 # --------------------------------------------------------------------------
@@ -487,12 +490,6 @@ def _classify_one(game: Game, mode: str) -> None:
             game.opening_name = found.name
 
 
-def _classify(games: list[Game], mode: str) -> None:
-    """Classify every game. Kept for callers outside the builder."""
-    for game in games:
-        _classify_one(game, mode)
-
-
 def _apply_auto_diagrams(game: Game, every: int) -> None:
     """Mark main-line moves for a diagram at a fixed spacing.
 
@@ -582,5 +579,5 @@ def _font_options(plan: BookSpec, template=None):
     )
 
 
-# Re-exported so callers do not have to reach into basic.py for it.
-__all__ += ["FALLBACK_CSS", "INDEX_KINDS"]
+# Re-exported so callers do not have to reach into indexes.py for it.
+__all__ += ["INDEX_KINDS"]

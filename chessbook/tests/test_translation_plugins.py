@@ -64,7 +64,7 @@ def _translate_pgn(load, monkeypatch, tmp_path, movetext, **answers):
     source, output = tmp_path / "in.pgn", tmp_path / "out.pgn"
     source.write_text(f'[White "A"]\n[Black "B"]\n[Result "*"]\n\n{movetext} *\n', encoding="utf-8")
     plugin = load("TranslatePGN", **answers)
-    monkeypatch.setattr(plugin, "_choose_file", lambda _dir: str(source))
+    monkeypatch.setattr(plugin, "ask_for_pgn", lambda _title, _dir: str(source))
     monkeypatch.setattr(plugin, "_choose_output", lambda _source, _target: str(output))
     return plugin.run(PgnBook()), output
 
@@ -94,7 +94,7 @@ def test_a_pgn_that_would_lose_moves_is_not_written_unless_the_user_insists(
 
 def test_an_unexpected_error_is_a_failed_run_with_a_traceback(load, monkeypatch, capsys):
     plugin = load("TranslatePGN")
-    monkeypatch.setattr(plugin, "_choose_file", lambda _dir: 1 / 0)
+    monkeypatch.setattr(plugin, "ask_for_pgn", lambda _title, _dir: 1 / 0)
     assert plugin.run(PgnBook()) == 1
     captured = capsys.readouterr()
     assert "ZeroDivisionError" in captured.err and "TranslatePGN falhou" in captured.out

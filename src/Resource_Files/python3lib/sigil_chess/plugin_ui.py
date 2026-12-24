@@ -17,7 +17,15 @@ from typing import Any
 
 from sigil_chess.core.translation_service import TranslationCancelled, available_providers
 
-__all__ = ["ask_text", "ask_yes_no", "choose_provider", "make_progress", "qt_widgets", "run_logged"]
+__all__ = [
+    "ask_for_pgn",
+    "ask_text",
+    "ask_yes_no",
+    "choose_provider",
+    "make_progress",
+    "qt_widgets",
+    "run_logged",
+]
 
 
 def run_logged(name: str, log_dir: Path, action: Callable[[], int]) -> int:
@@ -61,6 +69,17 @@ def qt_widgets() -> Any:
     if _APPLICATION is None:
         _APPLICATION = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
     return QtWidgets
+
+
+def ask_for_pgn(title: str, start_dir: str) -> str:
+    """The PGN file the user picks, or "" when they cancel."""
+    QtWidgets = qt_widgets()
+    if QtWidgets is None:
+        return input(f"{title}: ").strip()
+    path, _ = QtWidgets.QFileDialog.getOpenFileName(
+        None, title, start_dir, "PGN (*.pgn);;* (*)"
+    )
+    return path
 
 
 def ask_text(title: str, label: str, default: str) -> str:

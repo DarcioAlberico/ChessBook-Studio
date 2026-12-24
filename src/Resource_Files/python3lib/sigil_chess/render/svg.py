@@ -40,6 +40,7 @@ import chess
 
 from sigil_chess.core.fen import parse_fen
 from sigil_chess.render.pieces import SQUARE_SIZE, Shape, piece_shapes
+from sigil_chess.render.xmltext import xml_escape
 
 __all__ = [
     "ARROW_COLOURS",
@@ -169,10 +170,10 @@ def render_svg(fen: str, options: RenderOptions | None = None) -> RenderResult:
         # Stroke properties inherit, so declaring them once here saves repeating
         # them on every piece group.
         f'stroke-width="1.2" stroke-linejoin="round" '
-        f'role="img" aria-label="{_esc(_short_description(board, opts))}">'
+        f'role="img" aria-label="{xml_escape(_short_description(board, opts))}">'
     )
-    out.append(f"<title>{_esc(_short_description(board, opts))}</title>")
-    out.append(f"<desc>{_esc(describe_position(board))}</desc>")
+    out.append(f"<title>{xml_escape(_short_description(board, opts))}</title>")
+    out.append(f"<desc>{xml_escape(describe_position(board))}</desc>")
 
     out.extend(_defs(board, opts))
     out.extend(_board_squares(layout, opts))
@@ -527,12 +528,3 @@ def _num(value: float) -> str:
     if rounded == int(rounded):
         return str(int(rounded))
     return f"{rounded:.2f}".rstrip("0").rstrip(".")
-
-
-def _esc(text: str) -> str:
-    return (
-        text.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )

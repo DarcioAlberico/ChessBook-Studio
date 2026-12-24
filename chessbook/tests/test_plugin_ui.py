@@ -56,13 +56,14 @@ class FakeApplication:
 @pytest.fixture
 def qt(monkeypatch):
     """A ``plugin_utils`` whose dialogs answer what the test sets on it."""
-    answers = SimpleNamespace(text=("pt", True), item=("Ollama", True), button="yes")
+    answers = SimpleNamespace(text=("pt", True), item=("Ollama", True), button="yes", file="games.pgn")
     widgets = SimpleNamespace(
         QApplication=FakeApplication,
         QProgressDialog=FakeProgress,
         QInputDialog=SimpleNamespace(
             getText=lambda *_a, **_k: answers.text, getItem=lambda *_a: answers.item
         ),
+        QFileDialog=SimpleNamespace(getOpenFileName=lambda *_a: (answers.file, "")),
         QMessageBox=SimpleNamespace(
             StandardButton=SimpleNamespace(Yes=1, No=2),
             question=lambda *_a: 1 if answers.button == "yes" else 2,
@@ -96,6 +97,12 @@ def test_cancelling_a_question_is_an_empty_answer(qt):
     assert plugin_ui.ask_text("t", "l", "en") == "pt"
     qt.text = ("pt", False)
     assert plugin_ui.ask_text("t", "l", "en") == ""
+
+
+def test_the_chosen_pgn_and_a_cancelled_chooser(qt):
+    assert plugin_ui.ask_for_pgn("Choose", "") == "games.pgn"
+    qt.file = ""
+    assert plugin_ui.ask_for_pgn("Choose", "") == ""
 
 
 def test_yes_and_no(qt):
@@ -146,6 +153,11 @@ def test_without_qt_the_console_answers(console, monkeypatch):
     assert plugin_ui.make_progress("t", "u", "pt") is None
     monkeypatch.setattr(plugin_ui, "available_providers", lambda _config: PROVIDERS)
     assert plugin_ui.choose_provider({"provider": "ollama"}, {}) == PROVIDERS[1]
+
+
+def test_without_qt_the_pgn_path_is_typed(console):
+    console.append(" C:/games.pgn ")
+    assert plugin_ui.ask_for_pgn("Choose", "") == "C:/games.pgn"
 
 
 def test_a_clean_run_leaves_no_crash_log(tmp_path):

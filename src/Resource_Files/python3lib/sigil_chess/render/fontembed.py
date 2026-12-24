@@ -133,7 +133,6 @@ def subset_font(
     character set and the font's encoding disagree — embedding the result would
     ship a font that renders blanks.
     """
-    from fontTools import subset
     from fontTools.ttLib import TTFont
 
     original = path.read_bytes()

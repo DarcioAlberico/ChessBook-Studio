@@ -673,7 +673,7 @@ def test_the_plugin_reports_nothing_to_do_rather_than_crashing(tmp_path):
     plugin = load_plugin()
     book = FakeBook(FakePrefs(tmp_path))
     # No PGN in the book and no way to ask for one headlessly.
-    plugin._ask_for_pgn = lambda _start: ""
+    plugin.ask_for_pgn = lambda _title, _start: ""
     assert plugin.run(book) == 1
 
 

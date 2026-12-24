@@ -15,11 +15,15 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
+import html
 import re
 import uuid
+import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-import zipfile
+
+from sigil_chess.render.xmltext import xml_escape
 
 __all__ = ["BookFile", "EpubBuilder", "comment_html", "write_epub", "xml_escape"]
 
@@ -395,31 +399,23 @@ def _title_of(entry: BookFile) -> str:
     if isinstance(entry.data, str):
         match = _TITLE_RE.search(entry.data)
         if match:
-            return match.group(1).strip()
+            # Already escaped in the document; the nav escapes it again.
+            return html.unescape(match.group(1).strip())
     return entry.href
 
 
-def xml_escape(text: str) -> str:
-    return (
-        str(text)
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
-
-
-def comment_html(text: str) -> str:
+def comment_html(text: str, render: Callable[[str], str] = xml_escape) -> str:
     """One ``<p class="cb-comment">`` per paragraph of *text*.
 
     Comments come out of :func:`sigil_chess.core.pgn.clean_comment` with their
     paragraph breaks kept as ``"\\n\\n"``; printing the whole thing in one
-    ``<p>`` would fold a preface back into a single block.
+    ``<p>`` would fold a preface back into a single block. *render* turns one
+    paragraph into markup; see :func:`sigil_chess.layout.prose.prose_renderer`.
     """
     from sigil_chess.core.pgn import comment_paragraphs
 
     return "\n".join(
-        f'<p class="cb-comment">{xml_escape(part)}</p>' for part in comment_paragraphs(text)
+        f'<p class="cb-comment">{render(part)}</p>' for part in comment_paragraphs(text)
     )
 
 
