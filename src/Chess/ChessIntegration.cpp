@@ -319,11 +319,10 @@ void MainWindow::ChessAnalysePosition()
  * accepted annotation can be written back into it. The chess pane is the
  * fallback, and carries a game only when something put one there.
  */
-QJsonObject MainWindow::ChessGameToAnalyse(PgnTab **source, int *start, int *length)
+QJsonObject MainWindow::ChessGameToAnalyse(PgnTab **source, int *start, int *length,
+                                           QString *whyNotWritable)
 {
-    if (source) {
-        *source = nullptr;
-    }
+    *source = nullptr;
 
     PgnTab *tab = qobject_cast<PgnTab *>(GetCurrentContentTab());
     if (tab) {
@@ -343,15 +342,26 @@ QJsonObject MainWindow::ChessGameToAnalyse(PgnTab **source, int *start, int *len
                     // Applying rewrites the whole range from what was read, so
                     // a range that was not read whole may be looked at but not
                     // written back: the unread moves would vanish.
-                    const bool whole =
-                        report.value("lossless").toBool(false) && games.size() == 1;
-                    if (source && whole) {
+                    if (games.size() > 1) {
+                        *whyNotWritable =
+                            tr("There is no blank line between this game and the "
+                               "next, so they cannot be told apart in the file. "
+                               "The first one will be analysed.");
+                    } else if (!report.value("lossless").toBool(false)) {
+                        *whyNotWritable =
+                            tr("Part of this game could not be read, probably "
+                               "because of a mistyped or illegal move. It can be "
+                               "analysed as far as it was read.");
+                    } else {
                         *source = tab;
                     }
                     return games.first().toObject();
                 }
             }
         }
+        *whyNotWritable =
+            tr("No game could be read where the cursor is. The game on the "
+               "chess panel will be analysed instead.");
     }
     return m_ChessDock->game();
 }
@@ -362,7 +372,9 @@ void MainWindow::ChessAnalyseGame()
     PgnTab *source = nullptr;
     int gameStart = 0;
     int gameLength = 0;
-    const QJsonObject game = ChessGameToAnalyse(&source, &gameStart, &gameLength);
+    QString whyNotWritable;
+    const QJsonObject game = ChessGameToAnalyse(
+        &source, &gameStart, &gameLength, &whyNotWritable);
 
     if (game.value("moves").toArray().isEmpty()) {
         QMessageBox::information(
@@ -373,13 +385,12 @@ void MainWindow::ChessAnalyseGame()
         return;
     }
 
-    if (!source && qobject_cast<PgnTab *>(GetCurrentContentTab())) {
+    if (!whyNotWritable.isEmpty()) {
         QMessageBox::warning(
             this, tr("Analyse Game"),
-            tr("Part of this game could not be read, probably because of a "
-               "mistyped or illegal move.\n\n"
-               "It can be analysed as far as it was read, but annotations will "
-               "not be written into the file until that is corrected."));
+            whyNotWritable + "\n\n" +
+                tr("Annotations will not be written into the file until that is "
+                   "corrected."));
     }
 
     GameAnalysisDialog dialog(game, this);
@@ -743,10 +754,11 @@ int MainWindow::ChessReplaceImageWithDiagram(const QString &imageBookPath,
             .arg(QRegularExpression::escape(rasterName),
                  QRegularExpression::escape(Utility::URLEncodePath(rasterName)));
     // A figure is not allowed inside a paragraph. One that only held the image
-    // is replaced with it; in the middle of a sentence the image stays an
-    // image, pointing at the new drawing.
+    // is replaced with it, unless it has an id something may link to; there,
+    // and in the middle of a sentence, the image stays an image, pointing at
+    // the new drawing.
     const QRegularExpression alone(
-        QString("<p\\b[^>]*>\\s*%1\\s*</p>").arg(image),
+        QString("<p\\b(?![^>]*\\sid\\s*=)[^>]*>\\s*%1\\s*</p>").arg(image),
         QRegularExpression::CaseInsensitiveOption);
     const QRegularExpression inside(
         QString("(<p\\b[^>]*>(?:(?!</p>).)*?)%1").arg(image),
@@ -758,7 +770,9 @@ int MainWindow::ChessReplaceImageWithDiagram(const QString &imageBookPath,
     for (HTMLResource *html : m_Book->GetHTMLResources()) {
         const QString before = html->GetText();
         const QString figure = ChessFigure(diagram, html);
-        const QString inlineImage = ChessDiagramImage(diagram, html);
+        const QString inlineImage = ChessDiagramImage(diagram, html).replace(
+            QLatin1String("<img "),
+            QString("<img data-fen=\"%1\" ").arg(diagram.fen.toHtmlEscaped()));
         QString after = before;
         ReplaceLiterally(&after, alone, figure);
         ReplaceLiterally(&after, inside, inlineImage);
@@ -775,8 +789,10 @@ int MainWindow::ChessReplaceImageWithDiagram(const QString &imageBookPath,
 void MainWindow::ChessReadDiagram()
 {
     QString imagePath;
+    QString bookPath;
     if (ImageTab *tab = qobject_cast<ImageTab *>(GetCurrentContentTab())) {
         imagePath = tab->GetLoadedResource()->GetFullPath();
+        bookPath = tab->GetLoadedResource()->GetRelativePath();
     }
     if (imagePath.isEmpty()) {
         imagePath = QFileDialog::getOpenFileName(
@@ -788,7 +804,31 @@ void MainWindow::ChessReadDiagram()
     }
 
     DiagramOCRDialog dialog(imagePath, QString(), this);
+    dialog.offerReplacement(!bookPath.isEmpty());
     if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    if (dialog.replacesImage()) {
+        const int files = ChessReplaceImageWithDiagram(bookPath, dialog.fen());
+        if (files > 0) {
+            m_Book->SetModified(true);
+            ResourcesAddedOrDeletedOrMoved();
+            statusBar()->showMessage(
+                tr("Image replaced by the diagram in %n file(s).", "", files),
+                STATUS_TIMEOUT);
+            return;
+        }
+    }
+
+    FlowTab *tab = qobject_cast<FlowTab *>(GetCurrentContentTab());
+    if (!tab) {
+        // No document to write into, so the position goes to the board, where
+        // it is still worth having: it can be inserted from there in one step.
+        m_ChessDock->setFen(dialog.fen());
+        statusBar()->showMessage(
+            tr("Position read. Open an XHTML file to insert it as a diagram."),
+            STATUS_TIMEOUT);
         return;
     }
 
@@ -796,17 +836,6 @@ void MainWindow::ChessReadDiagram()
     if (diagram.bookpath.isEmpty()) {
         statusBar()->showMessage(tr("The diagram could not be rendered."),
                                  STATUS_TIMEOUT);
-        return;
-    }
-
-    FlowTab *tab = qobject_cast<FlowTab *>(GetCurrentContentTab());
-    if (!tab) {
-        // No document to write into, so the position goes to the board, where
-        // it is still worth having: it can be inserted from there in one step.
-        m_ChessDock->setFen(diagram.fen);
-        statusBar()->showMessage(
-            tr("Position read. Open an XHTML file to insert it as a diagram."),
-            STATUS_TIMEOUT);
         return;
     }
 

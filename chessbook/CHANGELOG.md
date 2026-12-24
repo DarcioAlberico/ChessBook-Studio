@@ -16,6 +16,12 @@
 - Tradutores: resposta vazia, truncada ou com marcação alterada nunca substitui
   o texto nem entra na memória; `dc:language` só muda com o livro inteiro
   traduzido.
+- Um lance ilegível no fim da partida, ou dois seguidos, também é acusado; antes a
+  análise podia regravar a partida sem eles.
+- "Ler diagrama da imagem" numa imagem do livro cumpre "Substituir a imagem"; a
+  opção não aparece para imagens de fora do livro.
+- "Ler todos os diagramas" preserva o `id` do parágrafo da imagem e grava a
+  posição também quando a imagem está no meio do texto.
 - Finalizar uma tradução devolve vazios os cabeçalhos vazios; saíam impressos
   como `CBH2_0_0_`.
 - Exportações (HTML, PDF, PGN) gravam o arquivo inteiro ou deixam o anterior.

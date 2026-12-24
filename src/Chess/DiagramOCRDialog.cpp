@@ -472,6 +472,13 @@ QString DiagramOCRDialog::fen() const
 }
 
 
+void DiagramOCRDialog::offerReplacement(bool offered)
+{
+    m_replaceImage->setVisible(offered);
+    m_replaceImage->setChecked(offered);
+}
+
+
 bool DiagramOCRDialog::replacesImage() const
 {
     return m_replaceImage->isChecked();

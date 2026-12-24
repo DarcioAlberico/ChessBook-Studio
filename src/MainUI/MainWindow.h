@@ -457,7 +457,8 @@ private:
      * where the game sits in the document, so an accepted annotation can be
      * written back rather than only shown.
      */
-    QJsonObject ChessGameToAnalyse(PgnTab **source, int *start, int *length);
+    QJsonObject ChessGameToAnalyse(PgnTab **source, int *start, int *length,
+                                   QString *whyNotWritable);
 
     /**
      * Ask the core whether this machine has a usable engine, and show or hide

@@ -83,6 +83,9 @@ public:
     /** The position as reviewed and accepted, as a full FEN. */
     QString fen() const;
 
+    /** Only an image the book uses can be replaced in it. Offered by default. */
+    void offerReplacement(bool offered);
+
     /** Whether the reviewer asked for the raster image to be replaced. */
     bool replacesImage() const;
 
