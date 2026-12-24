@@ -262,3 +262,46 @@ def test_the_positions_index_includes_set_up_diagrams():
 def test_a_report_says_whether_the_source_can_be_rewritten_from_it(movetext, lossless):
     report = parse_pgn_text(f'[White "A"]\n[Black "B"]\n[Result "*"]\n\n{movetext} *\n')
     assert report.to_dict()["lossless"] is lossless
+
+
+@pytest.mark.parametrize("raw", ["GM", ",", " ", "N.N."])
+def test_a_title_alone_is_nobody(raw):
+    assert not normalise_name(raw).is_known
+    assert PlayerRegistry().add(raw) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "display"),
+    [
+        ("Magnus Oen Carlsen", "Carlsen, Magnus Oen"),
+        ("Byrne R E", "Byrne, R. E."),
+        ("VAN Foreest", "Van, Foreest"),
+        # All shouted says nothing about the order, so it is read as western.
+        ("CARLSEN MAGNUS OEN", "Oen, Carlsen Magnus"),
+    ],
+)
+def test_names_of_several_words(raw, display):
+    assert normalise_name(raw).display == display
+
+
+def test_a_declared_name_wins_over_a_fuller_spelling():
+    registry = PlayerRegistry(aliases={"Fischer, B.": ["Bobby"]})
+    registry.add("Fischer, Bernhard James")
+    registry.add("Fischer, B")
+    assert registry.canonical("Fischer, B").display == "Fischer, B."
+    assert registry.canonical("Bobby").display == "Fischer, B."
+
+
+def test_two_initials_that_differ_are_two_people():
+    registry = PlayerRegistry()
+    for name in ("Byrne, Robert E.", "Byrne, Robert D."):
+        registry.add(name)
+    assert len(registry.all_names()) == 2
+
+
+def test_cyrillic_initials_are_initials():
+    assert normalise_name("Каспаров Г.").display == "Каспаров, Г."
+    registry = PlayerRegistry()
+    for name in ("Каспаров, Г.", "Каспаров, Гарри"):
+        registry.add(name)
+    assert [name.display for name in registry.all_names()] == ["Каспаров, Гарри"]

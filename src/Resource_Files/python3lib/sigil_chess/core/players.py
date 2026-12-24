@@ -28,7 +28,7 @@ __all__ = ["PlayerName", "PlayerRegistry", "normalise_name", "sort_key"]
 
 _PLACEHOLDERS = {"", "?", "-", "n.n.", "nn", "unknown"}
 _SPACE_RE = re.compile(r"\s+")
-_INITIAL_RE = re.compile(r"^([A-Za-zÀ-ÿ])\.?$")
+_INITIAL_RE = re.compile(r"^[^\W\d_]\.?$")
 
 #: Suffixes and titles that are not part of a name.
 _TITLES = {"gm", "im", "fm", "wgm", "wim", "wfm", "cm", "wcm", "nm", "dr"}
@@ -82,11 +82,9 @@ class PlayerName:
 
 def normalise_name(raw: str) -> PlayerName:
     """Parse a name in any of the spellings PGN files use."""
-    text = _SPACE_RE.sub(" ", (raw or "").strip())
+    text = _strip_titles(_SPACE_RE.sub(" ", raw or ""))
     if text.lower() in _PLACEHOLDERS:
         return PlayerName(surname="", raw=raw or "")
-
-    text = _strip_titles(text)
 
     if "," in text:
         surname, _, rest = text.partition(",")
