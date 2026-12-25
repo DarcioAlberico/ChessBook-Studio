@@ -9,6 +9,7 @@ use std::{ptr, slice};
 
 use sigil_chess::bridge;
 use sigil_chess::core::pgn_source::{Kind, game_at, highlight};
+use sigil_chess::layout::locate::{fen_at, find_fen};
 
 /// The `len` items at `data`. Null is an empty text, as an empty `QString` or
 /// `QByteArray` may give it.
@@ -35,12 +36,20 @@ pub unsafe extern "C" fn sigil_chess_call(
         bridge::call(&name, &request)
     };
     let reply = catch_unwind(AssertUnwindSafe(answer)).unwrap_or_default();
-    unsafe { *reply_len = reply.len() };
-    Box::into_raw(reply.into_bytes().into_boxed_slice()).cast()
+    unsafe { give(reply, reply_len) }
+}
+
+/// Hands a text over to the caller, who frees it with `sigil_chess_free`.
+///
+/// # Safety
+/// `len` is writable.
+unsafe fn give(text: String, len: *mut usize) -> *mut u8 {
+    unsafe { *len = text.len() };
+    Box::into_raw(text.into_bytes().into_boxed_slice()).cast()
 }
 
 /// # Safety
-/// `reply` and `len` are what one `sigil_chess_call` gave, not yet freed.
+/// `reply` and `len` are what one call here gave, not yet freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sigil_chess_free(reply: *mut u8, len: usize) {
     if !reply.is_null() {
@@ -80,6 +89,36 @@ pub unsafe extern "C" fn sigil_chess_pgn_highlight(
     catch_unwind(AssertUnwindSafe(|| highlight(line, in_comment, mark))).unwrap_or(false)
 }
 
+/// # Safety
+/// `text` is readable for `len` units, `fen_len` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sigil_chess_fen_at(
+    text: *const u16,
+    len: usize,
+    caret: usize,
+    fen_len: *mut usize,
+) -> *mut u8 {
+    let text = unsafe { items(text, len) };
+    let fen = catch_unwind(|| fen_at(text, caret)).unwrap_or_default();
+    unsafe { give(fen.unwrap_or_default(), fen_len) }
+}
+
+/// # Safety
+/// `text` and `fen` are readable for their lengths, `at` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sigil_chess_find_fen(
+    text: *const u16,
+    len: usize,
+    fen: *const u8,
+    fen_len: usize,
+    at: *mut usize,
+) -> bool {
+    let (text, fen) = unsafe { (items(text, len), items(fen, fen_len)) };
+    let found = catch_unwind(|| find_fen(text, &String::from_utf8_lossy(fen))).unwrap_or_default();
+    unsafe { *at = found.unwrap_or(0) };
+    found.is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +152,25 @@ mod tests {
         unsafe { sigil_chess_pgn_game_at(ptr::null(), 0, 3, &mut start, &mut end) };
         assert_eq!((start, end), (0, 0));
         unsafe { sigil_chess_free(ptr::null_mut(), 0) };
+    }
+
+    #[test]
+    fn positions_are_found_both_ways() {
+        let chapter: Vec<u16> = "é <a data-fen=\"8/8 w\"/>".encode_utf16().collect();
+        let (mut len, mut at) = (9, 9);
+        unsafe {
+            let fen = sigil_chess_fen_at(chapter.as_ptr(), chapter.len(), 12, &mut len);
+            assert_eq!(items(fen, len), b"8/8 w");
+            sigil_chess_free(fen, len);
+            sigil_chess_free(sigil_chess_fen_at(ptr::null(), 0, 0, &mut len), 0);
+            assert_eq!(len, 0);
+            let mut find = |fen: &str| {
+                let (text, fen) = (chapter.as_ptr(), fen.as_bytes());
+                sigil_chess_find_fen(text, chapter.len(), fen.as_ptr(), fen.len(), &mut at)
+            };
+            assert!(!find("8/8") && find("8/8 w"));
+        }
+        assert_eq!(at, 5);
     }
 
     #[test]

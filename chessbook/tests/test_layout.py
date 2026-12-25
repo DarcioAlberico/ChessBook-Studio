@@ -446,14 +446,18 @@ def test_plugin_saves_its_preferences(insert_diagram):
     assert book.prefs["border"] == "thin"
 
 
-def test_plugin_placeholder_pattern_is_forgiving(insert_diagram):
-    pattern = insert_diagram.PLACEHOLDER_RE
-    for text in (
+@pytest.mark.parametrize(
+    "text",
+    [
         "[[FEN: 4k3/8/8/8/8/8/8/4K3]]",
         "[[fen:4k3/8/8/8/8/8/8/4K3]]",
         "[[ FEN :  4k3/8/8/8/8/8/8/4K3  ]]",
-    ):
-        assert pattern.search(text), text
+    ],
+)
+def test_plugin_placeholder_pattern_is_forgiving(insert_diagram, text):
+    book = FakeBook({"t1": text})
+    insert_diagram.run(book)
+    assert book.files["t1"].startswith("<figure")
 
 
 def test_both_plugins_declare_valid_metadata():

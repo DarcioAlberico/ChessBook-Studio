@@ -23,6 +23,8 @@
 #ifndef CHESSROUTINES_H
 #define CHESSROUTINES_H
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 
 #include <QJsonObject>
@@ -290,6 +292,15 @@ public:
     static bool HighlightPgn(const QString &line, bool in_comment,
                              const std::function<void(int, int, int)> &mark);
 
+    /**
+     * The position a chapter shows at @a caret: that of the last data-fen at or
+     * before it. Empty where there is none, or while one is being typed.
+     */
+    static QString FenAt(const QString &text, int caret);
+
+    /** Where a chapter first shows @a fen, or -1. */
+    static int FindFen(const QString &text, const QString &fen);
+
     /** True when the call reported success. */
     static bool ReplyIsOk(const QString &reply_json);
 
@@ -300,6 +311,9 @@ public:
     static QJsonObject ReplyObject(const QString &reply_json);
 
 private:
+    /** Take over a text the core gave, and free it. */
+    static QString Take(uint8_t *text, size_t length);
+
     /** Run a call of the Rust core. */
     static QString CallCore(const char *name, const QString &request_json);
 

@@ -57,10 +57,13 @@ __all__ = [
     "Unit",
     "chess_token_pattern",
     "convert_notation",
+    "declare_language",
+    "declared_language",
     "has_prose",
     "in_source_script",
     "parse_xhtml",
     "prepare_document",
+    "script_language",
     "serialize",
     "took_effect",
     "translate_documents",
@@ -259,6 +262,26 @@ def took_effect(report: TranslationReport) -> bool:
     with nothing translated must not claim to be one.
     """
     return not report.aborted and (report.translated + report.cached) > 0
+
+
+def script_language(chapters: Sequence[str]) -> str:
+    """A language guess from the alphabet of some *chapters*, or ``""``.
+
+    ``dc:language`` is often wrong on an imported book -- a Russian volume
+    tagged ``en`` -- and the wrong source language ruins every batch.  Only
+    scripts that are unmistakable are guessed; Latin text says nothing.
+    """
+    return call("translate.script_language", {"texts": chapters})
+
+
+def declared_language(metadata: str) -> str:
+    """The ``dc:language`` of the package metadata, or ``""``."""
+    return call("translate.declared_language", {"text": metadata})
+
+
+def declare_language(metadata: str, language: str) -> str | None:
+    """The metadata with its ``dc:language`` changed, or ``None`` if nothing did."""
+    return call("translate.declare_language", {"text": metadata, "language": language})
 
 
 def verify_markup(translated: str, kinds: Sequence[str]) -> None:

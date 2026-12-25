@@ -23,6 +23,7 @@ import sys
 try:
     from sigil_chess.core.pgn import read_pgn_file
     from sigil_chess.layout.basic import BookOptions, build_book
+    from sigil_chess.layout.package import import_payload
     from sigil_chess.plugin_ui import ask_for_pgn
     from sigil_chess.render.svg import RenderOptions
 except ImportError as exc:  # pragma: no cover - installation problem
@@ -78,7 +79,7 @@ def run(bk):
     # An input plugin builds the book by writing its files out one by one; the
     # application takes the tree from there.
     for book_href, data in sorted(result.files.items()):
-        bk.addotherfile(book_href, _sigil_payload(book_href, data))
+        bk.addotherfile(book_href, import_payload(book_href, data))
 
     print(
         f"Built {result.game_count} chapter(s), {result.diagram_count} diagram(s) "
@@ -89,20 +90,6 @@ def run(bk):
     prefs["last_dir"] = os.path.dirname(path)
     bk.savePrefs(prefs)
     return 0
-
-
-def _sigil_payload(book_href, data):
-    """Pass Unicode text to Sigil and retain binary assets as bytes."""
-    if not isinstance(data, bytes):
-        return data
-    lowered = book_href.lower()
-    text_suffixes = (".xhtml", ".html", ".css", ".xml", ".opf", ".ncx", ".json", ".pgn")
-    if lowered.endswith(text_suffixes) or lowered.endswith(".svg"):
-        text = data.decode("utf-8", errors="replace")
-        if lowered.endswith((".xhtml", ".html", ".xml", ".svg")):
-            return text.encode("ascii", errors="xmlcharrefreplace").decode("ascii")
-        return text
-    return data
 
 
 def _report_issues(report):

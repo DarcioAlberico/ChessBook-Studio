@@ -9,9 +9,9 @@ camada. O contrato completo da ponte está em
 - O C++ chama o núcleo por `ChessRoutines`, que usa a biblioteca C de
   `chessbook/rust/capi`. Os plugins chamam `sigil_chess.bridge`, que repassa o
   texto a `sigil_chess._native`. As duas entradas levam às mesmas funções.
-- A entrada e a saída são strings JSON UTF-8. As exceções são `GameAt` e
-  `HighlightPgn`, que leem o texto do editor em UTF-16, sem cópia, porque rodam
-  a cada tecla.
+- A entrada e a saída são strings JSON UTF-8. As exceções são `GameAt`,
+  `HighlightPgn`, `FenAt` e `FindFen`, que leem o texto do editor em UTF-16, sem
+  cópia: as três primeiras rodam a cada tecla.
 - Toda resposta possui `ok` e `schema`. Falhas possuem ainda `error` e podem
   possuir `detail`.
 - As respostas são montadas em Rust, no `bridge.rs` de cada área.
@@ -33,6 +33,9 @@ camada. O contrato completo da ponte está em
 - Cada plugin tem `plugin.xml`, um `plugin.py` e utilitários locais.
 - Plugins comunicam-se com o núcleo pelos endpoints da ponte ou pelos formatos
   documentados em `MARKUP.md`; não importam módulos C++.
+- Um plugin só pergunta ao usuário e lê e grava pelo `bk`. O que ele faz com o
+  texto de um capítulo fica em `layout/chapters.py`, e as regras sobre os
+  arquivos do livro em `layout/package.py`; os dois repassam ao Rust.
 - Um plugin incompatível deve falhar com relatório legível e não deixar um EPUB
   parcialmente salvo.
 

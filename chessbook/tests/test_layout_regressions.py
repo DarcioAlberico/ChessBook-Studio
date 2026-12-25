@@ -277,6 +277,31 @@ def test_cancelling_the_chooser_does_not_modify_the_book():
     assert book.readfile("c") == chapter(built)
 
 
+def _translated_chapter():
+    """Two games of a translated book whose PGN is gone."""
+    games_ = games("".join(
+        f'[Event "Ev{n}"]\n[Site "S{n}"]\n[White "W{n}"]\n[Black "B{n}"]\n\n1. e4 e5 *\n\n'
+        for n in (1, 2)
+    ))
+    return chapter(build(games_, BookSpec(translation_mode=True, keep_source=False, indexes=[])))
+
+
+@pytest.mark.parametrize("damage", [
+    lambda text: text,
+    lambda text: text.replace("CBH2_", "CBH2 "),       # every token
+    lambda text: text.replace("CBS2_", "CBS2_9", 1),   # the first game's snapshot
+])
+def test_each_game_recovers_its_own_headers(damage):
+    book = Book(manifest={
+        "c": ("OEBPS/Text/chapter_001.xhtml", "application/xhtml+xml",
+              damage(_translated_chapter())),
+    })
+    assert rebuild(book) == 0
+    text = book.readfile("c")
+    shown = re.findall(r'<span class="cb-(?:name|event-name|site)">(.*?)</span>', text)
+    assert shown == ["W1", "B1", "Ev1", "S1", "W2", "B2", "Ev2", "S2"]
+
+
 @pytest.mark.parametrize("name", ["ImportPGN", "BuildBook"])
 def test_a_utf8_pgn_picked_from_disk_keeps_its_accents(tmp_path, name):
     path = tmp_path / "accents.pgn"

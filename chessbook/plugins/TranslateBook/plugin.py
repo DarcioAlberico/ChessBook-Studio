@@ -37,8 +37,11 @@ try:
         write_qa_report,
     )
     from sigil_chess.core.xhtml_translate import (
+        declare_language,
+        declared_language,
         has_prose,
         prepare_document,
+        script_language,
         took_effect,
         translate_documents,
     )
@@ -55,7 +58,8 @@ except ImportError as exc:  # pragma: no cover
 
 
 XHTML_SUFFIXES = (".xhtml", ".html", ".htm")
-_DC_LANGUAGE_RE = re.compile(r"(<dc:language(?:\s[^>]*)?>)([^<]*)(</dc:language>)", re.I)
+#: Chapters enough to tell the alphabet a book is written in.
+SNIFFED_FILES = 20
 
 
 def run(bk):
@@ -69,8 +73,8 @@ def _run(bk):
         print("O livro não tem arquivos XHTML para traduzir.")
         return 0
 
-    book_language = _book_language(bk)
-    sniffed = _sniff_script(bk, files)
+    book_language = declared_language(_metadata(bk))
+    sniffed = script_language([_chapter(bk, ident) for ident, _ in files[:SNIFFED_FILES]])
     if sniffed and sniffed != book_language:
         print(f"O livro declara dc:language='{book_language or '?'}', mas o texto está em alfabeto {sniffed}.")
     source = ask_text(
@@ -108,10 +112,7 @@ def _run(bk):
     documents = []
     total_units = 0
     for ident, href in files:
-        text = bk.readfile(ident)
-        if isinstance(text, bytes):
-            text = text.decode("utf-8", errors="replace")
-        document = prepare_document(href, text, source=None if source_base == "auto" else source_base)
+        document = prepare_document(href, _chapter(bk, ident), source=None if source_base == "auto" else source_base)
         documents.append((ident, document))
         total_units += sum(1 for unit in document.units if has_prose(unit.protected))
     print(f"{len(documents)} arquivo(s) XHTML, {total_units} bloco(s) com prosa.")
@@ -260,64 +261,24 @@ def _chosen_files(bk):
     return all_files
 
 
-_TAG_RE = re.compile(r"<[^>]+>")
-_SCRIPT_HINTS = (
-    ("ru", re.compile(r"[\u0400-\u04ff]")),
-    ("el", re.compile(r"[\u0370-\u03ff]")),
-    ("he", re.compile(r"[\u0590-\u05ff]")),
-    ("ar", re.compile(r"[\u0600-\u06ff]")),
-    ("ja", re.compile(r"[\u3040-\u30ff]")),
-    ("zh", re.compile(r"[\u4e00-\u9fff]")),
-    ("ko", re.compile(r"[\uac00-\ud7af]")),
-)
+def _text(data):
+    return data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data or ""
 
 
-def _sniff_script(bk, files):
-    """A language guess from the alphabet of the first files, or ``""``.
-
-    ``dc:language`` is often wrong on an imported book -- a Russian volume
-    tagged ``en`` -- and the wrong source language ruins every batch.  Only
-    scripts that are unmistakable are guessed; Latin text keeps the metadata.
-    """
-    letters = {code: 0 for code, _ in _SCRIPT_HINTS}
-    latin = 0
-    for ident, _ in files[:20]:
-        try:
-            text = bk.readfile(ident)
-        except Exception:  # pragma: no cover
-            continue
-        if isinstance(text, bytes):
-            text = text.decode("utf-8", errors="replace")
-        prose = _TAG_RE.sub(" ", text)
-        latin += len(re.findall(r"[A-Za-z\u00c0-\u024f]", prose))
-        for code, pattern in _SCRIPT_HINTS:
-            letters[code] += len(pattern.findall(prose))
-    best = max(letters, key=letters.get)
-    return best if letters[best] > latin else ""
+def _chapter(bk, ident):
+    return _text(bk.readfile(ident))
 
 
-def _book_language(bk):
+def _metadata(bk):
     try:
-        metadata = bk.getmetadataxml()
+        return _text(bk.getmetadataxml())
     except Exception:  # pragma: no cover
         return ""
-    if isinstance(metadata, bytes):
-        metadata = metadata.decode("utf-8", errors="replace")
-    match = _DC_LANGUAGE_RE.search(metadata or "")
-    return match.group(2).strip().lower() if match else ""
 
 
 def _set_book_language(bk, target):
-    try:
-        metadata = bk.getmetadataxml()
-    except Exception:  # pragma: no cover
-        return False
-    if isinstance(metadata, bytes):
-        metadata = metadata.decode("utf-8", errors="replace")
-    if not _DC_LANGUAGE_RE.search(metadata or ""):
-        return False
-    updated = _DC_LANGUAGE_RE.sub(lambda m: f"{m.group(1)}{target}{m.group(3)}", metadata, count=1)
-    if updated == metadata:
+    updated = declare_language(_metadata(bk), target)
+    if updated is None:
         return False
     bk.setmetadataxml(updated)
     return True

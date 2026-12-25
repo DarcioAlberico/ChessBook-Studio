@@ -12,6 +12,13 @@
 - As janelas de xadrez chamam o núcleo direto, sem passar pelo Python embutido.
   Continuam funcionando mesmo quando o Python não carrega; só os plugins
   dependem dele.
+- A lógica dos plugins, a leitura do glossário e a sincronização entre cursor e
+  tabuleiro também passaram para o Rust.
+- `BuildBook`, num livro traduzido que perdeu o PGN: cada partida recupera os
+  cabeçalhos da sua própria cópia. Antes, com a cópia da primeira partida
+  danificada, os nomes da segunda iam parar nela; e um capítulo com todos os
+  códigos danificados não era recuperado.
+- Glossário: um erro fora da lista de regras não impede mais a leitura.
 
 ### Revisão geral (dezembro de 2026)
 

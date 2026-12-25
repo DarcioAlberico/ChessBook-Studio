@@ -16,6 +16,8 @@ pub mod comment;
 pub mod document;
 pub mod entities;
 pub mod glossary;
+pub mod glossary_file;
+pub mod language;
 pub mod literal;
 pub mod markup;
 pub mod notation;

@@ -1416,12 +1416,6 @@ QString MainWindow::ChessSampleGame() const
 // Synchronisation between the document and the board
 // --------------------------------------------------------------------------
 
-//: A move span as the markup contract writes it -- see chessbook/MARKUP.md.
-//: The FEN is the position *after* the move, which is what makes a published
-//: book readable back into a game.
-static const QString FEN_ATTRIBUTE = QStringLiteral("data-fen=\"");
-
-
 void MainWindow::ChessFollowCursor()
 {
     if (!m_ChessDock || !m_ChessDock->isVisible() || m_ChessSyncing) {
@@ -1438,26 +1432,7 @@ void MainWindow::ChessFollowCursor()
         return;
     }
 
-    // The nearest data-fen at or before the cursor, found by searching
-    // *backwards* from the cursor and stopping at the first hit. A forward
-    // sweep of the whole chapter would be correct too, but this runs on every
-    // arrow key: in annotated analysis the previous move is a few hundred
-    // characters back, so the search reads a fraction of the document rather
-    // than all of it. That is the difference between the roadmap's 16 ms
-    // budget and a visible stutter in a 500 KB chapter.
-    const int start = text.lastIndexOf(FEN_ATTRIBUTE, position);
-    if (start < 0) {
-        return;
-    }
-    const int valueStart = start + FEN_ATTRIBUTE.length();
-    const int valueEnd = text.indexOf(QLatin1Char('"'), valueStart);
-    if (valueEnd < 0) {
-        return;   // unterminated attribute: the chapter is mid-edit
-    }
-
-    // The document stores the FEN HTML-escaped; the board wants it raw.
-    const QString found =
-        Utility::DecodeXML(text.mid(valueStart, valueEnd - valueStart));
+    const QString found = ChessRoutines::FenAt(text, position);
     if (found.isEmpty()) {
         return;
     }
@@ -1477,9 +1452,7 @@ void MainWindow::ChessLocateInDocument(const QString &fen)
     if (!tab || fen.isEmpty()) {
         return;
     }
-    const QString text = tab->GetText();
-    // The document stores the FEN HTML-escaped, so the needle has to be too.
-    const int index = text.indexOf(QString("data-fen=\"%1\"").arg(fen.toHtmlEscaped()));
+    const int index = ChessRoutines::FindFen(tab->GetText(), fen);
     if (index < 0) {
         return;
     }

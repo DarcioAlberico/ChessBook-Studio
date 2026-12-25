@@ -6,7 +6,7 @@ use super::glossary::{self, Kind, Rule, rules_from};
 use super::markup::Tree;
 use super::run::{self, Host, Options, Outcome};
 use super::service::{self, Cooldown, Pacer, Request, Service};
-use super::{comment, notation, protect, qa, sentinel};
+use super::{comment, glossary_file, language, notation, protect, qa, sentinel};
 use crate::api::bytes_value;
 use crate::core::game::Game;
 use crate::error::Error;
@@ -39,10 +39,13 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value, Error>> {
     Some(Ok(match function {
         // -- glossary
         "seed_rules" => glossary::seed_rules().map(|rule| rule.to_value()).collect(),
-        "rules_from_entries" => {
-            let scope = args.text("default_scope");
-            let entries = args.list("entries").iter();
-            entries.filter_map(|entry| Some(Rule::from_entry(entry, &scope)?.to_value())).collect()
+        "parse_glossary" => {
+            let rules = glossary_file::parse(&text(), &args.text("default_scope"));
+            return Some(rules.map(|rules| values(&rules)));
+        }
+        "load_glossary" => {
+            let rules = glossary_file::load(&args.text("path"), &args.text("default_scope"));
+            return Some(rules.map(|rules| values(&rules)));
         }
         "format_rules" => json!(glossary::format_rules(&rules(), &args.text("default_scope"))),
         "scope_matches" => json!(glossary::scope_matches(&args.text("scope"), &source, &target)),
@@ -133,6 +136,9 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value, Error>> {
             let document = Document::new(&text, &args.text("language"));
             return Some(document.render(&translated, rendering).map(Value::from));
         }
+        "script_language" => json!(language::from_script(&args.texts("texts"))),
+        "declared_language" => json!(language::declared(&text())),
+        "declare_language" => json!(language::declare(&text(), &args.text("language"))),
         "markup_problem" => {
             let kinds = args.texts("kinds");
             let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();

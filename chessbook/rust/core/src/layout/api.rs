@@ -6,13 +6,17 @@ use super::cache::{self, BuildCache, GameFacts};
 use super::epub::{self, BookFile, Data, EpubBuilder, Files};
 use super::export::{self, Assets};
 use super::indexes::{self, Aliases, IndexEntry};
+use super::package::{self, Payload, Role};
+use super::placeholder::{self, Filled};
+use super::recover;
 use super::templates::{BASE_CSS, ChapterRule, TEMPLATES};
 use super::typeset::{Renderer, TypesetOptions, typeset_game};
-use crate::api::bytes_value;
+use crate::api::{bytes_arg, bytes_value};
 use crate::base64;
 use crate::core::game::{Game, Texts};
 use crate::error::Result;
 use crate::json::{Get, Map, Value, json, text_of};
+use crate::render::svg::RenderOptions;
 
 /// Runs a call; `None` when this area has no such function.
 pub fn call(function: &str, args: &Value) -> Option<Result<Value>> {
@@ -102,6 +106,39 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value>> {
             json!([diagrams.total, diagrams.described])
         }),
 
+        // -- chapters of a book that is open
+        "fill_placeholders" => {
+            let options = RenderOptions::from_value(args.field("options"));
+            placeholder::fill(&args.text("text"), &options)
+                .map(|filled| filled.map_or(Value::Null, filled_value))
+        }
+        "append_diagram" => {
+            let options = RenderOptions::from_value(args.field("options"));
+            placeholder::append(&args.text("text"), &args.text("fen"), &options).map(filled_value)
+        }
+        "is_protected" => Ok(json!(recover::is_protected(&args.text("text")))),
+        "restore_headers" => Ok(json!(recover::restore_headers(&args.text("text")))),
+        "restore_diagrams" => {
+            let redrawn = recover::restore_diagrams(&args.text("text"));
+            Ok(json!({"text": redrawn.text, "placed": redrawn.placed, "css": redrawn.css}))
+        }
+
+        // -- files of a book that is open
+        "file_role" => Ok(json!(Role::of(&args.text("path")).name())),
+        "place_file" => bytes_arg(args, "data").map(|data| {
+            package::place(&args.text("href"), &data).map_or(Value::Null, |file| {
+                json!({
+                    "path": file.path,
+                    "media_type": file.media_type,
+                    "data": payload_value(file.payload),
+                })
+            })
+        }),
+        "import_payload" => bytes_arg(args, "data")
+            .map(|data| payload_value(package::import_payload(&args.text("href"), data))),
+        "safe_id" => Ok(json!(package::manifest_id(&args.text("name")))),
+        "declared_licences" => Ok(json!(package::declared_licences(&args.text("text")))),
+
         // -- exports
         "count_sections" => files_arg(args).map(|files| json!(export::count_sections(&files))),
         "assemble" => files_arg(args).map(|files| {
@@ -121,6 +158,24 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value>> {
 pub(super) fn files_value(files: &Files) -> Value {
     let files = files.iter().map(|(name, data)| (name.clone(), bytes_value(data)));
     Value::Object(files.collect())
+}
+
+fn payload_value(payload: Payload) -> Value {
+    match payload {
+        Payload::Text(text) => text.into(),
+        Payload::Bytes(data) => bytes_value(&data),
+    }
+}
+
+fn filled_value(filled: Filled) -> Value {
+    let drawings: Map<String, Value> =
+        filled.drawings.into_iter().map(|(name, drawing)| (name, drawing.svg.into())).collect();
+    json!({
+        "text": filled.text,
+        "placed": filled.placed,
+        "unreadable": filled.unreadable,
+        "drawings": drawings,
+    })
 }
 
 /// The bytes of a file, which callers may also give as text.

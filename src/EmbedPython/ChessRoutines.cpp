@@ -277,6 +277,35 @@ bool ChessRoutines::HighlightPgn(const QString &line, bool in_comment,
 }
 
 
+QString ChessRoutines::FenAt(const QString &text, int caret)
+{
+    size_t length = 0;
+    uint8_t *fen = sigil_chess_fen_at(reinterpret_cast<const uint16_t *>(text.utf16()),
+                                      size_t(text.size()), size_t(qMax(0, caret)), &length);
+    return Take(fen, length);
+}
+
+
+int ChessRoutines::FindFen(const QString &text, const QString &fen)
+{
+    const QByteArray wanted = fen.toUtf8();
+    size_t at = 0;
+    const bool found = sigil_chess_find_fen(
+        reinterpret_cast<const uint16_t *>(text.utf16()), size_t(text.size()),
+        reinterpret_cast<const uint8_t *>(wanted.constData()), size_t(wanted.size()), &at);
+    return found ? int(at) : -1;
+}
+
+
+QString ChessRoutines::Take(uint8_t *text, size_t length)
+{
+    const QString taken = QString::fromUtf8(reinterpret_cast<const char *>(text),
+                                            qsizetype(length));
+    sigil_chess_free(text, length);
+    return taken;
+}
+
+
 QString ChessRoutines::CallCore(const char *name, const QString &request_json)
 {
     const QByteArray request = request_json.toUtf8();
@@ -285,10 +314,7 @@ QString ChessRoutines::CallCore(const char *name, const QString &request_json)
         reinterpret_cast<const uint8_t *>(name), qstrlen(name),
         reinterpret_cast<const uint8_t *>(request.constData()), size_t(request.size()),
         &length);
-    const QString text = QString::fromUtf8(reinterpret_cast<const char *>(reply),
-                                           qsizetype(length));
-    sigil_chess_free(reply, length);
-    return text;
+    return Take(reply, length);
 }
 
 

@@ -89,6 +89,7 @@ ChessBook Studio  (fork do Sigil)
     ├── render/     svg.py  fontdiag.py  raster.py  profiles/*.json
     ├── vision/     grid.py  segment.py  classify.py  templates.py  repair.py
     ├── layout/     nic.py  templates/*.xhtml  styles/*.css  indexes.py
+    │               chapters.py  package.py   (usados pelos plugins)
     ├── engine/     uci.py  analysis.py            (Fase 6)
     └── project.py  modelo do projeto de livro
 ```
@@ -113,10 +114,12 @@ public:
     QString RenderDiagram(const QString &request_json);
     // ...
 
-    // Sem JSON, sobre o texto do editor, porque rodam a cada tecla
+    // Sem JSON, direto sobre o texto do editor
     static void GameAt(const QString &text, int offset, int *start, int *length);
     static bool HighlightPgn(const QString &line, bool in_comment,
                              const std::function<void(int, int, int)> &mark);
+    static QString FenAt(const QString &text, int caret);
+    static int FindFen(const QString &text, const QString &fen);
 
     // A única que entra no Python: diz o que os plugins conseguem carregar
     QString DiagnosticsInPython();

@@ -20,13 +20,12 @@ Licensed under the GNU General Public License v3 or later.
 import sys
 
 try:
+    from sigil_chess.layout.package import declared_licences, file_role
     from sigil_chess.validate import validate_book
 except ImportError as exc:  # pragma: no cover - installation problem
     print(f"ChessBook core not found: {exc}")
     print("This plugin needs ChessBook Studio, not stock Sigil.")
     raise
-
-PROJECT_HREF = "chess/project.json"
 
 #: Sigil's own severity names happen to match the core's. Mapped explicitly
 #: anyway, so a rename on either side fails here rather than silently
@@ -93,16 +92,10 @@ def _declared_licences(bk):
     project file declares nothing, which is the correct answer for a book that
     was not built by ChessBook Studio.
     """
-    import json
-
     for raw in _project_files(bk):
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8", errors="replace")
-        try:
-            project = json.loads(raw)
-        except ValueError:
-            return []
-        return list((project.get("fonts") or {}).get("licensed") or [])
+        return declared_licences(raw)
     return []
 
 
@@ -112,10 +105,10 @@ def _project_files(bk):
     Import PGN lists it in the manifest; Rebuild writes it outside.
     """
     for manifest_id, _href, _mime in bk.manifest_iter():
-        if bk.id_to_bookpath(manifest_id).endswith(PROJECT_HREF):
+        if file_role(bk.id_to_bookpath(manifest_id)) == "project":
             yield bk.readfile(manifest_id)
     for book_href in getattr(bk, "other_iter", list)():
-        if book_href.endswith(PROJECT_HREF):
+        if file_role(book_href) == "project":
             yield bk.readotherfile(book_href)
 
 

@@ -61,6 +61,17 @@ bool sigil_chess_pgn_highlight(const uint16_t *line, size_t len, bool in_comment
                                             size_t length, int kind),
                                void *context);
 
+/*
+ * The last position a chapter writes in `data-fen` at or before `caret`, as
+ * UTF-8, or an empty text. It goes back to sigil_chess_free with its length.
+ */
+uint8_t *sigil_chess_fen_at(const uint16_t *text, size_t len, size_t caret,
+                            size_t *fen_len);
+
+/* Whether a chapter writes `fen`, given as UTF-8, and where it first does. */
+bool sigil_chess_find_fen(const uint16_t *text, size_t len,
+                          const uint8_t *fen, size_t fen_len, size_t *at);
+
 #ifdef __cplusplus
 }
 #endif

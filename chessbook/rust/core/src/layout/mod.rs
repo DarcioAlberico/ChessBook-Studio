@@ -9,7 +9,11 @@ pub mod epub;
 pub mod export;
 pub mod figure;
 pub mod indexes;
+pub mod locate;
+pub mod package;
+pub mod placeholder;
 pub mod prose;
+pub mod recover;
 pub mod templates;
 pub mod typeset;
 

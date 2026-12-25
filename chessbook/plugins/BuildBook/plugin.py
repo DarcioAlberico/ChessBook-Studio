@@ -24,28 +24,22 @@ Licensed under the GNU General Public License v3 or later.
 
 import json
 import os
-import re
 import sys
-from html import escape as html_escape
-from urllib.parse import quote
 
 try:
     from sigil_chess.core.pgn import read_pgn_bytes, read_pgn_file
-    from sigil_chess.core.translation import (
-        decode_header,
-        extract_snapshots,
-        restore_game,
-    )
+    from sigil_chess.core.translation import restore_game
     from sigil_chess.layout.book import BookSpec, build
     from sigil_chess.layout.cache import BuildCache
+    from sigil_chess.layout.chapters import (
+        is_protected,
+        restore_diagrams,
+        restore_headers,
+    )
     from sigil_chess.layout.indexes import INDEX_KINDS
+    from sigil_chess.layout.package import file_role, place_file, safe_id
     from sigil_chess.layout.templates import TEMPLATES, available_templates
     from sigil_chess.plugin_ui import ask_for_pgn
-    from sigil_chess.render.fontdiag import (
-        FontDiagramOptions,
-        css_for_profile,
-        render_font_diagram,
-    )
 except ImportError as exc:  # pragma: no cover - installation problem
     print(f"ChessBook core not found: {exc}")
     print("This plugin needs ChessBook Studio, not stock Sigil.")
@@ -53,23 +47,10 @@ except ImportError as exc:  # pragma: no cover - installation problem
 
 PROJECT_HREF = "chess/project.json"
 GAMES_PREFIX = "chess/games/"
-#: A game source, wherever the OPF's folder puts it.
-GAMES_RE = re.compile(r"(?:^|/)chess/games/[^/]+\.pgn$", re.IGNORECASE)
-
-#: Files this plugin owns and may delete on a rebuild. Everything else in the
-#: book belongs to the author.
-GENERATED_TEXT = re.compile(r"^(chapter_\d+|index_[a-z]+)\.xhtml$")
-GENERATED_IMAGE = re.compile(r"^dg_[0-9a-f]+\.svg$")
-GENERATED_STYLE = "chessbook.css"
+XHTML_SUFFIXES = (".xhtml", ".html", ".htm")
 
 CACHE_NAME = "buildcache.json"
 MAX_REPORTED_ISSUES = 25
-# Stop before a second marker.  Some translation tools concatenate adjacent
-# protected values, e.g. ``CBH1_<event>CBH1_<site>``.
-PROTECTED_TOKEN = re.compile(
-    r"(?:CBH1_|CBH2_)[A-Za-z0-9_-]+?"
-    r"(?=(?:CBH1_|CBH2_)|[^A-Za-z0-9_-]|$)"
-)
 
 
 def run(bk):
@@ -170,7 +151,7 @@ def _load_project(bk):
     A project file that does not parse is reported and ignored rather than
     fatal: the author can still rebuild with defaults and fix the file after.
     """
-    found = _find(bk, PROJECT_HREF)
+    found = next((item for item in _files(bk) if file_role(item[0]) == "project"), None)
     if found is None:
         return BookSpec(), "defaults (no project.json in this book)"
     try:
@@ -194,14 +175,6 @@ def _files(bk):
     return sorted(found, key=lambda item: item[0])
 
 
-def _find(bk, suffix):
-    """The file at *suffix* below any folder, or None."""
-    for item in _files(bk):
-        if item[0] == suffix or item[0].endswith("/" + suffix):
-            return item
-    return None
-
-
 def _read(bk, item):
     path, ident = item
     return bk.readotherfile(path) if ident is None else bk.readfile(ident)
@@ -211,7 +184,7 @@ def _game_sources(bk):
     """``[(file, contents as bytes)]`` for every PGN the book carries."""
     sources = []
     for item in _files(bk):
-        if not GAMES_RE.search(item[0]):
+        if file_role(item[0]) != "games":
             continue
         try:
             data = _read(bk, item)
@@ -256,11 +229,8 @@ def _retire_sources(bk, sources, lossy, result):
     second copy of every game. A file the parser could not read in full is kept
     under another name, because what it could not read is nowhere else.
     """
-    written = {
-        relative
-        for relative in (_strip_container(href) for href in result.files)
-        if relative and GAMES_RE.search(relative)
-    }
+    built = (place_file(href, b"") for href in result.files)
+    written = {file.path for file in built if file and file_role(file.path) == "games"}
     if not written:  # the book keeps no source, so nothing replaces these
         return
     for item, data in sources:
@@ -293,170 +263,52 @@ def _other_files(bk):
         return []
 
 
-def _has_embedded_pgn(bk):
-    return any(
-        href.startswith(GAMES_PREFIX) and href.lower().endswith(".pgn")
-        for href in _other_files(bk)
-    )
-
-
-def _has_protected_xhtml(bk):
-    for ident, href in bk.text_iter():
-        if not href.lower().endswith((".xhtml", ".html", ".htm")):
-            continue
-        try:
-            text = bk.readfile(ident)
-        except Exception:
-            continue
-        if isinstance(text, bytes):
-            text = text.decode("utf-8", errors="replace")
-        if PROTECTED_TOKEN.search(text) or extract_snapshots(text):
-            return True
-    return False
-
-
-def _recover_protected_xhtml(bk):
-    """Restore visible CBH1 header tokens when the source PGN was removed.
-
-    Translation services can leave a generated book with its protected header
-    values in the XHTML while removing the ``chess/`` source folder.  That
-    book cannot be typeset again, but the reversible tokens are still enough
-    to recover the displayed metadata without touching editorial prose.
-    """
-    recovered = 0
+def _chapters(bk):
+    """``(manifest id, text)`` of every chapter that can be read."""
     for ident, href in list(bk.text_iter()):
-        if not href.lower().endswith((".xhtml", ".html", ".htm")):
+        if not href.lower().endswith(XHTML_SUFFIXES):
             continue
         try:
             text = bk.readfile(ident)
         except Exception as exc:
-            print(f"Could not read {href} during header recovery: {exc}")
+            print(f"Could not read {href}: {exc}")
             continue
-        if isinstance(text, bytes):
-            text = text.decode("utf-8", errors="replace")
-        snapshots = extract_snapshots(text)
-        if snapshots:
-            text = _restore_snapshot_markup(text, snapshots[0])
+        yield ident, text.decode("utf-8", errors="replace") if isinstance(text, bytes) else text
 
-        changed = 0
 
-        def replace(match):
-            nonlocal changed
-            token = match.group(0)
-            restored = decode_header(token)
-            if restored != token:
-                changed += 1
-            # Header values are inserted into XHTML text nodes.  A decoded
-            # ampersand or angle bracket must be serialized as an entity or
-            # Sigil's XML validator will reject the chapter.
-            return html_escape(restored, quote=False)
+def _has_protected_xhtml(bk):
+    return any(is_protected(text) for _ident, text in _chapters(bk))
 
-        restored_text = PROTECTED_TOKEN.sub(replace, text)
-        if changed:
-            bk.writefile(ident, restored_text)
-            recovered += changed
+
+def _recover_protected_xhtml(bk):
+    """Restore the protected headers when the source PGN was removed.
+
+    Translation services can leave a generated book with its protected header
+    values in the XHTML while removing the ``chess/`` source folder.  That
+    book cannot be typeset again, but what it hides is still enough to recover
+    the displayed metadata without touching editorial prose.
+    """
+    recovered = 0
+    for ident, text in _chapters(bk):
+        text, restored = restore_headers(text)
+        if restored:
+            bk.writefile(ident, text)
+            recovered += restored
     return recovered
-
-
-def _restore_snapshot_markup(text, snapshot):
-    """Restore the semantic header spans from a valid SVG snapshot."""
-    headers = snapshot.get("headers") or {}
-    fields = (
-        ("cb-white", "White", "cb-name"),
-        ("cb-black", "Black", "cb-name"),
-        ("cb-white", "WhiteElo", "cb-elo"),
-        ("cb-black", "BlackElo", "cb-elo"),
-        ("cb-event-name", "Event", "cb-event-name"),
-        ("cb-site", "Site", "cb-site"),
-        ("cb-round", "Round", "cb-round"),
-        ("cb-date", "Date", "cb-date"),
-    )
-    for _outer_class, header, inner_class in fields:
-        value = headers.get(header)
-        if value is None:
-            continue
-        pattern = re.compile(
-            rf'(<p\b[^>]*class="[^"]*\b{re.escape(_outer_class)}\b[^"]*"[^>]*>.*?'
-            rf'<(?:span|time)\b[^>]*class="[^"]*\b{re.escape(inner_class)}\b[^"]*"[^>]*>).*?'
-            rf'(</(?:span|time)>)',
-            re.DOTALL,
-        )
-        text = pattern.sub(
-            lambda match, value=value: (
-                match.group(1) + html_escape(str(value), quote=False) + match.group(2)
-            ),
-            text,
-            count=1,
-        )
-    return text
 
 
 def _recover_diagrams_from_xhtml(bk):
     """Insert one Chess Merida diagram below each header using existing FEN."""
     recovered = 0
-    font_added = False
-    css_added = False
-    section_re = re.compile(r'(<section class="cb-game"[^>]*>.*?</section>)', re.DOTALL)
-    fen_re = re.compile(r'data-fen="([^"]+)"')
-    for ident, href in list(bk.text_iter()):
-        if not href.lower().endswith((".xhtml", ".html", ".htm")):
+    for ident, text in _chapters(bk):
+        chapter = restore_diagrams(text)
+        if not chapter.placed:
             continue
-        try:
-            text = bk.readfile(ident)
-        except Exception as exc:
-            print(f"Could not read {href} during diagram recovery: {exc}")
-            continue
-        if isinstance(text, bytes):
-            text = text.decode("utf-8", errors="replace")
-        changed = False
-
-        def replace_section(match):
-            nonlocal recovered, changed
-            section = match.group(1)
-            header_end = section.find("</header>")
-            if header_end < 0 or "cb-diagram" in section:
-                return section
-            fen_match = fen_re.search(section, header_end + len("</header>"))
-            if fen_match:
-                fen = fen_match.group(1)
-            else:
-                snapshots = extract_snapshots(section)
-                fen = snapshots[0].get("start_fen") if snapshots else None
-            if not fen:
-                return section
-            try:
-                result = render_font_diagram(
-                    fen,
-                    FontDiagramOptions(profile="chessmerida", border="thin"),
-                )
-            except (TypeError, ValueError):
-                return section
-            nonlocal font_added, css_added
-            if not font_added:
-                font_added = _add_chessmerida_font(bk)
-                css_added = _add_chessmerida_css(bk, result)
-            stm = "b" if " b " in result.fen else "w"
-            lichess_fen = result.fen.replace(" ", "_")
-            lichess_url = (
-                "https://lichess.org/analysis/"
-                + quote(lichess_fen, safe="/_-." )
-            )
-            figure = (
-                f'<figure class="cb-diagram" data-fen="{html_escape(result.fen)}" '
-                f'data-stm="{stm}" data-mode="font">{result.to_xhtml()}'
-                '<figcaption class="cb-diagram-caption"><span '
-                'class="cb-stm-marker" aria-label="Side to move"></span>'
-                "</figcaption></figure>\n"
-                f'<p class="cb-lichess-link"><a href="{lichess_url}" '
-                'rel="external">Analisar esta posição no Lichess</a></p>\n'
-            )
-            changed = True
-            recovered += 1
-            return section[: header_end + len("</header>")] + "\n" + figure + section[header_end + len("</header>") :]
-
-        restored = section_re.sub(replace_section, text)
-        if changed:
-            bk.writefile(ident, restored)
+        if not recovered:
+            _add_chessmerida_font(bk)
+            _add_chessmerida_css(bk, chapter.css)
+        bk.writefile(ident, chapter.text)
+        recovered += chapter.placed
     return recovered
 
 
@@ -481,14 +333,9 @@ def _add_chessmerida_font(bk):
     return False
 
 
-def _add_chessmerida_css(bk, result):
-    css = css_for_profile(
-        result.profile,
-        font_href="../Fonts/chessmerida.ttf",
-        border="thin",
-    )
+def _add_chessmerida_css(bk, css):
     for ident, href in bk.css_iter():
-        if os.path.basename(href) != "chessbook.css":
+        if file_role(href) != "generated":
             continue
         try:
             current = bk.readfile(ident)
@@ -516,24 +363,17 @@ def _add_chessmerida_css(bk, result):
 def _remove_generated(bk):
     """Delete the files a previous build wrote. Returns how many went.
 
-    Matching is by basename against the patterns this plugin produces, so a
-    chapter the author wrote by hand and called ``preface.xhtml`` survives, and
-    so does an image they added. A diagram that is still needed is written
-    again immediately afterwards under the same content-addressed name.
+    Matching is by the names a build gives, so a chapter the author wrote by
+    hand and called ``preface.xhtml`` survives, and so does an image they added.
+    A diagram that is still needed is written again immediately afterwards under
+    the same content-addressed name.
     """
     removed = 0
-    for ident, href in list(bk.text_iter()):
-        if GENERATED_TEXT.match(os.path.basename(href)):
-            bk.deletefile(ident)
-            removed += 1
-    for ident, href in list(bk.image_iter()):
-        if GENERATED_IMAGE.match(os.path.basename(href)):
-            bk.deletefile(ident)
-            removed += 1
-    for ident, href in list(bk.css_iter()):
-        if os.path.basename(href) == GENERATED_STYLE:
-            bk.deletefile(ident)
-            removed += 1
+    for listed in (bk.text_iter, bk.image_iter, bk.css_iter):
+        for ident, href in list(listed()):
+            if file_role(href) == "generated":
+                bk.deletefile(ident)
+                removed += 1
     return removed
 
 
@@ -555,50 +395,33 @@ def _write(bk, result):
             if ident is not None:
                 folder = path[:at]
     for book_href in sorted(result.files):
-        data = result.files[book_href]
-        relative = _strip_container(book_href)
-        if relative is None:
+        file = place_file(book_href, result.files[book_href])
+        if file is None:
             continue
-        basename = os.path.basename(relative)
-        existing = held.get(relative)
+        basename = os.path.basename(file.path)
+        existing = held.get(file.path)
 
-        if relative.startswith("Text/") or relative.startswith("Styles/") \
-                or relative.startswith("Images/") or relative.startswith("Fonts/"):
-            mime = _mime_for(basename)
-            if mime is None:
-                continue
+        if file.media_type is not None:
             # A font is not deleted beforehand -- the author may use it too --
             # so a rebuild replaces the one that is there.
-            font = bk.basename_to_id(basename) if relative.startswith("Fonts/") else None
+            font = bk.basename_to_id(basename) if file.path.startswith("Fonts/") else None
             if font is None:
-                bk.addfile(_ident_for(basename), basename, _as_text(data, mime), mime)
+                bk.addfile(safe_id(basename), basename, file.data, file.media_type)
             else:
-                bk.writefile(font, _as_text(data, mime))
+                bk.writefile(font, file.data)
         elif existing and existing[1] is not None:
-            bk.writefile(existing[1], _as_text(data, "text/plain"))
+            bk.writefile(existing[1], file.data)
         elif folder is not None and not existing:
             mime = (
                 "application/x-chess-pgn" if basename.endswith(".pgn")
                 else "application/json"
             )
-            bk.addbookpath(
-                _ident_for(basename), folder + relative, _as_text(data, mime), mime
-            )
+            bk.addbookpath(safe_id(basename), folder + file.path, file.data, mime)
         else:
             # chess/games/*.pgn and chess/project.json
-            _replace_other(bk, existing[0] if existing else relative, data)
+            _replace_other(bk, existing[0] if existing else file.path, file.data)
         written += 1
     return written
-
-
-def _strip_container(book_href):
-    """Drop the OPF directory prefix, and skip the files Sigil owns."""
-    parts = book_href.split("/")
-    if parts[0] == "META-INF" or parts[-1] in ("content.opf", "nav.xhtml", "mimetype"):
-        return None
-    if parts[0] == "OEBPS":
-        parts = parts[1:]
-    return "/".join(parts) if parts else None
 
 
 def _replace_other(bk, book_href, data):
@@ -610,47 +433,12 @@ def _replace_other(bk, book_href, data):
     """
     import contextlib
 
-    payload = _as_text(data, "text/plain")
     try:
-        bk.writeotherfile(book_href, payload)
+        bk.writeotherfile(book_href, data)
     except Exception:
         with contextlib.suppress(Exception):
             bk.deleteotherfile(book_href)
-        bk.addotherfile(book_href, payload)
-
-
-def _as_text(data, mime):
-    """Sigil wants text for text media types and bytes for the rest."""
-    binary = mime.startswith("font/") or mime.startswith("application/font")
-    if binary:
-        return data if isinstance(data, bytes) else data.encode("utf-8")
-    text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
-    # Keep XML/XHTML ASCII-only at the Sigil API boundary.  Numeric character
-    # references render identically, but cannot be mis-decoded by an older
-    # plugin bridge or Windows locale.
-    if mime in {"application/xhtml+xml", "image/svg+xml", "application/xml"}:
-        return text.encode("ascii", errors="xmlcharrefreplace").decode("ascii")
-    return text
-
-
-_MIMES = {
-    ".xhtml": "application/xhtml+xml",
-    ".css": "text/css",
-    ".svg": "image/svg+xml",
-    ".ttf": "font/ttf",
-    ".otf": "font/otf",
-    ".woff": "font/woff",
-    ".woff2": "font/woff2",
-}
-
-
-def _mime_for(basename):
-    return _MIMES.get(os.path.splitext(basename)[1].lower())
-
-
-def _ident_for(basename):
-    """A manifest id from a filename, since ids may not contain a dot."""
-    return re.sub(r"[^A-Za-z0-9_-]", "_", basename)
+        bk.addotherfile(book_href, data)
 
 
 # --------------------------------------------------------------------------

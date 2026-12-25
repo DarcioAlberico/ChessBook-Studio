@@ -14,8 +14,7 @@ Three kinds of rule, applied at three moments::
                 the translation, which is the sign the service left the term
                 untranslated
 
-The file format is Python literals, read with :func:`ast.literal_eval` and
-never executed. Each rule is a tuple of two to five fields, and a field is
+The file format is Python literals, read by the core and never executed. Each rule is a tuple of two to five fields, and a field is
 only written when it has something to say::
 
     escopo = 'pt'                              # file default (optional)
@@ -40,7 +39,6 @@ other and the outcome no longer depends on the order they were typed in.
 
 from __future__ import annotations
 
-import ast
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -74,12 +72,6 @@ class GlossaryError(ValueError):
 
 KINDS = ("cleanup", "automatic", "suggestion")
 SQUARE_PLACEHOLDER = "@casa@"
-
-# The names a glossary file may use for its list and its default scope.  The
-# accented spelling is the one older files were written with, and a file is
-# something people keep for years.
-_RULES_VARIABLES = {"substituições", "substituicoes", "rules"}
-_SCOPE_VARIABLES = {"escopo", "escopo_padrao", "scope", "default_scope"}
 
 
 @dataclass(frozen=True)
@@ -117,61 +109,23 @@ def scope_matches(scope: str, source: str | None = None, target: str | None = No
 def parse_rules(text: str, *, default_scope: str = "") -> list[Rule]:
     """Read the rules from a glossary file's *text*.
 
-    Raises :class:`GlossaryError` when the file is not a list at all; a single
-    malformed entry is skipped, because one bad line must not take the other
-    thousand with it.
+    Raises :class:`GlossaryError` when there is no list, or it cannot be read; a
+    single malformed entry is skipped, because one bad line must not take the
+    other thousand with it.
     """
-    try:
-        module = ast.parse(text)
-    except SyntaxError as exc:
-        raise GlossaryError(f"glossary is not valid Python literal syntax: {exc}") from exc
-
-    entries = None
-    for node in module.body:
-        if not isinstance(node, ast.Assign):
-            continue
-        names = {target.id for target in node.targets if isinstance(target, ast.Name)}
-        try:
-            value = ast.literal_eval(node.value)
-        except (ValueError, SyntaxError):
-            continue
-        if names & _SCOPE_VARIABLES:
-            default_scope = str(value or "")
-        elif names & _RULES_VARIABLES:
-            entries = value
-    if entries is None:
-        raise GlossaryError("glossary has no `substituicoes = [...]` list")
-    if not isinstance(entries, (list, tuple)):
-        raise GlossaryError("`substituicoes` must be a list of tuples")
-
-    fields = [
-        # An empty pattern or kind counts as absent, whatever its type.
-        [_plain(field) if field or index not in (0, 2) else None for index, field in enumerate(item)]
-        for item in entries
-        if isinstance(item, (list, tuple))
-    ]
-    return _rules(
-        call("translate.rules_from_entries", {"entries": fields, "default_scope": default_scope})
-    )
-
-
-def _plain(field: object) -> object:
-    """A field as the core takes it; anything unusual counts as it prints."""
-    if isinstance(field, int):
-        return field if field.bit_length() < 64 else str(field)
-    return field if field is None or isinstance(field, (str, float)) else str(field)
+    return _read_rules("parse_glossary", text=text, default_scope=default_scope)
 
 
 def load_rules(path: str, *, default_scope: str = "") -> list[Rule]:
     """Read a glossary file; a missing file is an empty glossary."""
+    return _read_rules("load_glossary", path=path, default_scope=default_scope)
+
+
+def _read_rules(function: str, **question: str) -> list[Rule]:
     try:
-        with open(path, encoding="utf-8-sig") as handle:
-            text = handle.read()
-    except FileNotFoundError:
-        return []
-    except UnicodeDecodeError as exc:
-        raise GlossaryError(f"o arquivo não está em UTF-8 ({exc})") from exc
-    return parse_rules(text, default_scope=default_scope)
+        return _rules(call(f"translate.{function}", question))
+    except ValueError as exc:
+        raise GlossaryError(str(exc)) from exc
 
 
 def format_rules(rules: Iterable[Rule], *, default_scope: str = "") -> str:

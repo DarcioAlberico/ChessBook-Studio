@@ -77,9 +77,13 @@ e uma nota no changelog.
   `translate_texts` perde os parâmetros `protect`, `restore` e `check`, que só
   `translate_documents` usava; hoje os dois são modos da mesma execução em Rust.
 - **O que fica em Python:** a conexão com os serviços de tradução, a memória em
-  SQLite, a gravação do `.epub` e a leitura do glossário, cujo formato são
-  literais do próprio Python. O Rust decide o que pedir, quando repetir e quando
-  desistir; o Python faz o pedido.
+  SQLite e a gravação do `.epub`. O Rust decide o que pedir, quando repetir e
+  quando desistir; o Python faz o pedido. Dos plugins, ficam as janelas e a
+  conversa com o Sigil (`bk`): o que muda no texto de um capítulo, e o que é de
+  quem entre os arquivos do livro, é do Rust.
+- **Glossário:** o arquivo continua escrito como literais do Python, mas quem o
+  lê é o Rust (`translate/glossary_file.rs`). Só a lista de regras e o escopo
+  são lidos; um erro no resto do arquivo não o recusa mais.
 - **Consequência:** compilar o programa ou testar o núcleo exige o Rust; ver
   [BUILD.md](BUILD.md).
 
@@ -90,8 +94,8 @@ e uma nota no changelog.
   (`chessbook/rust/capi`), em vez de passar pelo Python embutido. A lógica que
   ainda estava nas janelas em C++ foi para o Rust: onde uma partida começa e
   termina no PGN, realce de sintaxe, lista de lances, filtros de importação,
-  página de amostra, título do livro, triagem da análise e troca de imagens por
-  diagramas.
+  página de amostra, título do livro, triagem da análise, troca de imagens por
+  diagramas e a posição que o capítulo mostra onde está o cursor.
 - **O que fica em C++:** janelas, pintura, mouse, teclado e textos traduzíveis,
   que são Qt, e todo o Sigil original. Reescrever o Sigil em Rust encerraria o
   rebase com o upstream, que é a estratégia deste fork.
