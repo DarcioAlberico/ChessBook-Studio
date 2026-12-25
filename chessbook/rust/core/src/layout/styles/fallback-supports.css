@@ -1,0 +1,9 @@
+
+@supports (font-variant-ligatures: none) {
+    .cb-diagram[data-mode="font-with-svg-fallback"] .cb-font-board {
+        display: block;
+    }
+    .cb-diagram[data-mode="font-with-svg-fallback"] .cb-svg-fallback {
+        display: none;
+    }
+}

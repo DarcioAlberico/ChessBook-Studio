@@ -1,0 +1,8 @@
+
+/* The SVG shows and the font board is hidden. This is where a book stops
+   unless a chess font was embedded and the reader is modern enough to be
+   handed it by the rule that follows -- which is not always written. */
+.cb-diagram[data-mode="font-with-svg-fallback"] .cb-font-board { display: none; }
+.cb-diagram[data-mode="font-with-svg-fallback"] .cb-svg-fallback {
+    display: block; margin: 0 auto;
+}

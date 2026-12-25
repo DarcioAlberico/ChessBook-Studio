@@ -144,14 +144,13 @@ def _assert_engine_gone(pid_file: Path, before: set[threading.Thread]) -> None:
 
 
 @pytest.mark.parametrize("flag", ["--hang-on-go", "--silent-on-go"])
-def test_a_hung_search_leaves_no_engine_behind(tmp_path, monkeypatch, flag):
-    monkeypatch.setattr(uci, "REPLY_TIMEOUT", 1.0)
+def test_a_hung_search_leaves_no_engine_behind(tmp_path, flag):
     pid_file = tmp_path / "pid"
     before = set(threading.enumerate())
 
     reply = call(
         bridge.engine_analyse_json,
-        {"fen": START, "limit": {"movetime_ms": 100},
+        {"fen": START, "limit": {"movetime_ms": 100}, "reply_timeout": 1.0,
          "options": options(flag, "--pid-file", str(pid_file))},
     )
     bridge.engine_close_json()

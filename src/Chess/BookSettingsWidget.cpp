@@ -295,7 +295,7 @@ void BookSettingsWidget::BuildUi()
 void BookSettingsWidget::LoadOptions()
 {
     ChessRoutines routines;
-    const QString reply = routines.BookOptionsInPython(QStringLiteral("{}"));
+    const QString reply = routines.BookOptions(QStringLiteral("{}"));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         // Every list stays empty and the caller can say so. Filling them with
         // guesses would offer a template the core does not have and fail at

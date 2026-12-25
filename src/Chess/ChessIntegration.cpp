@@ -43,7 +43,6 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
-#include <QRegularExpression>
 #include <QStatusBar>
 #include <QTextCursor>
 #include <QTimer>
@@ -267,7 +266,7 @@ void MainWindow::ChessRefreshEngine()
     request["probe_all"] = settings.path.isEmpty();
 
     ChessRoutines routines;
-    const QString reply = routines.EngineStatusInPython(
+    const QString reply = routines.EngineStatus(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
 
     bool available = false;
@@ -332,7 +331,7 @@ QJsonObject MainWindow::ChessGameToAnalyse(PgnTab **source, int *start, int *len
             request["text"] = text;
 
             ChessRoutines routines;
-            const QString reply = routines.ParsePgnInPython(
+            const QString reply = routines.ParsePgn(
                 QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
             if (ChessRoutines::ReplyIsOk(reply)) {
                 const QJsonObject report =
@@ -407,13 +406,7 @@ void MainWindow::ChessAnalyseGame()
         return;
     }
 
-    // Each accepted suggestion goes through the same tree edit the move list
-    // uses, one at a time, feeding the edited game back in. Paths are stable
-    // across a NAG change -- it does not restructure anything -- so they do
-    // not have to be recomputed between steps.
-    QJsonObject edited = game;
-    int applied = 0;
-    ChessRoutines routines;
+    QJsonArray changes;
     foreach (const GameAnalysisDialog::NagChange &change, accepted) {
         QJsonArray path;
         foreach (int step, change.path) {
@@ -423,51 +416,38 @@ void MainWindow::ChessAnalyseGame()
         foreach (int nag, change.nags) {
             nags.append(nag);
         }
+        QJsonObject entry;
+        entry["path"] = path;
+        entry["nags"] = nags;
+        changes.append(entry);
+    }
 
+    int applied = 0;
+    QJsonObject annotated;
+    if (!changes.isEmpty()) {
         QJsonObject request;
-        request["game"] = edited;
-        request["operation"] = "nags";
-        request["path"] = path;
-        request["nags"] = nags;
+        request["game"] = game;
+        request["changes"] = changes;
 
-        const QString reply = routines.EditGameInPython(
-            QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
-        if (!ChessRoutines::ReplyIsOk(reply)) {
-            continue;
-        }
-        const QJsonObject result =
-            ChessRoutines::ReplyObject(reply).value("result").toObject();
-        if (!result.value("ok").toBool(false)) {
-            continue;
-        }
-        edited = result.value("game").toObject();
-        ++applied;
+        ChessRoutines routines;
+        annotated = ChessRoutines::ReplyObject(routines.AnnotateGame(
+            QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))));
+        applied = annotated.value("applied").toInt();
     }
 
     if (applied > 0) {
         // The board and the move tree, so the annotations are there to look at.
-        m_ChessDock->setGame(edited);
+        m_ChessDock->setGame(annotated.value("game").toObject());
 
         // And back into the file, when the game came from one. Without this the
         // annotations live in a panel until the window closes, which is not
         // what anybody means by "apply".
-        if (source && gameLength > 0) {
-            QJsonObject request;
-            request["game"] = edited;
-
-            const QString reply = routines.GameToPgnInPython(
-                QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
-            if (ChessRoutines::ReplyIsOk(reply)) {
-                const QString pgn =
-                    ChessRoutines::ReplyObject(reply).value("pgn").toString();
-                if (!pgn.isEmpty()) {
-                    // The trailing blank line the original had, so the games in
-                    // the file stay separated by one and the next analysis finds
-                    // the same boundaries.
-                    source->replaceRange(gameStart, gameLength,
-                                         pgn.trimmed() + QLatin1String("\n\n"));
-                }
-            }
+        const QString pgn = annotated.value("pgn").toString().trimmed();
+        if (source && gameLength > 0 && !pgn.isEmpty()) {
+            // The trailing blank line the original had, so the games in the
+            // file stay separated by one and the next analysis finds the same
+            // boundaries.
+            source->replaceRange(gameStart, gameLength, pgn + QLatin1String("\n\n"));
         }
     }
 
@@ -601,23 +581,25 @@ QString MainWindow::ChessAddDiagramFile(const QString &svg, const QString &cache
 }
 
 
-/** The markup contract's figure for *diagram*, linked from *document*. */
-QString MainWindow::ChessFigure(const ChessDiagram &diagram, const Resource *document) const
+/** What the core needs to show *diagram* in *document*. */
+QJsonObject MainWindow::ChessDrawing(const ChessDiagram &diagram, const Resource *document) const
 {
-    // One arg() call: the values are not scanned for more place markers.
-    return QString(
-        "<figure class=\"cb-diagram\" data-fen=\"%1\" data-mode=\"svg\">%2</figure>")
-        .arg(diagram.fen.toHtmlEscaped(), ChessDiagramImage(diagram, document));
+    QJsonObject drawing;
+    drawing["fen"] = diagram.fen;
+    drawing["alt_text"] = diagram.altText;
+    drawing["href"] = Utility::URLEncodePath(Utility::buildRelativePath(
+        document->GetRelativePath(), diagram.bookpath));
+    return drawing;
 }
 
 
-QString MainWindow::ChessDiagramImage(const ChessDiagram &diagram,
-                                      const Resource *document) const
+/** The markup contract's figure for *diagram*, linked from *document*. */
+QString MainWindow::ChessFigure(const ChessDiagram &diagram, const Resource *document) const
 {
-    const QString href = Utility::URLEncodePath(Utility::buildRelativePath(
-        document->GetRelativePath(), diagram.bookpath));
-    return QString("<img class=\"cb-svg\" src=\"%1\" alt=\"%2\"/>")
-        .arg(href.toHtmlEscaped(), diagram.altText.toHtmlEscaped());
+    ChessRoutines routines;
+    const QString reply = routines.DiagramFigure(QString::fromUtf8(
+        QJsonDocument(ChessDrawing(diagram, document)).toJson(QJsonDocument::Compact)));
+    return ChessRoutines::ReplyObject(reply).value("figure").toString();
 }
 
 
@@ -631,7 +613,7 @@ MainWindow::ChessDiagram MainWindow::ChessDiagramFor(const QString &fen)
     request["fen"] = fen;
 
     ChessRoutines routines;
-    const QString reply = routines.RenderDiagramInPython(
+    const QString reply = routines.RenderDiagram(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         return diagram;
@@ -691,34 +673,19 @@ int MainWindow::ChessInsertAnalysisDiagrams(const QStringList &fens)
         tab->InsertFile(figures.join(QChar('\n')));
         return figures.size();
     }
-    QString text = chosen->GetText();
-    const qsizetype end = text.lastIndexOf(QLatin1String("</body>"), -1, Qt::CaseInsensitive);
-    if (end < 0) {
+    QJsonObject request;
+    request["text"] = chosen->GetText();
+    request["markup"] = figures.join(QChar('\n'));
+
+    ChessRoutines routines;
+    const QString reply = routines.AppendToBody(
+        QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
+    if (!ChessRoutines::ReplyIsOk(reply)) {
         return 0;
     }
-    chosen->SetText(text.insert(end, figures.join(QChar('\n')) + QChar('\n')));
+    chosen->SetText(ChessRoutines::ReplyObject(reply).value("text").toString());
     m_Book->SetModified();
     return figures.size();
-}
-
-
-/**
- * Replace every match by *replacement*, keeping what group 1 captured.
- *
- * QString::replace would read a backslash in the alt text as a reference, and
- * several images in one paragraph need the paragraph's start matched afresh.
- */
-static void ReplaceLiterally(QString *text, const QRegularExpression &pattern,
-                             const QString &replacement)
-{
-    qsizetype from = 0;
-    QRegularExpressionMatch match;
-    while ((match = pattern.match(*text, from)).hasMatch()) {
-        const QString kept = match.captured(1);
-        text->replace(match.capturedStart(), match.capturedLength(), kept + replacement);
-        from = kept.isEmpty() ? match.capturedStart() + replacement.size()
-                              : match.capturedStart();
-    }
 }
 
 
@@ -745,40 +712,17 @@ int MainWindow::ChessReplaceImageWithDiagram(const QString &imageBookPath,
         return 0;
     }
 
-    // Any <img> whose src is this file, however the document spells the path to
-    // it. Matching on the name rather than the whole path is what makes this
-    // work across documents at different depths; the name has to be whole,
-    // though, or "1.png" would claim "11.png" too.
-    const QString image =
-        QString("<img\\b[^>]*\\bsrc\\s*=\\s*[\"'](?:[^\"']*/)?(?:%1|%2)[\"'][^>]*>")
-            .arg(QRegularExpression::escape(rasterName),
-                 QRegularExpression::escape(Utility::URLEncodePath(rasterName)));
-    // A figure is not allowed inside a paragraph. One that only held the image
-    // is replaced with it, unless it has an id something may link to; there,
-    // and in the middle of a sentence, the image stays an image, pointing at
-    // the new drawing.
-    const QRegularExpression alone(
-        QString("<p\\b(?![^>]*\\sid\\s*=)[^>]*>\\s*%1\\s*</p>").arg(image),
-        QRegularExpression::CaseInsensitiveOption);
-    const QRegularExpression inside(
-        QString("(<p\\b[^>]*>(?:(?!</p>).)*?)%1").arg(image),
-        QRegularExpression::CaseInsensitiveOption |
-            QRegularExpression::DotMatchesEverythingOption);
-    const QRegularExpression loose(image, QRegularExpression::CaseInsensitiveOption);
-
     int rewritten = 0;
+    ChessRoutines routines;
     for (HTMLResource *html : m_Book->GetHTMLResources()) {
-        const QString before = html->GetText();
-        const QString figure = ChessFigure(diagram, html);
-        const QString inlineImage = ChessDiagramImage(diagram, html).replace(
-            QLatin1String("<img "),
-            QString("<img data-fen=\"%1\" ").arg(diagram.fen.toHtmlEscaped()));
-        QString after = before;
-        ReplaceLiterally(&after, alone, figure);
-        ReplaceLiterally(&after, inside, inlineImage);
-        ReplaceLiterally(&after, loose, figure);
-        if (after != before) {
-            html->SetText(after);
+        QJsonObject request = ChessDrawing(diagram, html);
+        request["text"] = html->GetText();
+        request["names"] = QJsonArray{rasterName, Utility::URLEncodePath(rasterName)};
+
+        const QJsonObject result = ChessRoutines::ReplyObject(routines.ReplaceImage(
+            QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))));
+        if (result.value("changed").toBool(false)) {
+            html->SetText(result.value("text").toString());
             ++rewritten;
         }
     }
@@ -977,7 +921,7 @@ void MainWindow::ChessExportPgn()
     // The games the book was built from, which it carries under chess/games/.
     // Reassembling them from the typeset chapters would be possible and would
     // lose every header the layout does not print.
-    QStringList sources;
+    QJsonArray sources;
     FolderKeeper *folder = m_Book->GetFolderKeeper();
     foreach (Resource *resource, folder->GetResourceList()) {
         if (resource->Type() != Resource::PgnResourceType) {
@@ -985,7 +929,7 @@ void MainWindow::ChessExportPgn()
         }
         TextResource *text = qobject_cast<TextResource *>(resource);
         if (text) {
-            sources << text->GetText();
+            sources.append(text->GetText());
         }
     }
 
@@ -1004,14 +948,15 @@ void MainWindow::ChessExportPgn()
         return;
     }
 
-    // A blank line between games: that is what makes a concatenation of them a
-    // PGN file rather than one game with a great many headers.
-    QString combined;
-    foreach (const QString &source, sources) {
-        combined += source.trimmed() + QLatin1String("\n\n");
-    }
+    QJsonObject request;
+    request["texts"] = sources;
+    ChessRoutines routines;
+    const QString combined =
+        ChessRoutines::ReplyObject(routines.JoinPgn(QString::fromUtf8(
+            QJsonDocument(request).toJson(QJsonDocument::Compact))))
+            .value("pgn").toString();
 
-    if (!BookExporter::writeWhole(path, combined.toUtf8())) {
+    if (combined.isEmpty() || !BookExporter::writeWhole(path, combined.toUtf8())) {
         QMessageBox::warning(this, tr("Export PGN"),
                              tr("Could not write %1.").arg(path));
         return;
@@ -1188,13 +1133,13 @@ void MainWindow::ChessSelectionToDiagram()
     // them from and the selection does not say which -- assuming the start of
     // the game would quietly produce a diagram of a different position.
     ChessRoutines routines;
-    const QString reply = routines.ValidateFenInPython(selection);
+    const QString reply = routines.ValidateFen(selection);
     if (!ChessRoutines::ReplyIsOk(reply)) {
         QMessageBox::warning(this, tr("Convert Selection"),
                              ChessRoutines::ReplyError(reply));
         return;
     }
-    // `ok` here is the FEN's, not the call's: reaching Python successfully and
+    // `ok` here is the FEN's, not the call's: reaching the core successfully and
     // being told the text is not a position are two different answers, and the
     // envelope only reports the first.
     const QJsonObject report =
@@ -1332,7 +1277,7 @@ QList<ValidationResult> MainWindow::ChessCollectValidation(int *error_count)
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
     ChessRoutines routines;
-    const QString reply = routines.ValidateBookInPython(
+    const QString reply = routines.ValidateBook(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     QApplication::restoreOverrideCursor();
 

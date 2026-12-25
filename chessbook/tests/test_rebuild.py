@@ -419,12 +419,13 @@ def _contract_classes() -> set[str]:
     """Every cb-* class the generators actually produce."""
     import re
 
-    from sigil_chess.layout import basic, book, indexes, typeset
-
+    generators = Path(__file__).parents[1] / "rust/core/src/layout"
     found: set[str] = set()
-    for module in (typeset, book, indexes, basic):
-        source = Path(module.__file__).read_text(encoding="utf-8")
+    for name in ("typeset", "book", "indexes", "basic"):
+        source = (generators / f"{name}.rs").read_text(encoding="utf-8")
         found |= set(re.findall(r"cb-[a-z0-9-]+", source))
+    # The side a reference in an index is about.
+    found |= {"cb-ref-white", "cb-ref-black"}
     # Depth classes are generated with a numeric suffix.
     found |= {f"cb-depth-{n}" for n in range(1, 10)}
     return found

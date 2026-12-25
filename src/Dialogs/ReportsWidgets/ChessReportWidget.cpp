@@ -225,7 +225,7 @@ QJsonObject ChessReportWidget::AskForReport(QSharedPointer<Book> book)
     request["files"] = files;
 
     ChessRoutines routines;
-    const QString reply = routines.BookReportInPython(
+    const QString reply = routines.BookReport(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         m_problem = ChessRoutines::ReplyError(reply);

@@ -1,0 +1,15 @@
+
+/* everyman: prose-led instruction. Larger diagrams, generous leading, moves
+   set in the same weight as the text so reading is continuous. */
+body            { font-family: Palatino, "Palatino Linotype", Georgia, serif;
+                  line-height: 1.6; }
+
+.cb-game-header { border-bottom: 1px solid currentColor; padding-bottom: .4em; }
+.cb-game-number { font-weight: 700; font-size: 1.3em; }
+.cb-name        { font-weight: 700; }
+
+.cb-mainline    { font-weight: 700; }
+.cb-comment     { margin: .7em 0; }
+.cb-variation   { font-size: .95em; }
+
+.cb-diagram     { margin: 1.4em auto; }

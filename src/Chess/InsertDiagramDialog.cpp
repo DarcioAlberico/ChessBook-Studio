@@ -286,7 +286,7 @@ void InsertDiagramDialog::Render()
     request["options"] = options();
 
     ChessRoutines routines;
-    const QString reply = routines.RenderDiagramInPython(
+    const QString reply = routines.RenderDiagram(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         ShowProblem(ChessRoutines::ReplyError(reply));

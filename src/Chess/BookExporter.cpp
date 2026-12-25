@@ -115,7 +115,7 @@ QString BookExporter::requestFor(Book *book, const QString &mode) const
 QString BookExporter::assemble(Book *book, const QString &mode, QString *error)
 {
     ChessRoutines routines;
-    const QString reply = routines.ExportBookInPython(requestFor(book, mode));
+    const QString reply = routines.ExportBook(requestFor(book, mode));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         if (error) {
             *error = ChessRoutines::ReplyError(reply);

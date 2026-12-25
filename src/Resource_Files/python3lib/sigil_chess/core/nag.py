@@ -26,9 +26,10 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any
+
+from sigil_chess._core import call
 
 __all__ = [
     "MOVE_SUFFIX_NAGS",
@@ -43,10 +44,15 @@ __all__ = [
     "symbol",
 ]
 
+
 # Annotation categories, used by the layout engine to decide spacing: a move
 # assessment hugs the move it follows, a position assessment stands apart.
 MOVE = "move"
+
+
 POSITION = "position"
+
+
 OTHER = "other"
 
 
@@ -96,124 +102,6 @@ class Nag:
         }
 
 
-def _build_table() -> dict[int, Nag]:
-    table: dict[int, Nag] = {}
-
-    def add(code, uni, asc, desc, kind=OTHER, needs_glyph=False):
-        table[code] = Nag(code, uni, asc, desc, kind, needs_glyph)
-
-    def pair(code, desc, uni_w="", uni_b="", asc_w="", asc_b="", kind=POSITION,
-             needs_glyph=False):
-        """Add the White/Black pair at *code* and *code+1*."""
-        add(code, uni_w, asc_w, f"White {desc}", kind, needs_glyph)
-        add(code + 1, uni_b, asc_b, f"Black {desc}", kind, needs_glyph)
-
-    # -- Move assessments ---------------------------------------------------
-    add(0, "", "", "null annotation")
-    add(1, "!", "!", "good move", MOVE)
-    add(2, "?", "?", "poor move", MOVE)
-    add(3, "‼", "!!", "very good move", MOVE)
-    add(4, "⁇", "??", "very poor move", MOVE)
-    add(5, "⁉", "!?", "speculative move", MOVE)
-    add(6, "⁈", "?!", "questionable move", MOVE)
-    add(7, "□", "[]", "forced move; all others lose quickly", MOVE)
-    add(8, "□", "[]", "singular move; no reasonable alternative", MOVE)
-    add(9, "", "", "worst move", MOVE)
-
-    # -- Position assessments ----------------------------------------------
-    add(10, "=", "=", "drawish position", POSITION)
-    add(11, "=", "=", "equal chances, quiet position", POSITION)
-    add(12, "=", "=", "equal chances, active position", POSITION)
-    add(13, "∞", "unclear", "unclear position", POSITION)
-
-    pair(14, "has a slight advantage", "⩲", "⩱", "+/=", "=/+")
-    pair(16, "has a moderate advantage", "±", "∓", "+/-", "-/+")
-    pair(18, "has a decisive advantage", "+−", "−+", "+-", "-+")
-    pair(20, "has a crushing advantage", "+−−", "−−+", "+--", "--+")
-    pair(22, "is in zugzwang", "⊙", "⊙", "(zz)", "(zz)")
-
-    pair(24, "has a slight space advantage")
-    pair(26, "has a moderate space advantage", "○", "○", "(sp)", "(sp)")
-    pair(28, "has a decisive space advantage")
-
-    pair(30, "has a slight development advantage")
-    pair(32, "has a moderate development advantage", "⟳", "⟳", "(dev)", "(dev)")
-    pair(34, "has a decisive development advantage")
-
-    pair(36, "has the initiative", "→", "→", "->", "->")
-    pair(38, "has a lasting initiative")
-    pair(40, "has the attack", "↑", "↑", "^", "^")
-
-    pair(42, "has insufficient compensation for the material deficit")
-    # The Informant compensation symbol has no Unicode code point.
-    pair(44, "has sufficient compensation for the material deficit",
-         "", "", "=/inf", "=/inf", needs_glyph=True)
-    pair(46, "has more than adequate compensation for the material deficit")
-
-    pair(48, "has a slight centre control advantage")
-    pair(50, "has a moderate centre control advantage")
-    pair(52, "has a decisive centre control advantage")
-    pair(54, "has a slight kingside control advantage")
-    pair(56, "has a moderate kingside control advantage")
-    pair(58, "has a decisive kingside control advantage")
-    pair(60, "has a slight queenside control advantage")
-    pair(62, "has a moderate queenside control advantage")
-    pair(64, "has a decisive queenside control advantage")
-    pair(66, "has a vulnerable first rank")
-    pair(68, "has a well protected first rank")
-    pair(70, "has a poorly protected king")
-    pair(72, "has a well protected king")
-    pair(74, "has a poorly placed king")
-    pair(76, "has a well placed king")
-    pair(78, "has a very weak pawn structure")
-    pair(80, "has a moderately weak pawn structure")
-    pair(82, "has a moderately strong pawn structure")
-    pair(84, "has a very strong pawn structure")
-    pair(86, "has poor knight placement")
-    pair(88, "has good knight placement")
-    pair(90, "has poor bishop placement")
-    pair(92, "has good bishop placement")
-    pair(94, "has poor rook placement")
-    pair(96, "has good rook placement")
-    pair(98, "has poor queen placement")
-    pair(100, "has good queen placement")
-    pair(102, "has poor piece coordination")
-    pair(104, "has good piece coordination")
-    pair(106, "has played the opening very poorly")
-    pair(108, "has played the opening poorly")
-    pair(110, "has played the opening well")
-    pair(112, "has played the opening very well")
-    pair(114, "has played the middlegame very poorly")
-    pair(116, "has played the middlegame poorly")
-    pair(118, "has played the middlegame well")
-    pair(120, "has played the middlegame very well")
-    pair(122, "has played the ending very poorly")
-    pair(124, "has played the ending poorly")
-    pair(126, "has played the ending well")
-    pair(128, "has played the ending very well")
-    pair(130, "has slight counterplay")
-    pair(132, "has moderate counterplay", "⇆", "⇆", "<=>", "<=>")
-    pair(134, "has decisive counterplay")
-    # The clock symbol used for time trouble is not in Unicode either.
-    pair(136, "has moderate time control pressure", "", "", "(t)", "(t)",
-         needs_glyph=True)
-    pair(138, "has severe time control pressure", "", "", "(tt)", "(tt)",
-         needs_glyph=True)
-
-    # -- Informant / ChessBase extensions ----------------------------------
-    add(140, "∆", "with the idea", "with the idea", OTHER)
-    add(141, "∇", "aimed against", "aimed against", OTHER)
-    add(142, "⌓", "better is", "better is", OTHER)
-    add(143, "≤", "worse is", "worse is", OTHER)
-    add(144, "=", "equivalent is", "equivalent is", OTHER)
-    add(145, "RR", "RR", "editorial comment", OTHER)
-    add(146, "N", "N", "novelty", OTHER)
-
-    return table
-
-
-_TABLE = _build_table()
-
 #: Inline suffixes an author types, in longest-first order so that "!!" beats "!".
 MOVE_SUFFIX_NAGS: tuple[tuple[str, int], ...] = (
     ("!!", 3),
@@ -223,8 +111,6 @@ MOVE_SUFFIX_NAGS: tuple[tuple[str, int], ...] = (
     ("!", 1),
     ("?", 2),
 )
-
-_SUFFIX_RE = re.compile(r"(?:!!|\?\?|!\?|\?!|!|\?)+$")
 
 
 def nag(code: int) -> Nag | None:
@@ -253,30 +139,12 @@ def format_nags(codes: list[int] | tuple[int, ...], style: str = "unicode") -> s
     "$24" in its text. Codes we do not recognise are kept in their ``$N`` form,
     because losing an annotation silently is worse than showing a raw code.
     """
-    ordered = sorted(codes, key=lambda c: (0 if is_move_assessment(c) else 1, c))
-    parts: list[str] = []
-    for code in ordered:
-        entry = _TABLE.get(code)
-        if entry is None:
-            parts.append(f"${code}")
-        elif entry.has_symbol:
-            parts.append(entry.render(style))
-    return "".join(parts)
+    return call("core.format_nags", {"codes": codes, "style": style})
 
 
 def nags_from_suffix(suffix: str) -> list[int]:
     """Turn ``"!?"`` into ``[5]``. Unrecognised text yields an empty list."""
-    codes: list[int] = []
-    rest = suffix.strip()
-    while rest:
-        for token, code in MOVE_SUFFIX_NAGS:
-            if rest.startswith(token):
-                codes.append(code)
-                rest = rest[len(token) :]
-                break
-        else:
-            break
-    return codes
+    return call("core.nags_from_suffix", {"text": suffix})
 
 
 def split_suffix(san: str) -> tuple[str, list[int]]:
@@ -285,10 +153,8 @@ def split_suffix(san: str) -> tuple[str, list[int]]:
     ``"Nf3!?"`` becomes ``("Nf3", [5])``. Check and mate marks stay on the move,
     since they are part of the notation rather than an assessment.
     """
-    match = _SUFFIX_RE.search(san)
-    if not match:
-        return san, []
-    return san[: match.start()], nags_from_suffix(match.group())
+    body, nags = call("core.split_suffix", {"text": san})
+    return body, nags
 
 
 def is_move_assessment(code: int) -> bool:
@@ -299,3 +165,6 @@ def is_move_assessment(code: int) -> bool:
 def is_position_assessment(code: int) -> bool:
     entry = _TABLE.get(code)
     return entry is not None and entry.kind == POSITION
+
+
+_TABLE: dict[int, Nag] = {row["code"]: Nag(**row) for row in call("core.known_nags")}

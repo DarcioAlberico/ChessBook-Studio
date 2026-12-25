@@ -30,9 +30,9 @@
 /**
  * Syntax highlighting for PGN, the format chess games are written in.
  *
- * Modelled on JSONHighlighter and CSSHighlighter: hand-written scanning
- * rather than a regular-expression table, because PGN's brace comments nest
- * across lines and a per-line regex cannot see that.
+ * The core says what each part of a line is, in core/pgn_source.rs of
+ * chessbook/rust; this class gives the parts their colours and remembers which
+ * lines end inside a comment.
  *
  * What it colours, and why each one earns its colour:
  *
@@ -64,15 +64,6 @@ protected:
     void highlightBlock(const QString &text);
 
 private:
-    /** A `{ ... }` comment from `start`; returns where it ended or the length. */
-    int HighlightBraceComment(const QString &text, int start);
-
-    /** A `[Tag "value"]` pair; returns the index just past it. */
-    int HighlightTagPair(const QString &text, int start);
-
-    /** A move number, SAN move, NAG or result starting at `start`. */
-    int HighlightToken(const QString &text, int start);
-
     SettingsStore::CodeViewAppearance m_codeViewAppearance;
 };
 

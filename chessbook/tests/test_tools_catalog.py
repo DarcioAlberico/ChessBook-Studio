@@ -129,11 +129,15 @@ def test_the_repertoire_can_be_limited_to_one_player():
     assert run_tool("repertoire-report", {"text": ANALYSED, "player": "carol"})["repertoire"] == []
 
 
-def test_every_listed_tool_runs_and_every_runnable_tool_is_listed():
-    from sigil_chess.tools import catalog
-
-    runnable = [*catalog._PGN_TOOLS, *catalog._OTHER_TOOLS, *catalog._BRIDGE_TOOLS]
-    assert sorted(runnable) == sorted(entry["id"] for entry in tool_catalog())
+def test_every_listed_tool_can_be_run():
+    identifiers = [entry["id"] for entry in tool_catalog()]
+    assert len(identifiers) == len(set(identifiers)) == 25
+    for name in identifiers:
+        # With nothing to work on, a tool may refuse, but it is a known one.
+        try:
+            assert isinstance(run_tool(name, {}), dict)
+        except ValueError as error:
+            assert "unknown tool" not in str(error)
 
 
 def _game(white, black, result, moves, extra=""):

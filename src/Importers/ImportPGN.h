@@ -81,9 +81,6 @@ private:
     /** Build a book from *games* and write the result into the book folder. */
     void BuildInto(const QJsonArray &games);
 
-    /** A title for a file nobody titled: the Event tag, else the filename. */
-    QString DeriveTitle(const QJsonArray &games) const;
-
     QJsonObject m_Spec;
     QList<int> m_Selected;
     QJsonObject m_Report;

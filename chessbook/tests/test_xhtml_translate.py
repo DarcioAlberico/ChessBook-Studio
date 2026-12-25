@@ -190,6 +190,37 @@ def test_without_conversion_untouched_units_are_byte_identical():
     assert '<span class="cb-comment">Better was 12.Nf3!? Kg1 &amp; <i>very</i> strong.</span>' in output
 
 
+@pytest.mark.parametrize("marker", [
+    '<span epub:type="pagebreak" id="p12" title="12"/>',
+    '<a id="p12"/>',
+    '<a id="p12"></a>',
+])
+def test_a_page_marker_does_not_keep_its_paragraph_from_being_translated(marker):
+    text = f"<html><body><p>Nested {marker}<i>paragraph</i>.</p></body></html>"
+    document = prepare_document("c.xhtml", text, source="en")
+    results, report = translate_documents([document], _service, source="en", target="pt")
+    assert (report.translated, report.failed) == (1, 0)
+    assert f"<p>Aninhado {marker}<i>parágrafo</i>.</p>" in results["c.xhtml"]
+
+
+@pytest.mark.parametrize("hint", ["<wbr>", "<wbr/>", '<wbr class="x" />', "<wbr></wbr>", "<WBR></WBR >"])
+def test_a_line_break_hint_does_not_split_the_word_the_service_sees(hint):
+    text = f"<html><body><p>Nested para{hint}graph.</p><p>1.e4 {hint}e5 2.Nf3</p></body></html>"
+    document = prepare_document("c.xhtml", text, source="en")
+    assert document.units[1].protected == "Nested paragraph."
+    results, report = translate_documents([document], _service, source="en", target="pt")
+    assert (report.translated, report.failed) == (1, 0)
+    # the hint was for the old word; what is not translated keeps it
+    assert f"<p>Aninhado parágrafo.</p><p>1.e4 {hint}e5 2.Cf3</p>" in results["c.xhtml"]
+
+
+def test_an_unclosed_inline_tag_does_not_stop_the_translation():
+    document = prepare_document("c.xhtml", "<p>Nested <b>paragraph</p>", source="en")
+    results, report = translate_documents([document], _service, source="en", target="pt")
+    assert report.failed == 0
+    assert results["c.xhtml"] == "<p>Aninhado <b>parágrafo</p>"
+
+
 def test_identical_units_across_documents_travel_once():
     a = prepare_document("a.xhtml", "<html><body><p>Diagram follows.</p></body></html>", source="en")
     b = prepare_document("b.xhtml", "<html><body><p>Diagram follows.</p><p>Diagram follows.</p></body></html>", source="en")

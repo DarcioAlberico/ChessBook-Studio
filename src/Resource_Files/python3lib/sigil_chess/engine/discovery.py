@@ -21,14 +21,11 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
-import os
-import shutil
-import sys
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sigil_chess._core import call
 from sigil_chess.engine import uci
 
 __all__ = [
@@ -40,27 +37,10 @@ __all__ = [
 ]
 
 
-#: Executables worth trying. Stockfish first because it is what the
-#: documentation tells people to install; the rest are here so that somebody
-#: who already runs a different engine is not told they have none.
-_ENGINE_NAMES = (
-    "stockfish",
-    "lc0",
-    "komodo",
-    "berserk",
-    "ethereal",
-    "rubichess",
-    "arasan",
-)
-
 #: How long to wait for a handshake before deciding this is not an engine.
 #: A UCI engine answers in milliseconds; anything that does not answer in five
 #: seconds is a file that happens to be named like one.
 PROBE_TIMEOUT = 5.0
-
-#: Keyed by (path, size, mtime, args), so replacing the binary re-probes it and
-#: the same binary with different arguments is a different candidate.
-_probe_cache: dict[tuple, Candidate] = {}
 
 
 @dataclass
@@ -102,20 +82,12 @@ class Candidate:
 
 def user_engine_dir() -> Path:
     """Where a user may drop an engine they downloaded themselves."""
-    return Path.home() / ".chessbook" / "engines"
+    return Path(call("engine.user_engine_dir"))
 
 
 def clear_cache() -> None:
     """Forget every probe result. Used by tests and by "rescan"."""
-    _probe_cache.clear()
-
-
-def _signature(path: str, args: tuple[str, ...]) -> tuple | None:
-    try:
-        stat = os.stat(path)
-    except OSError:
-        return None
-    return (os.path.abspath(path), stat.st_size, int(stat.st_mtime), args)
+    call("engine.clear_probe_cache")
 
 
 def probe(
@@ -131,108 +103,18 @@ def probe(
     back as a candidate with ``ok`` false and a one-line reason — which is what
     the engine chooser shows beside a path the user typed by hand.
     """
-    arguments = tuple(args or ())
-    signature = _signature(path, arguments)
-    if signature is None:
-        return Candidate(path=path, args=list(arguments), source=source,
-                         error="not found")
-
-    cached = _probe_cache.get(signature)
-    if cached is not None:
-        # The source is where *this* lookup found it, which can differ from the
-        # lookup that filled the cache; everything else is a property of the file.
-        return Candidate(
-            path=cached.path,
-            args=list(cached.args),
-            source=source,
-            name=cached.name,
-            author=cached.author,
-            ok=cached.ok,
-            error=cached.error,
-            options=list(cached.options),
+    return _candidate(
+        call(
+            "engine.probe",
+            {
+                "path": path,
+                "args": args or [],
+                "source": source,
+                "handshake_timeout": timeout,
+                "reply_timeout": uci.REPLY_TIMEOUT,
+            },
         )
-
-    candidate = Candidate(path=os.path.abspath(path), args=list(arguments),
-                          source=source)
-    try:
-        import chess.engine
-    except ImportError as exc:  # pragma: no cover - python-chess is required
-        candidate.error = f"python-chess unavailable: {exc}"
-        return candidate
-
-    command: str | list[str] = (
-        [candidate.path, *arguments] if arguments else candidate.path
     )
-    engine = None
-    try:
-        engine = chess.engine.SimpleEngine.popen_uci(command, timeout=timeout)
-        engine.timeout = min(timeout, uci.REPLY_TIMEOUT)  # what ``quit`` waits
-        identity = dict(engine.id or {})
-        candidate.name = str(identity.get("name", ""))
-        candidate.author = str(identity.get("author", ""))
-        candidate.options = sorted(engine.options.keys())
-        candidate.ok = True
-    except Exception as exc:  # any failure means "not usable"
-        candidate.error = f"{type(exc).__name__}: {exc}"
-    finally:
-        if engine is not None:
-            uci.shut_down(engine)
-
-    _probe_cache[signature] = candidate
-    return candidate
-
-
-def _install_locations() -> list[Path]:
-    """Directories installers actually use on this platform."""
-    places: list[Path] = []
-    if sys.platform.startswith("win"):
-        for variable in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
-            root = os.environ.get(variable)
-            if not root:
-                continue
-            places += [
-                Path(root) / "Stockfish",
-                Path(root) / "stockfish",
-                Path(root) / "Programs" / "stockfish",
-            ]
-        # Scoop and Chocolatey put shims on PATH, so they are already covered.
-    elif sys.platform == "darwin":
-        places += [
-            Path("/opt/homebrew/bin"),
-            Path("/usr/local/bin"),
-            Path("/opt/local/bin"),
-        ]
-    else:
-        places += [
-            Path("/usr/games"),
-            Path("/usr/local/bin"),
-            Path("/usr/bin"),
-            Path("/snap/bin"),
-        ]
-    places.append(user_engine_dir())
-    return places
-
-
-def _executables_in(folder: Path) -> list[Path]:
-    """Files in *folder* whose name looks like one of the engines we know."""
-    try:
-        entries = sorted(folder.iterdir())
-    except OSError:
-        return []
-
-    found: list[Path] = []
-    for entry in entries:
-        if not entry.is_file():
-            continue
-        stem = entry.stem.lower()
-        # ``stockfish-17-x86-64-avx2`` is what a downloaded build is called, so
-        # the test is a prefix rather than equality.
-        if any(stem == name or stem.startswith(name + "-") or stem.startswith(name + "_")
-               for name in _ENGINE_NAMES):
-            if sys.platform.startswith("win") and entry.suffix.lower() not in (".exe", ".com"):
-                continue
-            found.append(entry)
-    return found
 
 
 def find_engines(
@@ -252,55 +134,17 @@ def find_engines(
     reported unverified. That is the cheap answer for "is anything installed at
     all", which the menu asks on every open.
     """
-    seen: set[str] = set()
-    results: list[Candidate] = []
-
-    def consider(path: str, source: str, *, verify: bool,
-                 args: list[str] | None = None) -> None:
-        absolute = os.path.abspath(path)
-        key = absolute.lower() if sys.platform.startswith("win") else absolute
-        if key in seen:
-            return
-        seen.add(key)
-        if verify:
-            results.append(probe(absolute, args, source=source, timeout=timeout))
-        else:
-            results.append(Candidate(path=absolute, args=list(args or []),
-                                     source=source, ok=False,
-                                     error="not probed"))
-
-    if configured:
-        consider(configured, "configured", verify=True, args=configured_args)
-
-    for path, source in _discovered():
-        consider(path, source, verify=probe_all)
-
-    return sorted(results, key=_rank)
-
-
-def _discovered() -> Iterator[tuple[str, str]]:
-    """Every ``(path, source)`` that looks like an engine, ``PATH`` first."""
-    for name in _ENGINE_NAMES:
-        located = shutil.which(name)
-        if located:
-            yield located, "path"
-
-    for folder in _install_locations():
-        source = "user" if folder == user_engine_dir() else "installed"
-        for entry in _executables_in(folder):
-            yield str(entry), source
-
-
-def _rank(candidate: Candidate) -> int:
-    """Working engines first, then the configured one even if broken.
-
-    The sort is stable, so the order within a group does not shuffle between
-    runs.
-    """
-    configured = candidate.source == "configured"
-    if candidate.ok:
-        return 0 if configured else 1
-    return 2 if configured else 3
+    found = call(
+        "engine.find_engines",
+        {
+            "path": configured,
+            "args": configured_args or [],
+            "probe_all": probe_all,
+            "handshake_timeout": timeout,
+            "reply_timeout": uci.REPLY_TIMEOUT,
+        },
+    )
+    return [_candidate(data) for data in found]
 
 
 def best_engine(
@@ -310,7 +154,20 @@ def best_engine(
     timeout: float = PROBE_TIMEOUT,
 ) -> Candidate | None:
     """The engine to use, or None when this machine has none."""
-    for candidate in find_engines(configured, configured_args, timeout=timeout):
-        if candidate.ok:
-            return candidate
-    return None
+    found = find_engines(configured, configured_args, timeout=timeout)
+    return next((candidate for candidate in found if candidate.ok), None)
+
+
+def _candidate(data: dict[str, Any]) -> Candidate:
+    del data["display_name"]
+    return Candidate(**data)
+
+
+class _ProbeCache:
+    """The answers the core keeps, as far as anybody asks: how many."""
+
+    def __len__(self) -> int:
+        return call("engine.probe_cache_size")
+
+
+_probe_cache = _ProbeCache()

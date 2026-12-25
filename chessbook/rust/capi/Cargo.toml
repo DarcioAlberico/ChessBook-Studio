@@ -1,0 +1,14 @@
+[package]
+name = "sigil-chess-capi"
+description = "C interface to the sigil-chess core, for the Sigil executable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[dependencies]
+sigil-chess = { path = "../core" }

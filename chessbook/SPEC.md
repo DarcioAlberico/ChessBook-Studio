@@ -75,9 +75,15 @@ ChessBook Studio  (fork do Sigil)
 │   │   └── BookStyleDesigner    escolher/ajustar template editorial
 │   ├── src/Tabs/PgnTab          + src/ResourceObjects/PgnResource
 │   ├── src/Importers/ImportPGN
-│   └── src/EmbedPython/ChessRoutines   ponte C++ ⇄ Python
+│   └── src/EmbedPython/ChessRoutines   ponte C++ ⇄ Rust
 │
-└── Python 3.14 embutido  ─ todo o domínio
+├── Rust  ─ todo o domínio (D-005, D-006)
+│   chessbook/rust/
+│   ├── core/   core/  render/  vision/  layout/  engine/  translate/  audit/  tools.rs
+│   ├── capi/   biblioteca C, ligada ao executável
+│   └── py/     extensão sigil_chess/_native, usada pelos plugins
+│
+└── Python 3.14 embutido  ─ camada fina que chama o Rust, para os plugins
     src/Resource_Files/python3lib/sigil_chess/
     ├── core/       pgn.py  fen.py  game.py  nag.py  eco.py  san.py
     ├── render/     svg.py  fontdiag.py  raster.py  profiles/*.json
@@ -89,33 +95,31 @@ ChessBook Studio  (fork do Sigil)
 
 **Regra de ouro:** nenhuma lógica de xadrez em C++. O C++ só desenha,
 coleta entrada e serializa chamadas. Isso mantém o domínio testável com
-`pytest` puro, sem build de Qt.
+`cargo test` e `pytest`, sem build de Qt.
 
-### 2.2 Ponte C++ ⇄ Python
+### 2.2 Ponte C++ ⇄ Rust
 
-Segue o padrão já usado em [PythonRoutines.cpp](../src/EmbedPython/PythonRoutines.cpp).
-Interface síncrona, dados trafegando como JSON em `QString`:
+`ChessRoutines` chama a biblioteca C de `chessbook/rust/capi`, declarada em
+[sigil_chess.h](rust/capi/include/sigil_chess.h). A interface é síncrona e pode
+ser chamada de qualquer thread:
 
 ```cpp
 // src/EmbedPython/ChessRoutines.h
 class ChessRoutines {
 public:
-    // core
-    QString ParsePgnInPython(const QString &pgn_text);        // → JSON Game[]
-    QString ValidateFenInPython(const QString &fen);          // → JSON {ok, errors[]}
-    QString ApplyMoveInPython(const QString &fen, const QString &move);
+    // JSON entra, JSON sai: {"ok": true, "schema": 1, ...}
+    QString ParsePgn(const QString &request_json);
+    QString ApplyMove(const QString &request_json);
+    QString RenderDiagram(const QString &request_json);
+    // ...
 
-    // render
-    QString RenderDiagramSvgInPython(const QString &fen, const QString &opts_json);
-    QString RenderDiagramFontInPython(const QString &fen, const QString &profile_id);
-    QByteArray RenderDiagramPngInPython(const QString &fen, int px, const QString &opts_json);
+    // Sem JSON, sobre o texto do editor, porque rodam a cada tecla
+    static void GameAt(const QString &text, int offset, int *start, int *length);
+    static bool HighlightPgn(const QString &line, bool in_comment,
+                             const std::function<void(int, int, int)> &mark);
 
-    // vision  (chamada longa → executar em QThread com QProgressDialog)
-    QString DetectFenFromImageInPython(const QString &image_path, const QString &opts_json);
-
-    // layout
-    QString BuildBookFromPgnInPython(const QString &pgn_paths_json,
-                                     const QString &style_json);
+    // A única que entra no Python: diz o que os plugins conseguem carregar
+    QString DiagnosticsInPython();
 };
 ```
 

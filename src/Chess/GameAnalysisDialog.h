@@ -25,6 +25,7 @@
 
 #include <QDialog>
 #include <QFutureWatcher>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -54,8 +55,7 @@ class QTreeWidgetItem;
  * edited the author's analysis on OK would be a different product.
  *
  * Each UCI request runs on Qt's worker pool. Between positions the window
- * repaints and Cancel is handled, while the embedded Python bridge serialises
- * access to the interpreter.
+ * repaints and Cancel is handled.
  */
 class GameAnalysisDialog : public QDialog
 {
@@ -100,7 +100,7 @@ private:
     /** Hand the collected evaluations back for judging, and fill the tabs. */
     void Review();
 
-    void FillAssessments(const QJsonObject &review);
+    void FillAssessments(const QJsonArray &rows);
     void FillFindings(const QJsonObject &review);
     void FillDiagrams(const QJsonObject &review);
     void FillSummary(const QJsonObject &review);

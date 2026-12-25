@@ -16,11 +16,11 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from sigil_chess._core import call
 
 __all__ = [
     "FRAME_ROLES",
@@ -31,7 +31,6 @@ __all__ = [
     "user_profile_dir",
 ]
 
-BUILTIN_DIR = Path(__file__).parent / "profiles"  # data directory beside this module
 
 #: The eight positions of a frame, named for where they sit around the board.
 FRAME_ROLES = (
@@ -39,6 +38,7 @@ FRAME_ROLES = (
     "left", "right",
     "bottom_left", "bottom", "bottom_right",
 )
+
 
 _PIECE_KEYS = ("P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k")
 
@@ -135,65 +135,28 @@ class FontProfile:
 
 def profile_from_dict(data: dict[str, Any]) -> FontProfile:
     """Build a profile from parsed JSON, checking what a diagram needs."""
-    squares = data.get("squares") or {}
-    for shade in ("light", "dark"):
-        if shade not in squares:
-            raise ProfileError(f"profile {data.get('id')!r} has no {shade} squares")
-        if "empty" not in squares[shade]:
-            raise ProfileError(
-                f"profile {data.get('id')!r} has no empty {shade} square"
-            )
-
-    borders = data.get("border") or {}
-    # Older hand-written profiles used a flat {role: char} map; accept both.
-    if borders and all(isinstance(v, str) for v in borders.values()):
-        borders = {"thin": borders}
-
-    metrics = data.get("metrics") or {}
-    return FontProfile(
-        identifier=data.get("id") or "unnamed",
-        display_name=data.get("display_name") or data.get("id") or "Unnamed",
-        family=data.get("family") or data.get("display_name") or "",
-        squares={k: dict(v) for k, v in squares.items()},
-        borders={k: dict(v) for k, v in borders.items()},
-        source_file=data.get("source_file", ""),
-        symbol_encoded=bool(data.get("symbol_encoded")),
-        license=data.get("license", ""),
-        bundled=bool(data.get("bundled")),
-        line_height=float(metrics.get("line_height", 1.0)),
-        letter_spacing=float(metrics.get("letter_spacing", 0.0)),
-        derivation=dict(data.get("derivation") or {}),
-    )
+    return _profile("render.check_profile", profile=data)
 
 
 def user_profile_dir() -> Path:
-    override = os.environ.get("CHESSBOOK_PROFILE_DIR")
-    if override:
-        return Path(override)
-    return Path.home() / ".chessbook" / "fontprofiles"
-
-
-def _search_dirs() -> list[Path]:
-    # User profiles come first, so a user can correct a shipped one.
-    return [user_profile_dir(), BUILTIN_DIR]
+    return Path(call("render.user_profile_dir"))
 
 
 def available_profiles() -> dict[str, Path]:
     """Every profile that can be loaded, keyed by identifier."""
-    found: dict[str, Path] = {}
-    for directory in reversed(_search_dirs()):
-        if not directory.is_dir():
-            continue
-        for path in sorted(directory.glob("*.json")):
-            found[path.stem] = path
-    return found
+    return {name: Path(path) for name, path in call("render.available_profiles").items()}
 
 
 def load_profile(identifier: str) -> FontProfile:
     """Load a profile by identifier. Raises :class:`ProfileError` if unknown."""
-    paths = available_profiles()
-    if identifier not in paths:
-        known = ", ".join(sorted(paths)) or "none"
-        raise ProfileError(f"unknown font profile {identifier!r}; available: {known}")
-    data = json.loads(paths[identifier].read_text(encoding="utf-8"))
-    return profile_from_dict(data)
+    return _profile("render.load_profile", identifier=identifier)
+
+
+def _profile(function: str, **arguments: Any) -> FontProfile:
+    try:
+        data = call(function, arguments)
+    except ValueError as exc:
+        raise ProfileError(str(exc)) from None
+    return FontProfile(
+        identifier=data.pop("id"), borders=data.pop("border"), **data.pop("metrics"), **data
+    )

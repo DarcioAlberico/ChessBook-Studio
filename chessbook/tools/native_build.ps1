@@ -192,6 +192,9 @@ if ($Deploy) {
             else {
                 Write-Host "Runtime Python já está no destino: $pythonDestination"
             }
+            # The compiled chess core uses the stable ABI, which is this DLL.
+            Copy-Item -LiteralPath (Join-Path $pythonDir "python3.dll") `
+                -Destination (Join-Path $buildPath "bin") -Force
 
             # The embedded interpreter is isolated and cannot see the host
             # installation's Lib directory. A development deployment therefore

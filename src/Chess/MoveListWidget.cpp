@@ -51,17 +51,6 @@ static QVector<int> pathFromVariant(const QVariant &value)
 }
 
 
-static QVariant pathToVariant(const QVector<int> &path)
-{
-    QVariantList parts;
-    parts.reserve(path.size());
-    for (int value : path) {
-        parts.append(value);
-    }
-    return parts;
-}
-
-
 MoveListWidget::MoveListWidget(QWidget *parent)
     : QTreeWidget(parent),
       m_startFen(QString::fromLatin1(START_FEN))
@@ -103,94 +92,43 @@ void MoveListWidget::rebuild()
 {
     m_rebuilding = true;
     clear();
-    appendLine(nullptr, m_game.value("moves").toArray(), QVector<int>(), 0);
-    expandAll();
-    m_rebuilding = false;
-}
 
+    QJsonObject request;
+    request["game"] = m_game;
+    ChessRoutines routines;
+    const QString reply = routines.MoveRows(
+        QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
 
-void MoveListWidget::appendLine(QTreeWidgetItem *parent, const QJsonArray &moves,
-                                const QVector<int> &prefix, int depth)
-{
-    for (int index = 0; index < moves.size(); ++index) {
-        const QJsonObject move = moves.at(index).toObject();
+    // A row comes after the row it belongs under.
+    QList<QTreeWidgetItem *> items;
+    for (const QJsonValue &value : ChessRoutines::ReplyObject(reply).value("rows").toArray()) {
+        const QJsonObject row = value.toObject();
+        const int depth = row.value("depth").toInt();
+        const QJsonValue parent = row.value("parent");
 
-        QVector<int> path = prefix;
-        path.append(index);
-
-        // Black's move number is restated at the start of a line and after
-        // anything that interrupted the flow, exactly as a book sets it.
-        const bool forceNumber = (index == 0) || !move.value("comment_before")
-                                                       .toString().isEmpty();
-
-        QTreeWidgetItem *item = parent
-            ? new QTreeWidgetItem(parent)
-            : new QTreeWidgetItem(this);
-        item->setText(0, labelFor(move, forceNumber));
-        item->setData(0, PathRole, pathToVariant(path));
-        item->setData(0, FenRole, move.value("fen_after").toString());
+        QTreeWidgetItem *item = parent.isNull()
+            ? new QTreeWidgetItem(this)
+            : new QTreeWidgetItem(items.at(parent.toInt()));
+        items.append(item);
+        item->setText(0, row.value("label").toString());
+        item->setData(0, PathRole, row.value("path").toArray().toVariantList());
+        item->setData(0, FenRole, row.value("fen").toString());
         item->setData(0, DepthRole, depth);
-
-        if (depth == 0) {
+        if (depth != 1) {
+            // The main line stands out, and analysis of analysis recedes.
             QFont font = item->font(0);
-            font.setBold(true);
-            item->setFont(0, font);
-        } else if (depth > 1) {
-            QFont font = item->font(0);
-            font.setItalic(true);
+            font.setBold(depth == 0);
+            font.setItalic(depth > 1);
             item->setFont(0, font);
         }
-
-        const QString comment = move.value("comment_after").toString();
+        const QString comment = row.value("comment").toString();
         if (!comment.isEmpty()) {
             item->setToolTip(0, comment);
         }
-
-        const QJsonArray variations = move.value("variations").toArray();
-        for (int line = 0; line < variations.size(); ++line) {
-            QVector<int> branch = path;
-            branch.append(line);
-            appendLine(item, variations.at(line).toArray(), branch, depth + 1);
-        }
     }
-}
 
-
-QString MoveListWidget::labelFor(const QJsonObject &move, bool forceNumber) const
-{
-    const int ply = move.value("ply").toInt(1);
-    const int number = (ply + 1) / 2;
-    const bool white = (ply % 2) == 1;
-
-    QString text;
-    if (white) {
-        text = QString::number(number) + QLatin1String(".");
-    } else if (forceNumber) {
-        text = QString::number(number) + QString::fromUtf8("…");
-    }
-    if (!text.isEmpty()) {
-        text += QLatin1Char(' ');
-    }
-    text += move.value("san").toString();
-
-    // NAG symbols belong against the move with no space, the way Informator
-    // sets them: "Nf3!?" is one token to the eye.
-    const QJsonArray nags = move.value("nags").toArray();
-    for (const QJsonValue &value : nags) {
-        switch (value.toInt()) {
-            case 1: text += QLatin1String("!"); break;
-            case 2: text += QLatin1String("?"); break;
-            case 3: text += QLatin1String("!!"); break;
-            case 4: text += QLatin1String("??"); break;
-            case 5: text += QLatin1String("!?"); break;
-            case 6: text += QLatin1String("?!"); break;
-            default: break;
-        }
-    }
-    if (!move.value("comment_after").toString().isEmpty()) {
-        text += QString::fromUtf8("  ▸");
-    }
-    return text;
+    expandAll();
+    m_rebuilding = false;
 }
 
 
@@ -405,7 +343,7 @@ void MoveListWidget::applyEdit(const QString &operation)
     request["path"] = pathArray;
 
     ChessRoutines routines;
-    const QString reply = routines.EditGameInPython(
+    const QString reply = routines.EditGame(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
 
     if (!ChessRoutines::ReplyIsOk(reply)) {

@@ -1,0 +1,36 @@
+
+/* quality-chess: the modern instructional hardback. Sans-serif furniture
+   around a serif text, generous air, and diagrams big enough to read from a
+   chair. Variations step down in size but stay roman -- italic at this leading
+   is harder to read than smaller roman. */
+body            { font-family: "Source Serif 4", Georgia, serif; line-height: 1.55; }
+
+.cb-chapter-title { font-family: "Source Sans 3", Helvetica, Arial, sans-serif;
+                    font-weight: 700; letter-spacing: -.01em; margin-bottom: 1.2em; }
+
+.cb-game        { margin: 2em 0 2.6em; }
+.cb-game-header { font-family: "Source Sans 3", Helvetica, Arial, sans-serif;
+                  border: 0; padding: 0 0 .5em; margin-bottom: 1em;
+                  border-bottom: 2px solid currentColor; }
+.cb-game-number { font-weight: 700; font-size: 1.5em; line-height: 1.1; }
+.cb-name        { font-weight: 700; font-size: 1.05em; }
+.cb-elo         { font-size: .8em; opacity: .6; }
+.cb-event       { font-size: .85em; opacity: .8; }
+.cb-opening     { font-size: .85em; }
+.cb-eco         { font-weight: 700; }
+.cb-annotator   { font-size: .85em; font-style: italic; }
+
+.cb-line        { margin: .45em 0; }
+.cb-mainline    { font-weight: 700; }
+.cb-comment     { margin: .8em 0; }
+.cb-variation   { font-weight: 400; font-size: .94em; }
+.cb-depth-2     { font-size: .9em; padding-left: .8em; }
+.cb-depth-3     { font-size: .87em; padding-left: 1.6em; }
+
+.cb-diagram     { margin: 1.5em auto; }
+.cb-diagram-caption { font-family: "Source Sans 3", Helvetica, Arial, sans-serif;
+                      font-size: .75em; }
+
+.cb-result      { font-weight: 700; font-size: 1.05em; }
+
+.cb-index-title { font-family: "Source Sans 3", Helvetica, Arial, sans-serif; }

@@ -22,8 +22,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import lru_cache
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
+from sigil_chess._core import call
+from sigil_chess.vision._pixels import array_argument
+
+if TYPE_CHECKING:
+    import numpy as np
 
 __all__ = [
     "CELL",
@@ -37,25 +42,17 @@ __all__ = [
     "trim_cell",
 ]
 
+_CONSTANTS: dict[str, Any] = call("vision.constants")
+
 #: Every template is rendered and every candidate cell resampled to this size.
-CELL = 48
+CELL: int = _CONSTANTS["cell"]
 
-#: Fraction trimmed from each side of a cell before it is compared.
-#:
-#: The recogniser trims candidate cells to keep grid lines out of the
-#: comparison, so templates must be trimmed identically. Skipping this makes
-#: the piece about a seventh larger in the candidate than in the template,
-#: which is enough to confuse a rook with a king.
-CELL_INSET = 0.06
-
-#: Templates are drawn at this size and then trimmed down to CELL, so the
-#: trimming loses no detail.
-_DRAW = round(CELL / (1 - 2 * CELL_INSET))
+#: Fraction trimmed from each side of a cell before it is compared, templates
+#: and candidates alike, to keep grid lines out of the comparison.
+CELL_INSET: float = _CONSTANTS["cell_inset"]
 
 #: The thirteen things a square can contain, in FEN letters plus empty.
-CLASSES: tuple[str | None, ...] = (
-    None, "P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k",
-)
+CLASSES: tuple[str | None, ...] = tuple(_CONSTANTS["classes"])
 
 
 @dataclass
@@ -82,15 +79,7 @@ class TemplateSet:
 
 def trim_cell(pixels: np.ndarray) -> np.ndarray:
     """Cut the rim off a cell, the one way both templates and candidates do it."""
-    array = np.asarray(pixels, dtype=float)
-    if array.ndim == 3:
-        array = array.mean(axis=2)
-    height, width = array.shape
-    inset_y = max(1, int(height * CELL_INSET))
-    inset_x = max(1, int(width * CELL_INSET))
-    if height > 4 * inset_y and width > 4 * inset_x:
-        array = array[inset_y: height - inset_y, inset_x: width - inset_x]
-    return array
+    return _cell("trim_cell", pixels)
 
 
 def fit_cell(pixels: np.ndarray) -> np.ndarray:
@@ -99,19 +88,7 @@ def fit_cell(pixels: np.ndarray) -> np.ndarray:
     The single place a cell changes size. Templates and candidates both come
     through here so the two cannot drift apart geometrically.
     """
-    from PIL import Image
-
-    array = np.asarray(pixels, dtype=float)
-    if array.ndim == 3:
-        array = array.mean(axis=2)
-    if array.shape != (CELL, CELL):
-        array = np.asarray(
-            Image.fromarray(np.clip(array, 0, 255).astype(np.uint8)).resize(
-                (CELL, CELL), Image.LANCZOS
-            ),
-            dtype=float,
-        )
-    return array
+    return _cell("fit_cell", pixels)
 
 
 def normalise_cell(pixels: np.ndarray) -> np.ndarray:
@@ -121,196 +98,38 @@ def normalise_cell(pixels: np.ndarray) -> np.ndarray:
     the brightness and contrast of the source — a faded photocopy and a crisp
     PDF of the same diagram give the same numbers.
     """
-    array = fit_cell(pixels)
-    array = array - array.mean()
-    norm = np.linalg.norm(array)
-    return array / norm if norm else array
-
-
-# --------------------------------------------------------------------------
-# Drawing a style, once
-# --------------------------------------------------------------------------
-
-
-@dataclass
-class _Drawing:
-    """One style as it was drawn, before being softened or normalised.
-
-    A style is rendered once and then softened to several radii, so the fonts
-    are opened once rather than once per radius, and every variant of a style
-    is a blur of the identical drawing.
-    """
-
-    identifier: str
-    display_name: str
-    source: str
-    cells: dict[tuple[str | None, bool], np.ndarray] = field(default_factory=dict)
-
-
-def _vector_set(light: str, dark: str, name: str) -> _Drawing:
-    """Render the project's own piece set."""
-    from PIL import Image, ImageDraw
-
-    result = _Drawing(identifier=name, display_name=name, source="vector")
-
-    for is_light in (True, False):
-        background = light if is_light else dark
-        for piece in CLASSES:
-            image = Image.new("RGB", (_DRAW, _DRAW), background)
-            if piece is not None:
-                _draw_piece(ImageDraw.Draw(image), piece)
-            result.cells[(piece, is_light)] = fit_cell(trim_cell(np.asarray(image)))
-    return result
-
-
-def _draw_piece(draw, piece: str) -> None:
-    """One piece of the vector set, on a ``_DRAW`` pixel square."""
-    from sigil_chess.render.pieces import SQUARE_SIZE, piece_shapes
-
-    scale = _DRAW / SQUARE_SIZE
-    white = piece.isupper()
-    fill = "#FFFFFF" if white else "#2B2B2B"
-    detail = "#111111" if white else "#F2F2F2"
-    for shape in piece_shapes(piece):
-        body = shape.role == "body"
-        colour = fill if body else detail
-        outline = "#111111" if body else None
-        if shape.kind == "polygon":
-            points = [(x * scale, y * scale) for x, y in shape.data]
-            draw.polygon(points, fill=colour, outline=outline)
-        else:
-            cx, cy, rx, ry = shape.data
-            box = [
-                (cx - rx) * scale, (cy - ry) * scale,
-                (cx + rx) * scale, (cy + ry) * scale,
-            ]
-            draw.ellipse(box, fill=colour, outline=outline)
-
-
-# --------------------------------------------------------------------------
-# Generating from a chess font
-# --------------------------------------------------------------------------
-
-
-def _font_set(identifier: str) -> _Drawing | None:
-    """Render one chess font's squares.
-
-    Returns ``None`` when the font is not installed on this machine — the
-    profile describes an encoding, it does not contain outlines.
-    """
-    from PIL import Image, ImageDraw, ImageFont
-
-    from sigil_chess.render.fontembed import find_font_file
-    from sigil_chess.render.fontprofile import load_profile
-
-    try:
-        profile = load_profile(identifier)
-    except Exception:  # a bad profile must not stop the others
-        return None
-
-    path = find_font_file(profile)
-    if path is None:
-        return None
-
-    try:
-        font = (
-            ImageFont.truetype(str(path), _DRAW, encoding="symb")
-            if profile.symbol_encoded
-            else ImageFont.truetype(str(path), _DRAW)
-        )
-    except OSError:
-        return None
-
-    result = _Drawing(
-        identifier=f"font:{identifier}",
-        display_name=profile.display_name,
-        source="font",
-    )
-    for is_light in (True, False):
-        for piece in CLASSES:
-            character = profile.square(piece, is_light)
-            # A chess font's cell is its advance width by its full line height,
-            # which is not square in every family. Drawing into a square box
-            # would stretch the glyph relative to the candidate.
-            image = Image.new("L", _font_cell_size(font), 255)
-            ImageDraw.Draw(image).text((0, 0), character, font=font, fill=0)
-            result.cells[(piece, is_light)] = fit_cell(trim_cell(np.asarray(image)))
-    return result
-
-
-# --------------------------------------------------------------------------
-# The library
-# --------------------------------------------------------------------------
-
-#: Square colour schemes to generate vector template sets for. Diagrams in the
-#: wild are overwhelmingly one of these three.
-_VECTOR_SCHEMES = (
-    ("vector-wood", "#F0D9B5", "#B58863"),
-    ("vector-grey", "#FFFFFF", "#C0C0C0"),
-    ("vector-mono", "#FFFFFF", "#808080"),
-)
-
-
-#: Softened copies of every set are generated at these radii.
-#:
-#: A scan is blurred and a template is not, and correlation between a sharp
-#: reference and a soft candidate collapses — sharp templates alone score
-#: around 50% on a scanned diagram, which is what you get from reading the
-#: empty squares correctly and no pieces at all. Matching against softened
-#: copies as well recovers them.
-_BLUR_RADII = (0.0, 1.0, 2.0)
-
-
-def _softened(drawing: _Drawing, radius: float) -> TemplateSet:
-    """One style at one blur radius, softened on the drawing itself."""
-    from PIL import Image, ImageFilter
-
-    suffix = f"~{radius:g}" if radius else ""
-    template = TemplateSet(
-        identifier=f"{drawing.identifier}{suffix}",
-        display_name=drawing.display_name,
-        source=drawing.source,
-    )
-    for (piece, is_light), cell in drawing.cells.items():
-        if radius:
-            image = Image.fromarray(np.clip(cell, 0, 255).astype(np.uint8))
-            cell = np.asarray(
-                image.filter(ImageFilter.GaussianBlur(radius)), dtype=float
-            )
-        template.add(piece, is_light, cell)
-    return template
+    return _cell("normalise_cell", pixels)
 
 
 @lru_cache(maxsize=1)
 def load_sets() -> tuple[TemplateSet, ...]:
     """Every template set available on this machine, sharp and softened.
 
-    Built once and cached: generating them costs about a second, and the result
-    is the same for the life of the process.
+    A copy for looking at: the recogniser reads the core's own.
     """
-    drawings: list[_Drawing] = [
-        _vector_set(light, dark, name) for name, light, dark in _VECTOR_SCHEMES
-    ]
-
-    from sigil_chess.render.fontprofile import available_profiles
-
-    for identifier in sorted(available_profiles()):
-        drawn = _font_set(identifier)
-        if drawn is not None and len(drawn.cells) == len(CLASSES) * 2:
-            drawings.append(drawn)
+    import numpy as np
 
     return tuple(
-        _softened(drawing, radius)
-        for drawing in drawings
-        for radius in _BLUR_RADII
+        TemplateSet(
+            identifier=data["identifier"],
+            display_name=data["display_name"],
+            source=data["source"],
+            cells={
+                (piece, is_light): np.frombuffer(cell).reshape(CELL, CELL).copy()
+                for piece, is_light, cell in data["cells"]
+            },
+        )
+        for data in call("vision.load_sets")
     )
 
 
 def available_sets() -> list[str]:
-    return [template.identifier for template in load_sets()]
+    return call("vision.available_sets")
 
 
-def _font_cell_size(font) -> tuple[int, int]:
-    """A chess font's cell is its advance width by its full line height."""
-    ascent, descent = font.getmetrics()
-    return max(1, round(font.getlength("p"))), ascent + descent
+def _cell(operation: str, pixels: Any) -> np.ndarray:
+    import numpy as np
+
+    image = array_argument(np.asarray(pixels, dtype=float))
+    data = call(f"vision.{operation}", {"image": image})
+    return np.frombuffer(data["pixels"]).reshape(data["shape"]).copy()

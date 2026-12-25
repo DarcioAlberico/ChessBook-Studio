@@ -25,7 +25,6 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QSplitter>
 #include <QTextBrowser>
 #include <QTimer>
@@ -155,60 +154,24 @@ void BookStyleDesigner::ScheduleRender()
 
 void BookStyleDesigner::Render()
 {
-    ChessRoutines routines;
-
-    QJsonObject parseRequest;
-    parseRequest["text"] = m_pgn;
-    parseRequest["path"] = QStringLiteral("sample.pgn");
-    const QString parsed = routines.ParsePgnInPython(
-        QString::fromUtf8(QJsonDocument(parseRequest).toJson(QJsonDocument::Compact)));
-    if (!ChessRoutines::ReplyIsOk(parsed)) {
-        m_status->setText(ChessRoutines::ReplyError(parsed));
-        return;
-    }
-    const QJsonArray games = ChessRoutines::ReplyObject(parsed)
-                                 .value("report").toObject()
-                                 .value("games").toArray();
-    if (games.isEmpty()) {
-        m_status->setText(tr("The sample game could not be read."));
-        return;
-    }
-
-    // One game, with the source and the indexes off. The sample is a page, not
-    // a book: building the indexes for it would cost time and show a table of
-    // one entry.
-    QJsonObject spec = m_settings->spec();
-    spec["indexes"] = QJsonArray();
-    spec["keep_source"] = false;
-
-    QJsonArray one;
-    one.append(games.first());
-
+    // One game, on one page: the sample shows a design, not a book.
     QJsonObject request;
-    request["games"] = one;
-    request["spec"] = spec;
+    request["text"] = m_pgn;
+    request["spec"] = m_settings->spec();
 
-    const QString built = routines.BuildBookInPython(
+    ChessRoutines routines;
+    const QString reply = routines.SamplePage(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
-    if (!ChessRoutines::ReplyIsOk(built)) {
-        m_status->setText(ChessRoutines::ReplyError(built));
+    if (!ChessRoutines::ReplyIsOk(reply)) {
+        m_status->setText(ChessRoutines::ReplyError(reply));
         return;
     }
-
-    const QJsonObject result = ChessRoutines::ReplyObject(built);
-    const QJsonObject files = result.value("files").toObject();
-
-    QString chapter;
-    QString stylesheet;
-    for (const QString &path : files.keys()) {
-        if (path.contains(QLatin1String("/Text/chapter_")) && chapter.isEmpty()) {
-            chapter = files.value(path).toString();
-        } else if (path.endsWith(QLatin1String("chessbook.css"))) {
-            stylesheet = files.value(path).toString();
-        }
-    }
-    if (chapter.isEmpty()) {
-        m_status->setText(tr("The sample produced no page."));
+    const QJsonObject result = ChessRoutines::ReplyObject(reply);
+    const QString problem = result.value("problem").toString();
+    if (!problem.isEmpty()) {
+        m_status->setText(problem == QLatin1String("no_game")
+                              ? tr("The sample game could not be read.")
+                              : tr("The sample produced no page."));
         return;
     }
 
@@ -218,17 +181,11 @@ void BookStyleDesigner::Render()
     // has to redraw while a spinner is being dragged; the real page is one
     // rebuild away in Preview.
     //
-    // The diagram images are taken out rather than left broken. Their `src`
-    // points into a book that exists only in memory, so QTextBrowser resolves
-    // it to nothing and paints the missing-image icon -- and a panel whose job
-    // is to show what the design looks like should not show an error glyph
-    // where the board goes. Removing the tag rather than hiding it in CSS,
-    // because QTextDocument does not know `figure` and the rule never matched.
-    QString sample = chapter;
-    sample.remove(QRegularExpression(QStringLiteral("<img\\b[^>]*>")));
-
-    m_sample->document()->setDefaultStyleSheet(stylesheet);
-    m_sample->setHtml(sample);
+    // The core leaves the diagram images out: their `src` points into a book
+    // that exists only in memory, and QTextBrowser would paint a missing-image
+    // icon where the board goes.
+    m_sample->document()->setDefaultStyleSheet(result.value("stylesheet").toString());
+    m_sample->setHtml(result.value("page").toString());
 
     const QJsonArray warnings = result.value("warnings").toArray();
     if (!warnings.isEmpty()) {

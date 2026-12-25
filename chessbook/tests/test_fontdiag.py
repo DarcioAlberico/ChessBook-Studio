@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+from font_oracle import cmap_subtables
 
 from sigil_chess.core.fen import STARTING_FEN
 from sigil_chess.core.pgn import read_pgn_file
@@ -360,7 +361,7 @@ def test_every_character_still_draws_what_it_drew_before_subsetting(identifier):
 
     from fontTools.ttLib import TTFont
 
-    from sigil_chess.render.fontembed import SYMBOL_OFFSET, _cmap_subtables
+    from sigil_chess.render.fontembed import SYMBOL_OFFSET
 
     profile = load_profile(identifier)
     path = find_font_file(profile)
@@ -372,7 +373,7 @@ def test_every_character_still_draws_what_it_drew_before_subsetting(identifier):
 
     source = TTFont(io.BytesIO(path.read_bytes()), fontNumber=0, ignoreDecompileErrors=True)
     before: dict[int, str] = {}
-    for table in _cmap_subtables(source) or []:
+    for table in cmap_subtables(source) or []:
         for code, name in table.cmap.items():
             plain = code - SYMBOL_OFFSET if profile.symbol_encoded else code
             if 0 <= plain < 0x110000 and chr(plain) in characters:
@@ -415,7 +416,7 @@ def test_figurine_font_maps_each_letter_to_its_own_piece(language, expected):
     from fontTools.ttLib import TTFont
 
     from sigil_chess.core.san import figurine_letters
-    from sigil_chess.render.fontembed import SYMBOL_OFFSET, _cmap_subtables, figurine_font
+    from sigil_chess.render.fontembed import SYMBOL_OFFSET, figurine_font
 
     profile = load_profile(REFERENCE)
     path = find_font_file(profile)
@@ -423,7 +424,7 @@ def test_figurine_font_maps_each_letter_to_its_own_piece(language, expected):
 
     source = TTFont(io.BytesIO(path.read_bytes()), fontNumber=0, ignoreDecompileErrors=True)
     by_code: dict[int, str] = {}
-    for table in _cmap_subtables(source) or []:
+    for table in cmap_subtables(source) or []:
         for code, name in table.cmap.items():
             by_code.setdefault(code, name)
 

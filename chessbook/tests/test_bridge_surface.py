@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import chess
 import pytest
 from PIL import Image
 
@@ -34,7 +33,6 @@ def test_caret_and_piece_set_are_json_contracts():
     assert pieces["square_size"] > 0
     assert {"K", "k", "P", "p"} <= set(pieces["pieces"])
     assert pieces["pieces"]["K"].startswith("<svg")
-    assert bridge._square_name(0) == "a1"
 
 
 def test_position_reports_pieces_moves_and_invalid_fen():
@@ -151,22 +149,17 @@ def test_classification_and_book_options_return_complete_surfaces():
     assert options["defaults"]
 
 
-def test_bridge_tolerates_missing_font_profiles(monkeypatch):
-    import sigil_chess.render.fontprofile as fontprofile
+def test_bridge_tolerates_missing_and_broken_font_profiles(tmp_path, monkeypatch):
+    monkeypatch.setenv("CHESSBOOK_PROFILE_DIR", str(tmp_path / "missing"))
+    assert call(bridge.book_options_json)["ok"] is True
 
-    def fail_profiles():
-        raise OSError("profile directory unavailable")
-
-    monkeypatch.setattr(fontprofile, "available_profiles", fail_profiles)
-    options = call(bridge.book_options_json)
-    assert options["ok"] is True
-    assert options["font_profiles"] == []
-
-    monkeypatch.setattr(fontprofile, "available_profiles", lambda: {"broken": Path("x")})
-    monkeypatch.setattr(fontprofile, "load_profile", lambda _: (_ for _ in ()).throw(ValueError("broken")))
+    (tmp_path / "broken.json").write_text("{not json", encoding="utf-8")
+    monkeypatch.setenv("CHESSBOOK_PROFILE_DIR", str(tmp_path))
     profiles = call(bridge.font_profiles_json)
     assert profiles["ok"] is True
-    assert profiles["profiles"][0]["error"] == "ValueError: broken"
+    failed = {entry["id"]: entry["error"] for entry in profiles["profiles"] if "error" in entry}
+    assert list(failed) == ["broken"]
+    assert failed["broken"]
 
 
 def test_bridge_lists_shared_user_tools():
@@ -254,22 +247,17 @@ def test_engine_status_rescan_is_safe_without_an_engine():
     assert isinstance(result["available"], bool)
 
 
-def test_promotion_helper_rejects_non_promotion_moves():
-    board = chess.Board()
-    assert not bridge._needs_promotion(board, chess.Move.from_uci("e2e4"))
-    assert not bridge._needs_promotion(board, chess.Move.from_uci("e2e4q"))
-    assert not bridge._needs_promotion(board, chess.Move.from_uci("a1a2"))
-    assert not bridge._needs_promotion(board, chess.Move.from_uci("a3a4"))
+@pytest.mark.parametrize("move", ["e2e4", "e2e4q", "a1a2", "a3a4"])
+def test_only_a_pawn_reaching_the_last_rank_asks_for_a_piece(move):
+    reply = call(bridge.apply_move_json, {"fen": START, "uci": move})
+    assert not reply.get("needs_promotion")
 
 
-def test_font_inventory_ignores_a_corrupt_font(monkeypatch):
-    import fontTools.ttLib
-
-    def broken_font(*args, **kwargs):
-        raise ValueError("bad font")
-
-    monkeypatch.setattr(fontTools.ttLib, "TTFont", broken_font)
-    assert isinstance(bridge._installed_font_families(), set)
+def test_font_inventory_ignores_a_corrupt_font(tmp_path, monkeypatch):
+    (tmp_path / "Fonts").mkdir()
+    (tmp_path / "Fonts" / "broken.ttf").write_bytes(b"\0\1\0\0 not a font")
+    monkeypatch.setenv("WINDIR", str(tmp_path))
+    assert call(bridge.font_profiles_json)["ok"] is True
 
 
 @pytest.mark.parametrize(

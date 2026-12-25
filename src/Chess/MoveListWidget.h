@@ -116,13 +116,6 @@ private:
     /** Rebuild the tree from m_game. */
     void rebuild();
 
-    /** Add one line of moves under *parent*, returning the last item added. */
-    void appendLine(QTreeWidgetItem *parent, const QJsonArray &moves,
-                    const QVector<int> &prefix, int depth);
-
-    /** The text a book would print for one move, e.g. ``12...Nf6!?``. */
-    QString labelFor(const QJsonObject &move, bool forceNumber) const;
-
     /** Find the item whose path matches, or nullptr. */
     QTreeWidgetItem *itemForPath(const QVector<int> &path) const;
 

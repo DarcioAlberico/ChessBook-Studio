@@ -181,7 +181,7 @@ QJsonObject DiagramBatchDialog::ReadOne(const Candidate &candidate) const
     request["orientation"] = QStringLiteral("auto");
 
     ChessRoutines routines;
-    const QString reply = routines.ScanDiagramsInPython(
+    const QString reply = routines.ScanDiagrams(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
 
     if (!ChessRoutines::ReplyIsOk(reply)) {

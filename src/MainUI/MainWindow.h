@@ -382,9 +382,9 @@ private:
     /** Add an SVG to the book's image folder; returns its book path. */
     QString ChessAddDiagramFile(const QString &svg, const QString &cacheKey);
 
-    /** The figure element for a diagram, and the bare image inside it. */
+    /** The figure element for a diagram, and the request that asks for one. */
     QString ChessFigure(const ChessDiagram &diagram, const Resource *document) const;
-    QString ChessDiagramImage(const ChessDiagram &diagram, const Resource *document) const;
+    QJsonObject ChessDrawing(const ChessDiagram &diagram, const Resource *document) const;
 
     /** Insert the diagrams an analysis suggested; returns how many. */
     int ChessInsertAnalysisDiagrams(const QStringList &fens);

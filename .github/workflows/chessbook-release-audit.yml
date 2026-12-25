@@ -24,6 +24,8 @@ jobs:
           python -m pip install -r .github/workflows/requirements.txt
           python -m pip install -e ".[dev]"
           python -m pip install cairosvg
+      - name: Build the Rust core
+        run: python chessbook/tools/build_core.py
       - name: Test and lint
         run: |
           python -m pytest --cov=sigil_chess --cov-fail-under=95 -q

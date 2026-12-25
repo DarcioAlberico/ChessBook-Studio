@@ -92,12 +92,6 @@ private:
     /** Read the file and parse it. Runs on a worker thread. */
     QJsonObject ParseFile();
 
-    /** Does this game pass the filters as they stand? */
-    bool Matches(const QJsonObject &headers) const;
-
-    /** The year in a PGN date tag, or 0 when there is not one. */
-    static int YearOf(const QString &date);
-
     QString m_path;
     QJsonArray m_games;
 

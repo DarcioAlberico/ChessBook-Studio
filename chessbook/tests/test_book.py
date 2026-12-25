@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from sigil_chess.bridge import build_book_json
 from sigil_chess.core.game import Game
 from sigil_chess.core.pgn import read_pgn_file
 from sigil_chess.core.players import (
@@ -813,3 +814,11 @@ def test_eco_result_serializes():
     payload = classify_moves(["e4", "c5"]).to_dict()
     assert payload["code"] == "B20"
     assert payload["from_header"] is False
+
+
+@pytest.mark.parametrize("settings", [{"titel": "x"}, {"chapters": {"mod": "count"}}])
+def test_a_misspelt_setting_is_refused(settings):
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        BookSpec.from_project(settings)
+    reply = json.loads(build_book_json(json.dumps({"games": [], "spec": settings})))
+    assert reply["ok"] is False

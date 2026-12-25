@@ -207,6 +207,37 @@ else()
     add_executable( ${PROJECT_NAME} WIN32 ${ALL_SOURCES} )
 endif()
 
+# The chess core is written in Rust and used twice: linked into the executable
+# as a C library, and as the extension in python3lib that the plugins import.
+# The extension has to be there before anything copies that directory. Cargo
+# decides whether there is anything to rebuild.
+option( CHESSBOOK_BUILD_CORE "Compile the Rust chess core (needs cargo)" ON )
+if ( WIN32 )
+    set( CHESS_LIBRARY_NAME sigil_chess_capi.lib )
+else()
+    set( CHESS_LIBRARY_NAME libsigil_chess_capi.a )
+endif()
+if ( CHESSBOOK_BUILD_CORE )
+    set( CHESSBOOK_CORE_LIBRARY ${CMAKE_BINARY_DIR}/chesscore/release/${CHESS_LIBRARY_NAME} )
+    set( CHESS_CORE_PARTS --with-library )
+    if ( Python3_VERSION VERSION_LESS 3.11 )
+        message( WARNING "The chess plugins need Python 3.11 or newer; found ${Python3_VERSION}. "
+                         "Building without them." )
+        set( CHESS_CORE_PARTS --library )
+    endif()
+    add_custom_target( chesscore
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/chessbook/tools/build_core.py
+            ${CHESS_CORE_PARTS} --target-dir ${CMAKE_BINARY_DIR}/chesscore
+        BYPRODUCTS ${CHESSBOOK_CORE_LIBRARY}
+        COMMENT "Compiling the chess core"
+        VERBATIM )
+    add_dependencies( ${PROJECT_NAME} chesscore )
+elseif ( NOT EXISTS "${CHESSBOOK_CORE_LIBRARY}" )
+    message( FATAL_ERROR "With CHESSBOOK_BUILD_CORE=OFF, CHESSBOOK_CORE_LIBRARY has to be the path "
+                         "of a ${CHESS_LIBRARY_NAME} made by chessbook/tools/build_core.py --with-library." )
+endif()
+target_include_directories( ${PROJECT_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/chessbook/rust/capi/include )
+
 # Keep the Python core beside the binary that was just built.
 #
 # The copy further down is attached to `copyfiles`, which only runs when the
@@ -223,6 +254,21 @@ if ( NOT APPLE )
             ${CMAKE_SOURCE_DIR}/src/Resource_Files/python3lib
             $<TARGET_FILE_DIR:${PROJECT_NAME}>/python3lib
         COMMENT "Deploying python3lib next to the executable" )
+
+    # A change in the chess core alone does not link the executable again, so
+    # the core is brought up to date by itself, on every build.
+    set( COPY_CORE copy_directory )
+    if ( CMAKE_VERSION VERSION_GREATER_EQUAL 3.26 )
+        # A program that is running holds the core open.
+        set( COPY_CORE copy_directory_if_different )
+    endif()
+    add_custom_target( deploychesscore ALL
+        COMMAND ${CMAKE_COMMAND} -E ${COPY_CORE}
+            ${CMAKE_SOURCE_DIR}/src/Resource_Files/python3lib/sigil_chess
+            $<TARGET_FILE_DIR:${PROJECT_NAME}>/python3lib/sigil_chess
+        COMMENT "Deploying the chess core next to the executable"
+        VERBATIM )
+    add_dependencies( deploychesscore ${PROJECT_NAME} )
 
     # PluginRunner uses the bundled interpreter for Python plugins.  A normal
     # MSVC build used to deploy the DLLs and standard library, but not the
@@ -250,6 +296,14 @@ list( APPEND LIBS_TO_LINK Python3::Python )
 # QtUiTools needed for PySide plugins
 if ( APPLE )
     list( APPEND LIBS_TO_LINK Qt6::UiTools )
+endif()
+
+# The chess core, and the system libraries Rust's own library stands on.
+list( APPEND LIBS_TO_LINK ${CHESSBOOK_CORE_LIBRARY} )
+if ( WIN32 )
+    list( APPEND LIBS_TO_LINK ntdll userenv ws2_32 dbghelp )
+elseif ( NOT APPLE )
+    list( APPEND LIBS_TO_LINK ${CMAKE_DL_LIBS} pthread m )
 endif()
 
 target_link_libraries( ${PROJECT_NAME} ${LIBS_TO_LINK} )

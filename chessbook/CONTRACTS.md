@@ -4,19 +4,28 @@ Este documento é a referência curta para alterações que atravessam mais de u
 camada. O contrato completo da ponte está em
 [`contracts/bridge.schema.json`](contracts/bridge.schema.json).
 
-## C++ ⇄ Python
+## C++ ⇄ Rust, Python ⇄ Rust
 
-- O C++ chama somente `sigil_chess.bridge` por `ChessRoutines`.
-- A entrada e a saída são strings JSON UTF-8; nenhum objeto Python atravessa a
-  fronteira.
+- O C++ chama o núcleo por `ChessRoutines`, que usa a biblioteca C de
+  `chessbook/rust/capi`. Os plugins chamam `sigil_chess.bridge`, que repassa o
+  texto a `sigil_chess._native`. As duas entradas levam às mesmas funções.
+- A entrada e a saída são strings JSON UTF-8. As exceções são `GameAt` e
+  `HighlightPgn`, que leem o texto do editor em UTF-16, sem cópia, porque rodam
+  a cada tecla.
 - Toda resposta possui `ok` e `schema`. Falhas possuem ainda `error` e podem
   possuir `detail`.
+- As respostas são montadas em Rust, no `bridge.rs` de cada área.
+  `diagnostics()` é a única função em Python, e a única que o C++ chama pelo
+  interpretador: ela diz o que os plugins conseguem carregar.
+- Mudou uma função de `capi/src/lib.rs`? Mude `capi/include/sigil_chess.h`
+  junto; nada confere um contra o outro na compilação.
 - `BRIDGE_SCHEMA` em `src/Resource_Files/python3lib/sigil_chess/__init__.py`
-  deve ser incrementado quando a forma de um payload existente mudar.
-- Uma função nova deve entrar em `bridge.__all__`, ter teste de sucesso e
-  falha, e ser declarada no cabeçalho `ChessRoutines.h` antes de ser usada pela
-  interface.
-- Erros de domínio são dados estruturados; exceções não podem escapar para a
+  e `SCHEMA` em `chessbook/rust/core/src/bridge.rs` devem ser incrementados
+  juntos quando a forma de um payload existente mudar.
+- Uma função nova precisa de teste de sucesso e de falha em Rust. Se a interface
+  a usa, é declarada em `ChessRoutines.h`; se os plugins a usam, entra em
+  `bridge.__all__`.
+- Erros de domínio são dados estruturados; um `panic` não pode escapar para a
   camada Qt.
 
 ## Plugins
@@ -40,7 +49,7 @@ camada. O contrato completo da ponte está em
 
 | Camada | Identificador | Regra de mudança |
 |---|---|---|
-| Ponte | `BRIDGE_SCHEMA` | incrementar ao mudar payload existente |
+| Ponte | `BRIDGE_SCHEMA`, `SCHEMA` | incrementar ao mudar payload existente |
 | Núcleo | `sigil_chess.__version__` | registrar no changelog |
 | Marcação | classes/atributos de `MARKUP.md` | decisão explícita + migração |
 | EPUB | versão e perfil de exportação | manter leitor anterior ou documentar quebra |

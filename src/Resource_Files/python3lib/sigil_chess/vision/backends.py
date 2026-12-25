@@ -29,6 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from sigil_chess._core import call
 from sigil_chess.vision.detect import FenDetection, detect_fen
 
 __all__ = [
@@ -92,25 +93,6 @@ class ExternalService:
         }
 
 
-#: Services the interface can hand a diagram to. Adding one here makes it
-#: available in the dialog; it does not make anything upload by itself.
-EXTERNAL_SERVICES: tuple[ExternalService, ...] = (
-    ExternalService(
-        identifier="komtera-chessocr",
-        display_name="Chess OCR (helpman.komtera.lt)",
-        url="https://helpman.komtera.lt/chessocr/",
-        author="Viktoras Paliulionis",
-        notes=(
-            "A free web tool: upload, paste or drag a chessboard image and it "
-            "returns the position. No API is published, so ChessBook opens it "
-            "in your browser rather than calling it. Copy the FEN back when it "
-            "is done."
-        ),
-        has_documented_api=False,
-    ),
-)
-
-
 @dataclass
 class HttpRecognizer:
     """A recogniser that calls a documented HTTP API.
@@ -153,3 +135,10 @@ def get_recognizer(identifier: str = "local") -> Recognizer:
         raise ValueError(
             f"unknown recogniser {identifier!r}; available: {known}"
         ) from None
+
+
+#: Services the interface can hand a diagram to. Adding one to the core makes it
+#: available in the dialog; it does not make anything upload by itself.
+EXTERNAL_SERVICES: tuple[ExternalService, ...] = tuple(
+    ExternalService(**service) for service in call("vision.services")
+)

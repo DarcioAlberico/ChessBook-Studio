@@ -30,7 +30,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from sigil_chess._core import call
 from sigil_chess.core.game import Game
+
+#: Family identifiers in the order an index presents them -- simplest ending
+#: first, which is also the order an endgame manual teaches them.
+FAMILY_NAMES: dict[str, str] = call("core.endgame_families")
 
 __all__ = [
     "ENDGAME_POINTS",
@@ -41,27 +46,9 @@ __all__ = [
     "material_from_fen",
 ]
 
+
 #: Speelman's threshold: at or below this in non-pawn material, per side.
 ENDGAME_POINTS = 13
-
-_VALUES = {"q": 9, "r": 5, "b": 3, "n": 3}
-
-#: Family identifiers in the order an index presents them — simplest ending
-#: first, which is also the order an endgame manual teaches them.
-FAMILY_NAMES: dict[str, str] = {
-    "pawn": "Pawn endings",
-    "knight": "Knight endings",
-    "bishop": "Bishop endings",
-    "bishop-knight": "Bishop against knight",
-    "minor": "Minor piece endings",
-    "rook": "Rook endings",
-    "rook-minor": "Rook and minor piece",
-    "queen": "Queen endings",
-    "queen-minor": "Queen and minor piece",
-    "queen-rook": "Queen and rook",
-    "mixed": "Mixed material",
-    "bare": "Bare king",
-}
 
 
 @dataclass(frozen=True)
@@ -185,19 +172,8 @@ class EndgameResult:
 
 def material_from_fen(fen: str) -> tuple[Material, Material]:
     """Count both sides straight out of the FEN's piece field."""
-    board = (fen or "").split(" ", 1)[0]
-    counts: dict[str, int] = {}
-    for char in board:
-        if char.isalpha():
-            counts[char] = counts.get(char, 0) + 1
-
-    def side(upper: bool) -> Material:
-        def n(letter: str) -> int:
-            return counts.get(letter.upper() if upper else letter, 0)
-
-        return Material(n("q"), n("r"), n("b"), n("n"), n("p"))
-
-    return side(True), side(False)
+    white, black = call("core.material_from_fen", {"fen": fen})
+    return Material(**white), Material(**black)
 
 
 def classify_endgame(game: Game) -> EndgameResult:
@@ -207,122 +183,4 @@ def classify_endgame(game: Game) -> EndgameResult:
     which the index reports as such rather than dropping — a reader must be
     able to tell "no ending" from "not indexed".
     """
-    for ply, fen in _main_line_positions(game):
-        white, black = material_from_fen(fen)
-        if white.points > ENDGAME_POINTS or black.points > ENDGAME_POINTS:
-            continue
-        return _describe(fen, ply, white, black)
-    return EndgameResult()
-
-
-# --------------------------------------------------------------------------
-# Internals
-# --------------------------------------------------------------------------
-
-
-def _main_line_positions(game: Game):
-    """Yield ``(ply, fen)`` along the main line, set-up position included.
-
-    A study that starts from a diagram is already an ending at ply 0, so the
-    starting position has to be offered. A game from the initial array cannot
-    be, so it costs nothing to skip.
-    """
-    if game.start_fen:
-        yield 0, game.start_fen
-    for move in game.moves:
-        if move.fen_after:
-            yield move.ply, move.fen_after
-
-
-def _describe(fen: str, ply: int, white: Material, black: Material) -> EndgameResult:
-    stronger = _stronger_side(white, black)
-    first, second = (white, black) if stronger != "black" else (black, white)
-    code = f"{first.code} vs {second.code}"
-    return EndgameResult(
-        reached=True,
-        code=code,
-        family=_family(white, black),
-        ply=ply,
-        fen=fen,
-        white=white,
-        black=black,
-        stronger=stronger,
-        opposite_bishops=_opposite_bishops(fen, white, black),
-    )
-
-
-def _stronger_side(white: Material, black: Material) -> str:
-    """Which side the code names first.
-
-    Total material decides; a tie falls back to White, so ``R+P vs R+P`` is
-    written from White's side rather than at random.
-    """
-    if white.total_points > black.total_points:
-        return "white"
-    if black.total_points > white.total_points:
-        return "black"
-    return "equal"
-
-
-def _family(white: Material, black: Material) -> str:
-    """Group the ending the way an endgame book chapters them."""
-    if white.is_bare_king or black.is_bare_king:
-        # One side has only a king. Naming this by the winner's pieces would
-        # scatter K+Q v K across the queen and rook chapters; a reader looking
-        # for basic mates wants them together.
-        if white.piece_count == 0 and black.piece_count == 0:
-            return "pawn"
-        return "bare"
-
-    queens = bool(white.queens + black.queens)
-    rooks = bool(white.rooks + black.rooks)
-    minors = bool(white.bishops + black.bishops + white.knights + black.knights)
-    if queens or rooks:
-        return _HEAVY_FAMILIES[queens, rooks, minors]
-    return _minor_family(white, black) if minors else "pawn"
-
-
-#: (queens, rooks, minor pieces) on the board -> the chapter.
-_HEAVY_FAMILIES = {
-    (True, True, True): "mixed",
-    (True, True, False): "queen-rook",
-    (True, False, True): "queen-minor",
-    (True, False, False): "queen",
-    (False, True, True): "rook-minor",
-    (False, True, False): "rook",
-}
-
-
-def _minor_family(white: Material, black: Material) -> str:
-    """The chapter of an ending with nothing heavier than a bishop."""
-    bishops = white.bishops + black.bishops
-    knights = white.knights + black.knights
-    if bishops and knights:
-        # One each per side is the classic bishop-against-knight ending; any
-        # other mix is just "minor pieces".
-        if white.piece_count == 1 and black.piece_count == 1:
-            return "bishop-knight"
-        return "minor"
-    if bishops:
-        return "bishop" if bishops <= 2 else "minor"
-    return "knight" if knights <= 2 else "minor"
-
-
-def _opposite_bishops(fen: str, white: Material, black: Material) -> bool:
-    """True when each side has exactly one bishop and they run on unlike colours."""
-    if white.bishops != 1 or black.bishops != 1:
-        return False
-    squares = {"B": None, "b": None}
-    board = (fen or "").split(" ", 1)[0]
-    for rank_index, rank in enumerate(board.split("/")):
-        file_index = 0
-        for char in rank:
-            if char.isdigit():
-                file_index += int(char)
-                continue
-            if char in squares:
-                squares[char] = (rank_index + file_index) % 2
-            file_index += 1
-    if squares["B"] is None or squares["b"] is None:
-        return False
-    return squares["B"] != squares["b"]
+    return EndgameResult.from_dict(call("core.classify_endgame", {"game": game}))

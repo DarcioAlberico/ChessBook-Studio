@@ -263,7 +263,7 @@ QJsonObject PgnImportWizard::ParseFile()
     request["headers_only"] = true;
 
     ChessRoutines routines;
-    const QString reply = routines.ParsePgnInPython(
+    const QString reply = routines.ParsePgn(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     return ChessRoutines::ReplyObject(reply);
 }
@@ -355,12 +355,32 @@ void PgnImportWizard::PopulateGames()
 
 void PgnImportWizard::ApplyFilters()
 {
+    QJsonArray headers;
+    for (const QJsonValue &game : m_games) {
+        headers.append(game.toObject().value("headers"));
+    }
+    QJsonObject filter;
+    filter["player"] = m_player->text();
+    filter["event"] = m_event->text();
+    filter["eco"] = m_eco->text();
+    filter["min_elo"] = m_minElo->value();
+    filter["from_year"] = m_fromYear->value();
+    filter["to_year"] = m_toYear->value();
+
+    QJsonObject request;
+    request["games"] = headers;
+    request["filter"] = filter;
+
+    ChessRoutines routines;
+    const QString reply = routines.FilterGames(
+        QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
+    const QJsonArray shown =
+        ChessRoutines::ReplyObject(reply).value("shown").toArray();
+
     for (int row = 0; row < m_list->topLevelItemCount(); ++row) {
         QTreeWidgetItem *item = m_list->topLevelItem(row);
         const int index = item->data(0, GameIndexRole).toInt();
-        const QJsonObject headers =
-            m_games.at(index).toObject().value("headers").toObject();
-        item->setHidden(!Matches(headers));
+        item->setHidden(!shown.at(index).toBool(true));
     }
     UpdateCounts();
 }
@@ -375,67 +395,6 @@ void PgnImportWizard::ClearFilters()
     m_fromYear->setValue(0);
     m_toYear->setValue(0);
     ApplyFilters();
-}
-
-
-bool PgnImportWizard::Matches(const QJsonObject &headers) const
-{
-    const QString player = m_player->text().trimmed();
-    if (!player.isEmpty()) {
-        const bool hit =
-            headers.value("White").toString().contains(player, Qt::CaseInsensitive) ||
-            headers.value("Black").toString().contains(player, Qt::CaseInsensitive);
-        if (!hit) {
-            return false;
-        }
-    }
-
-    const QString event = m_event->text().trimmed();
-    if (!event.isEmpty() &&
-        !headers.value("Event").toString().contains(event, Qt::CaseInsensitive)) {
-        return false;
-    }
-
-    const QString eco = m_eco->text().trimmed();
-    // A prefix, so "B" is the whole Sicilian volume and "B90" one opening.
-    if (!eco.isEmpty() &&
-        !headers.value("ECO").toString().startsWith(eco, Qt::CaseInsensitive)) {
-        return false;
-    }
-
-    if (m_minElo->value() > 0) {
-        // Both players, not either: "games between strong players" is what the
-        // filter is for, and either-of would keep every simul game a
-        // grandmaster ever played.
-        const int white = headers.value("WhiteElo").toString().toInt();
-        const int black = headers.value("BlackElo").toString().toInt();
-        if (white < m_minElo->value() || black < m_minElo->value()) {
-            return false;
-        }
-    }
-
-    const int year = YearOf(headers.value("Date").toString());
-    if (m_fromYear->value() > 0 && (year == 0 || year < m_fromYear->value())) {
-        return false;
-    }
-    if (m_toYear->value() > 0 && (year == 0 || year > m_toYear->value())) {
-        return false;
-    }
-
-    return true;
-}
-
-
-int PgnImportWizard::YearOf(const QString &date)
-{
-    // PGN dates are YYYY.MM.DD with `?` for anything unknown, so the year is
-    // the leading four characters when they are digits and nothing otherwise.
-    if (date.length() < 4) {
-        return 0;
-    }
-    bool ok = false;
-    const int year = date.left(4).toInt(&ok);
-    return ok ? year : 0;
 }
 
 

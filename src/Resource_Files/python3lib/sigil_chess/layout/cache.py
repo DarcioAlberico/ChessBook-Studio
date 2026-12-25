@@ -25,15 +25,15 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
-import hashlib
-import json
-import os
 from dataclasses import dataclass, field
 
-from sigil_chess.core.eco import classify_game
-from sigil_chess.core.endgame import EndgameResult, classify_endgame
+from sigil_chess._core import call
+from sigil_chess.core.endgame import EndgameResult
 from sigil_chess.core.game import Game
-from sigil_chess.core.themes import ThemeTag, collect_themes
+from sigil_chess.core.themes import ThemeTag
+
+#: Raised whenever a change to the renderers would make stored output wrong.
+CACHE_VERSION = call("layout.constants")["cache_version"]
 
 __all__ = [
     "CACHE_VERSION",
@@ -42,11 +42,6 @@ __all__ = [
     "GameFacts",
     "game_digest",
 ]
-
-#: Bumped whenever a change to the renderers would make stored output wrong.
-#: Every existing entry misses after a bump, which is the intended behaviour:
-#: a cache that survives a renderer change serves yesterday's diagrams.
-CACHE_VERSION = 1
 
 
 @dataclass
@@ -70,14 +65,7 @@ class GameFacts:
 
     @classmethod
     def derive(cls, game: Game) -> GameFacts:
-        found = classify_game(game)
-        return cls(
-            eco=found.code if found.is_known else "",
-            opening_name=(game.opening_name or found.name or ""),
-            endgame=classify_endgame(game),
-            themes=collect_themes(game, derive=True),
-            manual_themes=collect_themes(game, derive=False),
-        )
+        return cls.from_dict(call("layout.game_facts", {"game": game}))
 
     def to_dict(self) -> dict:
         return {
@@ -140,15 +128,6 @@ class CacheEntry:
         )
 
 
-#: Fields the builder writes back onto the game, which must therefore not be
-#: part of its identity. Classifying a game sets ``eco``; if that fed the
-#: digest, building the same game twice in one session would compute two
-#: different keys and never hit. The source tag is not lost by excluding them:
-#: ``ECO`` and ``Opening`` are in ``headers`` too, and headers are hashed, so a
-#: PGN that gains or changes an ECO tag still invalidates.
-_DERIVED_FIELDS = ("eco", "opening_name")
-
-
 def game_digest(game: Game) -> str:
     """A stable content hash of a game.
 
@@ -156,11 +135,7 @@ def game_digest(game: Game) -> str:
     reformatted or re-exported by another program does not invalidate a book
     whose games did not actually change.
     """
-    data = {k: v for k, v in game.to_dict().items() if k not in _DERIVED_FIELDS}
-    payload = json.dumps(
-        data, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+    return call("layout.game_digest", {"game": game})
 
 
 @dataclass
@@ -243,13 +218,7 @@ class BuildCache:
 
     def save(self, path: str) -> None:
         """Write the cache, atomically enough that a crash cannot corrupt it."""
-        directory = os.path.dirname(path)
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        temporary = f"{path}.tmp"
-        with open(temporary, "w", encoding="utf-8") as handle:
-            json.dump(self.to_dict(), handle, ensure_ascii=False, separators=(",", ":"))
-        os.replace(temporary, path)
+        call("layout.save_cache", {"path": path, "cache": self.to_dict()})
 
     @classmethod
     def load(cls, path: str) -> BuildCache:
@@ -259,9 +228,4 @@ class BuildCache:
         version — yields an empty cache. A cache is an optimisation; it is
         never allowed to be the reason a build fails.
         """
-        try:
-            with open(path, encoding="utf-8") as handle:
-                return cls.from_dict(json.load(handle))
-        except (OSError, ValueError, TypeError, AttributeError, KeyError):
-            # The last three are JSON of the wrong shape.
-            return cls()
+        return cls.from_dict(call("layout.load_cache", {"path": path}))

@@ -146,10 +146,9 @@ EnginePanel::~EnginePanel()
     // so nothing else would reap it. Leaving Stockfish running with eight
     // threads after the window closes is the kind of bug users report as
     // "your program made my machine hot".
-    // The worker owns the call into the embedded interpreter. Wait only while
-    // the panel is being destroyed, never while the user is editing or
-    // navigating. This also guarantees that the shared Python engine is not
-    // closed underneath a still-running UCI request.
+    // Wait for the worker only while the panel is being destroyed, never while
+    // the user is editing or navigating. The engine is then not closed
+    // underneath a request that is still running.
     const bool hadAnalysis = m_searching ||
         (m_analysisWatcher && m_analysisWatcher->isRunning()) ||
         m_activeSerial != 0;
@@ -158,7 +157,7 @@ EnginePanel::~EnginePanel()
     }
     if (m_running || hadAnalysis) {
         ChessRoutines routines;
-        routines.EngineCloseInPython();
+        routines.EngineClose();
     }
 }
 
@@ -223,7 +222,7 @@ void EnginePanel::PlayLine(QTreeWidgetItem *item, int)
     request["uci"] = uci;
 
     ChessRoutines routines;
-    const QString reply = routines.ApplyMoveInPython(
+    const QString reply = routines.ApplyMove(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         return;
@@ -305,13 +304,12 @@ void EnginePanel::Analyse()
         QJsonDocument(request).toJson(QJsonDocument::Compact));
 
     // Engine searches can last hundreds of milliseconds or minutes. The
-    // embedded Python bridge is thread-safe and serialises interpreter access,
-    // so run the blocking call outside Qt's GUI thread. A changed position or
+    // core may be called from any thread, so run the blocking call outside Qt's GUI thread. A changed position or
     // an explicit toggle-off invalidates the serial and makes the eventual
     // reply harmless.
     m_analysisWatcher->setFuture(QtConcurrent::run([requestJson]() {
         ChessRoutines routines;
-        return routines.EngineAnalyseInPython(requestJson);
+        return routines.EngineAnalyse(requestJson);
     }));
 }
 
@@ -322,13 +320,13 @@ void EnginePanel::AnalysisFinished()
     const QString reply = m_analysisWatcher->result();
 
     // Cancellation is cooperative at the UI boundary: the UCI call already
-    // in flight is allowed to release Python and the engine cleanly, but its
+    // in flight is allowed to release the engine cleanly, but its
     // result is never painted after the user moved away from it.
     if (!m_running || m_activeSerial != m_requestSerial ||
         m_activeFen != m_fen) {
         if (!m_running) {
             ChessRoutines routines;
-            routines.EngineCloseInPython();
+            routines.EngineClose();
         } else {
             // The debounce for the position on screen fired while this search
             // was still running, and found the engine busy.

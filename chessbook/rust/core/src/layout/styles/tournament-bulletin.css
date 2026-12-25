@@ -1,0 +1,36 @@
+
+/* tournament-bulletin: printed overnight and read at the board. One line of
+   header, no ornament, as many games to the page as will fit. Nothing here is
+   decorative; if it does not help someone find round 7 board 3, it is gone. */
+body            { font-family: "DejaVu Sans", Verdana, Geneva, sans-serif;
+                  line-height: 1.22; font-size: .88em; margin: 0 4%; }
+
+.cb-game        { margin: .7em 0 1em; page-break-inside: auto; }
+.cb-game-header { border: 0; padding: 0; margin-bottom: .25em; }
+.cb-game-number { display: inline; font-weight: 700; }
+.cb-game-number:after { content: "."; }
+
+/* Players on one line, as a pairing sheet writes them. */
+.cb-player      { display: inline; }
+.cb-white:after { content: " \2013 "; }
+.cb-name        { font-weight: 700; }
+.cb-elo         { float: none; font-weight: 400; font-size: .85em; opacity: .7;
+                  margin-right: .4em; }
+
+.cb-event       { display: inline; font-size: .85em; opacity: .75; }
+.cb-opening     { display: inline; font-size: .85em; }
+.cb-eco         { font-weight: 700; }
+.cb-annotator   { font-size: .8em; font-style: italic; }
+
+.cb-line        { margin: .1em 0; }
+.cb-mainline    { font-weight: 400; }   /* nothing is bold: everything is moves */
+.cb-variation   { font-size: .95em; opacity: .85; }
+.cb-comment     { font-size: .9em; margin: .15em 0; }
+
+.cb-diagram     { margin: .4em auto; }
+/* Compact, not gone: the caption carries the side-to-move marker, and it
+   is the only one -- the SVG stopped drawing its own. */
+.cb-diagram-caption { font-size: .65em; margin: 0; line-height: 1; }
+
+.cb-result      { display: inline; text-align: left; margin: 0 0 0 .4em;
+                  font-weight: 700; }

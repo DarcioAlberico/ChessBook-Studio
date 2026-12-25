@@ -2,7 +2,9 @@
 memory, the user's glossary and the QA report.
 
 Nothing here knows about Sigil or Qt.  The plugins add the dialogs; this
-module talks to the network and to the data folder.
+module talks to the network and to the data folder.  What is asked, how an
+answer is read, how long to wait and when to give up are the core's:
+``translate/service.rs`` and ``translate/attempts.rs``.
 
 * :class:`GoogleTranslator` -- the public ``gtx`` endpoint (no API key, no
   extra package) with retries, exponential back-off and a pacer that slows
@@ -24,21 +26,21 @@ module talks to the network and to the data folder.
 from __future__ import annotations
 
 import contextlib
-import html
 import http.client
 import json
 import os
 import random
-import re
 import sqlite3
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, MutableMapping
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
+from sigil_chess._core import call
 from sigil_chess.core.comment_translate import (
     TranslationReport,
     TranslationServiceError,
@@ -49,7 +51,6 @@ from sigil_chess.core.glossary import (
     Rule,
     load_rules,
     merge_rules,
-    rules_for,
 )
 
 __all__ = [
@@ -77,60 +78,51 @@ __all__ = [
 # Service
 # --------------------------------------------------------------------------
 
-GTX_URL = "https://translate.googleapis.com/translate_a/single"
 REQUEST_TIMEOUT = 30
-MAX_ATTEMPTS = 3
-RETRYABLE_STATUS = {429, 500, 502, 503, 504}
-# 429 is the service asking for a slower pace; 5xx is its own passing trouble.
-RETRY_BASE_SECONDS = 0.6
-RETRY_BASE_429_SECONDS = 2.0
-RETRY_MAX_SECONDS = 20.0
-# One request per batch, and a batch carries dozens of texts, so the pace
-# can be brisk -- but the endpoint allows about five requests a second, and
-# a run that starts above that earns a 429 straight away.  The pacer
-# multiplies the interval after a 429 and relaxes only after a clean streak.
-BASE_DELAY = (0.25, 0.45)
-PACE_FIRST_MULTIPLIER = 6.0
-PACE_GROWTH = 5.0
-PACE_MAX_MULTIPLIER = 60.0
-PACE_DECAY = 0.5
-PACE_CLEAN_STREAK = 25
+
+_LIMITS = call("translate.service_limits")
+#: Seconds, before chance spreads them.
+RETRY_BASE_SECONDS = _LIMITS["retry_base_seconds"]
+RETRY_BASE_429_SECONDS = _LIMITS["retry_base_429_seconds"]
+RETRY_MAX_SECONDS = _LIMITS["retry_max_seconds"]
+#: Seconds between requests; the pacer multiplies them after a 429 and relaxes
+#: only after a clean streak.
+BASE_DELAY = tuple(_LIMITS["base_delay"])
+PACE_FIRST_MULTIPLIER = _LIMITS["pace_first_multiplier"]
+PACE_GROWTH = _LIMITS["pace_growth"]
+PACE_MAX_MULTIPLIER = _LIMITS["pace_max_multiplier"]
+PACE_DECAY = _LIMITS["pace_decay"]
+PACE_CLEAN_STREAK = _LIMITS["pace_clean_streak"]
 #: Batches stay under the service's comfortable request size.
 MAX_BATCH_CHARS = 4500
 
-# A 429 that greets the very first request is not throttling but a block on
-# this address -- the endpoint does it for minutes after heavy use -- and no
-# number of quick retries gets through it.  So a 429 costs a wait, not an
-# attempt: doubling from twenty seconds, capped, with a budget for the whole
-# run after which the run gives up and says why.  ``Retry-After`` is honoured
-# when the service sends it (it usually does not).
-COOLDOWN_FIRST_SECONDS = 20.0
-COOLDOWN_MAX_SECONDS = 300.0
-COOLDOWN_BUDGET_SECONDS = 15 * 60.0
-
+# A 429 costs a wait, not an attempt, with a budget for the whole run after which
+# the run gives up and says why.
+COOLDOWN_BUDGET_SECONDS = _LIMITS["cooldown_budget_seconds"]
 
 #: A connection that failed, also one cut in the middle of the answer.
 NETWORK_ERRORS = (OSError, http.client.HTTPException)
 #: An answer that is not JSON, or not JSON of the documented shape.
-MALFORMED_ANSWER = (ValueError, KeyError, IndexError, TypeError, AttributeError)
+MALFORMED_ANSWER = (
+    ValueError,
+    KeyError,
+    IndexError,
+    TypeError,
+    AttributeError,
+    OverflowError,  # a number no service sends, and the core does not take
+)
 
 
 class TranslationCancelled(Exception):
     """The user pressed Cancel."""
 
 
-def _form_request(
-    url: str, params: dict[str, str], headers: dict[str, str] | None = None
-) -> urllib.request.Request:
-    """A form POST: it keeps the text, and any key, out of the URL."""
-    return urllib.request.Request(
-        url,
-        data=urllib.parse.urlencode(params).encode("utf-8"),
-        headers={
-            "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
-            **(headers or {}),
-        },
-    )
+def _request(function: str, **question: Any) -> urllib.request.Request:
+    return urllib.request.Request(**call(f"translate.{function}", question))
+
+
+def _read(service: str, payload: Any) -> str:
+    return call("translate.read_answer", {"service": service, "payload": payload})
 
 
 def _fetch_json(request: urllib.request.Request, timeout: float) -> Any:
@@ -163,45 +155,38 @@ class RequestPacer:
         self.rate_limited = 0
 
     def record_rate_limited(self) -> None:
-        self.rate_limited += 1
-        self.clean_run = 0
-        self.multiplier = min(
-            max(self.multiplier * PACE_GROWTH, PACE_FIRST_MULTIPLIER), PACE_MAX_MULTIPLIER
-        )
+        self._record(refused=True)
 
     def record_success(self) -> None:
-        if self.multiplier <= 1.0:
-            return
-        self.clean_run += 1
-        if self.clean_run >= PACE_CLEAN_STREAK:
-            self.clean_run = 0
-            self.multiplier = max(1.0, self.multiplier * PACE_DECAY)
+        self._record(refused=False)
+
+    def _record(self, *, refused: bool) -> None:
+        vars(self).update(call("translate.pace", {**vars(self), "refused": refused}))
 
     def next_delay(self) -> float:
         return random.uniform(*BASE_DELAY) * self.multiplier
 
 
 def retry_delay(attempt: int, status: int | None) -> float:
-    base = RETRY_BASE_429_SECONDS if status == 429 else RETRY_BASE_SECONDS
-    return min(base * (2 ** (attempt - 1)), RETRY_MAX_SECONDS) * random.uniform(0.5, 1.5)
+    delay = call("translate.retry_delay", {"attempt": attempt, "status": status})
+    return delay * random.uniform(0.5, 1.5)
 
 
-class GoogleTranslator:
-    """One request text in, its translation out; raises on a dead service.
-
-    The endpoint is public and unofficial.  ``sl`` is the declared source
-    language: ``auto`` makes the service guess from the text, and a short
-    chess comment ("Ng5!", "Diagram") is very little text to guess from.
+class _ServiceTranslator:
+    """A service on the network: one request text in, its translation out.
 
     *on_wait* is told about every pause longer than a moment, as
     ``(remaining, total, reason)`` in seconds, so a progress dialog can show
     a countdown instead of looking frozen; *cancelled* is polled during the
     pause, so Cancel works while the service is being waited for.
+
+    The core knows each service by its *name*: how to ask it, where the answer
+    is, and what to do when there is none.
     """
 
-    name = "google"
-    #: Many texts per request, joined by the pipeline's separator.
-    batch_chars = MAX_BATCH_CHARS
+    name: str
+    batch_chars: int
+    key = ""
 
     def __init__(
         self,
@@ -212,153 +197,123 @@ class GoogleTranslator:
         cancelled: Callable[[], bool] = lambda: False,
         on_wait: Callable[[float, float, str], object] | None = None,
     ) -> None:
-        self.source = source or "auto"
+        self.source = source
         self.target = target
         self.log = log
         self.cancelled = cancelled
         self.on_wait = on_wait
         self.pacer = RequestPacer()
         self.requests = 0
+        #: 429s since the last answer, and the seconds all of them have cost.
         self.cooldowns = 0
         self.cooldown_used = 0.0
 
     def __call__(self, text: str) -> str:
-        attempt = 0
-        status: int | None = None
+        attempts = 0
         while True:
             if self.cancelled():
                 raise TranslationCancelled()
-            self._sleep(self.pacer.next_delay())
+            self._pace()
             self.requests += 1
+            status: int | None = None
             try:
                 answer = self._post(text)
             except urllib.error.HTTPError as exc:
                 status = exc.code
-                if status == 429:
-                    # Not an attempt: the text is fine, the address is not.
-                    self.pacer.record_rate_limited()
-                    self._cooldown(exc.headers.get("Retry-After"))
-                    continue
-                if status not in RETRYABLE_STATUS:
-                    raise TranslationServiceError(f"HTTP {status}") from exc
-                attempt += 1
-                self.log(f"  - serviço respondeu HTTP {status}; tentativa {attempt}/{MAX_ATTEMPTS}")
+                failure = {"status": status, "retry_after": exc.headers.get("Retry-After")}
+                cause: Exception = exc
             except NETWORK_ERRORS as exc:
-                status = None
-                attempt += 1
-                self.log(f"  - falha de rede ({exc}); tentativa {attempt}/{MAX_ATTEMPTS}")
+                failure, cause = {"network": str(exc)}, exc
             except MALFORMED_ANSWER as exc:
-                raise TranslationServiceError(f"resposta inesperada do serviço: {exc}") from exc
+                failure, cause = {"malformed": str(exc)}, exc
             else:
                 self.pacer.record_success()
                 self.cooldowns = 0
                 return answer
-            if attempt >= MAX_ATTEMPTS:
-                raise TranslationServiceError(
-                    f"sem resposta após {MAX_ATTEMPTS} tentativas"
-                    + (f" (HTTP {status})" if status else "")
-                )
-            self._sleep(retry_delay(attempt, status), reason=f"HTTP {status}" if status else "rede")
+            if status == 429:
+                self.pacer.record_rate_limited()
+                self.cooldowns += 1
+            else:
+                attempts += 1
+            self._recover(failure, cause, attempts, status)
 
-    def _cooldown(self, retry_after: str | None) -> None:
-        self.cooldowns += 1
-        wait = min(COOLDOWN_FIRST_SECONDS * 2 ** (self.cooldowns - 1), COOLDOWN_MAX_SECONDS)
-        if retry_after and retry_after.strip().isdigit():
-            wait = max(wait, float(retry_after))
-        if self.cooldown_used + wait > COOLDOWN_BUDGET_SECONDS:
-            raise TranslationServiceError(
-                "o serviço limitou o ritmo (HTTP 429) por mais de "
-                f"{COOLDOWN_BUDGET_SECONDS / 60:.0f} minutos seguidos; tente mais tarde"
-            )
-        self.log(f"  - serviço pediu para esperar (HTTP 429): nova tentativa em {wait:.0f} s")
-        self._sleep(wait, reason="HTTP 429")
-        self.cooldown_used += wait
+    def _recover(
+        self, failure: dict[str, Any], cause: Exception, attempts: int, status: int | None
+    ) -> None:
+        """Wait until the request may be made again, or raise if it may not."""
+        plan = call(
+            "translate.after_failure",
+            {
+                "service": self.name,
+                **failure,
+                "attempts": attempts,
+                "cooldowns": self.cooldowns,
+                "rate_limited": self.pacer.rate_limited,
+                "cooldown_used": self.cooldown_used,
+            },
+        )
+        if plan["log"]:
+            self.log(f"  - {plan['log']}")
+        if plan["error"]:
+            raise TranslationServiceError(plan["error"]) from cause
+        reason = f"HTTP {status}" if status else "rede"
+        if plan["cooldown"] is None:
+            self._sleep(retry_delay(attempts, status), reason)
+        else:
+            self._sleep(plan["cooldown"], reason)
+            self.cooldown_used += plan["cooldown"]
+
+    def _pace(self) -> None:
+        """Wait before a request, for a service that asks for it."""
 
     def _sleep(self, seconds: float, reason: str = "") -> None:
         _wait(seconds, reason, self.cancelled, self.on_wait)
 
     def _post(self, text: str) -> str:
-        # POST keeps a 4500-character batch out of the URL, where Cyrillic
-        # would triple in size once percent-encoded.
-        request = _form_request(
-            GTX_URL,
-            {"client": "gtx", "sl": self.source, "tl": self.target, "dt": "t", "q": text},
-            {"User-Agent": "Mozilla/5.0 (ChessBook Studio)"},
+        request = _request(
+            "request",
+            service=self.name,
+            text=text,
+            source=self.source,
+            target=self.target,
+            key=self.key,
         )
-        payload = _fetch_json(request, REQUEST_TIMEOUT)
-        return "".join(segment[0] for segment in payload[0] if segment and segment[0])
+        return _read(self.name, _fetch_json(request, REQUEST_TIMEOUT))
+
+
+class GoogleTranslator(_ServiceTranslator):
+    """The public endpoint; raises on a dead service.
+
+    It is unofficial and needs no key.  ``sl`` is the declared source
+    language: ``auto`` makes the service guess from the text, and a short
+    chess comment ("Ng5!", "Diagram") is very little text to guess from.
+    """
+
+    name = "google"
+    #: Many texts per request, joined by the pipeline's separator.
+    batch_chars = MAX_BATCH_CHARS
+
+    def __init__(self, source: str, target: str, **options: Any) -> None:
+        super().__init__(source or "auto", target, **options)
+
+    def _pace(self) -> None:
+        self._sleep(self.pacer.next_delay())
 
 
 # --------------------------------------------------------------------------
 # Other services
 # --------------------------------------------------------------------------
 
-LANGUAGE_NAMES = {
-    "en": "English",
-    "pt": "Brazilian Portuguese",
-    "pt-br": "Brazilian Portuguese",
-    "pt-pt": "European Portuguese",
-    "es": "Spanish",
-    "fr": "French",
-    "de": "German",
-    "it": "Italian",
-    "ru": "Russian",
-    "nl": "Dutch",
-    "pl": "Polish",
-    "cs": "Czech",
-    "hu": "Hungarian",
-    "ro": "Romanian",
-    "tr": "Turkish",
-    "uk": "Ukrainian",
-    "el": "Greek",
-    "sv": "Swedish",
-    "da": "Danish",
-    "fi": "Finnish",
-    "nb": "Norwegian",
-    "no": "Norwegian",
-    "ja": "Japanese",
-    "zh": "Chinese",
-    "ko": "Korean",
-    "ar": "Arabic",
-    "he": "Hebrew",
-    "ca": "Catalan",
-    "auto": "the source language (detect it)",
-}
+LANGUAGE_NAMES: dict[str, str] = call("translate.language_names")
 
 
 def language_name(code: str) -> str:
-    code = (code or "").strip().lower()
-    return LANGUAGE_NAMES.get(code) or LANGUAGE_NAMES.get(code.split("-", 1)[0], code)
-
-
-_SENTINEL_RE = re.compile(r"\u27e6\s*(\d+)\s*\u27e7")
-_LLM_PLACEHOLDER_RE = re.compile(r"\[\[\s*(\d+)\s*\]\]")
-
-
-def _to_llm_placeholders(text: str) -> tuple[str, int]:
-    """``⟦n⟧`` becomes ``[[n]]``: measured on two local models, the double
-    brackets are what they copy most reliably."""
-    return _SENTINEL_RE.sub(lambda m: f"[[{m.group(1)}]]", text), len(_SENTINEL_RE.findall(text))
-
-
-def _from_llm_placeholders(text: str) -> str:
-    return _LLM_PLACEHOLDER_RE.sub(lambda m: f"\u27e6{m.group(1)}\u27e7", text)
-
-
-def _placeholders_intact(text: str, expected: int) -> bool:
-    found = sorted(int(index) for index in _SENTINEL_RE.findall(text))
-    return found == list(range(expected))
+    return call("translate.language_name", {"text": code})
 
 
 def _glossary_hint(target: str, limit: int = 60) -> str:
     """``knight=cavalo, bishop=bispo, ...`` from the seed, for the model's prompt."""
-    pairs = []
-    for rule in rules_for(SEED_RULES, kind="suggestion", target=target):
-        if rule.pattern.lower() != rule.replacement.lower():
-            pairs.append(f"{rule.pattern}={rule.replacement}")
-        if len(pairs) >= limit:
-            break
-    return ", ".join(pairs)
+    return call("translate.glossary_hint", {"target": target, "limit": limit})
 
 
 class OllamaTranslator:
@@ -402,32 +357,20 @@ class OllamaTranslator:
         self.retries = 0
         self.pacer = RequestPacer()  # unused, kept so the plugins can read .rate_limited
         self.cooldown_used = 0.0
-        self.system_prompt = self._system_prompt()
-
-    def _system_prompt(self) -> str:
-        source = language_name(self.source)
-        target = language_name(self.target)
-        hint = _glossary_hint(self.target)
-        prompt = (
-            f"You are a professional translator of chess books. Translate the user's text from "
-            f"{source} to {target}. The text may contain placeholders such as [[0]] or [[12]] standing "
-            "for chess moves or formatting: keep every placeholder exactly as written, in its place, "
-            "with the same count and numbers; never translate, drop, add or renumber them. "
-            "Translate everything else faithfully and idiomatically, keeping chess terminology."
-        )
-        if hint:
-            prompt += f" Preferred terms: {hint}."
-        return prompt + " Output only the translation, nothing else."
+        self.system_prompt = call("translate.system_prompt", {"source": source, "target": target})
 
     def __call__(self, text: str) -> str:
         if self.cancelled():
             raise TranslationCancelled()
-        prompt_text, expected = _to_llm_placeholders(text)
+        prompt_text, expected = call("translate.to_model_placeholders", {"text": text})
         answer = ""
         for model in self.models:
             for attempt in (1, 2):
-                answer = _from_llm_placeholders(self._chat(model, prompt_text, attempt))
-                if _placeholders_intact(answer, expected):
+                answer = call(
+                    "translate.from_model_placeholders",
+                    {"text": self._chat(model, prompt_text, attempt)},
+                )
+                if call("translate.sentinels_intact", {"text": answer, "expected": expected}):
                     return answer
                 self.retries += 1
                 self.log(f"  - {model} alterou os marcadores do bloco; tentativa {attempt + 1}")
@@ -437,31 +380,17 @@ class OllamaTranslator:
 
     def _chat(self, model: str, text: str, attempt: int) -> str:
         self.requests += 1
-        user = text
-        if attempt > 1:
-            user = (
-                "Translate the text below. Copy each [[n]] placeholder unchanged and in place; "
-                "there must be exactly the same placeholders in your answer.\n\n" + text
-            )
-        body = json.dumps(
-            {
-                "model": model,
-                "stream": False,
-                "think": False,
-                "keep_alive": "15m",
-                "options": {"temperature": 0.0, "num_ctx": 4096, "num_predict": 2048},
-                "messages": [
-                    {"role": "system", "content": self.system_prompt},
-                    {"role": "user", "content": user},
-                ],
-            }
-        ).encode("utf-8")
-        request = urllib.request.Request(
-            self.url + "/api/chat", data=body, headers={"Content-Type": "application/json"}
+        request = _request(
+            "chat_request",
+            url=self.url,
+            model=model,
+            system=self.system_prompt,
+            text=text,
+            attempt=attempt,
         )
         try:
             payload = _fetch_json(request, self.timeout)
-            answer = str((payload.get("message") or {}).get("content") or "").strip()
+            answer = _read(self.name, payload)
         except urllib.error.HTTPError as exc:
             detail = ""
             with contextlib.suppress(Exception):  # the body is only for the message
@@ -480,83 +409,12 @@ class OllamaTranslator:
         return answer
 
 
-class _KeyedTranslator:
-    """What the official APIs share: one POST per call, and what can go wrong.
+class _KeyedTranslator(_ServiceTranslator):
+    """What the official APIs share: a key, and a 429 that is a quota."""
 
-    A subclass says how to ask (:meth:`_question`), where the answer is
-    (:meth:`_answer`) and which statuses mean a refusal rather than trouble.
-    """
-
-    name: str
-    service: str
-    batch_chars: int
-    #: HTTP status -> what to tell the user.
-    refusals: dict[int, str]
-
-    def __init__(
-        self,
-        source: str,
-        target: str,
-        *,
-        key: str,
-        log: Callable[[str], object] = print,
-        cancelled: Callable[[], bool] = lambda: False,
-        on_wait: Callable[[float, float, str], object] | None = None,
-    ) -> None:
-        self.source = source
-        self.target = target
+    def __init__(self, source: str, target: str, *, key: str, **options: Any) -> None:
+        super().__init__(source, target, **options)
         self.key = key.strip()
-        self.log = log
-        self.cancelled = cancelled
-        self.on_wait = on_wait
-        self.requests = 0
-        self.pacer = RequestPacer()
-        self.cooldown_used = 0.0
-
-    def _question(self, text: str) -> urllib.request.Request:
-        raise NotImplementedError
-
-    def _answer(self, payload: Any) -> str:
-        raise NotImplementedError
-
-    def __call__(self, text: str) -> str:
-        while True:
-            if self.cancelled():
-                raise TranslationCancelled()
-            self.requests += 1
-            try:
-                return self._answer(_fetch_json(self._question(text), REQUEST_TIMEOUT))
-            except urllib.error.HTTPError as exc:
-                if exc.code != 429:
-                    reason = self.refusals.get(exc.code, f"{self.service} respondeu")
-                    raise TranslationServiceError(f"{reason} (HTTP {exc.code})") from exc
-                self.pacer.record_rate_limited()
-            except NETWORK_ERRORS as exc:
-                raise TranslationServiceError(
-                    f"falha de rede ao chamar o {self.service}: {exc}"
-                ) from exc
-            except MALFORMED_ANSWER as exc:
-                raise TranslationServiceError(
-                    f"resposta inesperada do {self.service}: {exc}"
-                ) from exc
-            self._wait_for_429()
-
-    def _wait_for_429(self) -> None:
-        """A bounded, cancel-aware pause.
-
-        Five seconds, ten, twenty... and after the budget the run stops with a
-        reason: a paid service that keeps refusing is a quota, not a hiccup.
-        """
-        seconds = min(5.0 * 2 ** (self.pacer.rate_limited - 1), 60.0)
-        if self.cooldown_used + seconds > COOLDOWN_BUDGET_SECONDS:
-            raise TranslationServiceError(
-                f"{self.service} limitou o ritmo (HTTP 429) por tempo demais; tente mais tarde"
-            )
-        self.log(
-            f"  - {self.service} pediu para esperar (HTTP 429): nova tentativa em {seconds:.0f} s"
-        )
-        _wait(seconds, "HTTP 429", self.cancelled, self.on_wait)
-        self.cooldown_used += seconds
 
 
 class DeepLTranslator(_KeyedTranslator):
@@ -568,47 +426,15 @@ class DeepLTranslator(_KeyedTranslator):
     """
 
     name = "deepl"
-    service = "DeepL"
     batch_chars = 0
-    refusals: ClassVar[dict[int, str]] = {
-        401: "chave do DeepL recusada",
-        403: "chave do DeepL recusada",
-        456: "cota mensal do DeepL esgotada",
-    }
 
     @property
     def url(self) -> str:
-        host = "api-free.deepl.com" if self.key.endswith(":fx") else "api.deepl.com"
-        return f"https://{host}/v2/translate"
+        return call("translate.deepl_url", {"key": self.key})
 
     @staticmethod
     def _deepl_language(code: str, *, target: bool) -> str:
-        code = (code or "").strip().lower()
-        if target and code in ("pt", "pt-br"):
-            return "PT-BR"
-        if target and code == "en":
-            return "EN-US"
-        return code.split("-", 1)[0].upper()
-
-    def _question(self, text: str) -> urllib.request.Request:
-        params = {
-            "text": _SENTINEL_RE.sub(r'<x i="\1"/>', html.escape(text, quote=False)),
-            "target_lang": self._deepl_language(self.target, target=True),
-            "tag_handling": "xml",
-            "ignore_tags": "x",
-            "preserve_formatting": "1",
-        }
-        if self.source and self.source != "auto":
-            params["source_lang"] = self._deepl_language(self.source, target=False)
-        return _form_request(self.url, params, {"Authorization": f"DeepL-Auth-Key {self.key}"})
-
-    def _answer(self, payload: Any) -> str:
-        answer = str(payload["translations"][0]["text"])
-        return html.unescape(_DEEPL_TAG_RE.sub("\u27e6\\1\u27e7", answer))
-
-
-#: The placeholder as DeepL returns it: self-closed, or as an empty pair.
-_DEEPL_TAG_RE = re.compile(r'<x\s+i="(\d+)"\s*(?:/>|>\s*</x>)')
+        return call("translate.deepl_language", {"text": code, "is_target": target})
 
 
 class GoogleCloudTranslator(_KeyedTranslator):
@@ -619,25 +445,7 @@ class GoogleCloudTranslator(_KeyedTranslator):
     """
 
     name = "google-cloud"
-    service = "Google Cloud"
     batch_chars = MAX_BATCH_CHARS
-    refusals: ClassVar[dict[int, str]] = dict.fromkeys(
-        (400, 401, 403), "chave do Google Cloud recusada"
-    )
-
-    def _question(self, text: str) -> urllib.request.Request:
-        params = {
-            "q": text,
-            "target": self.target.split("-", 1)[0],
-            "format": "text",
-            "key": self.key,
-        }
-        if self.source and self.source != "auto":
-            params["source"] = self.source.split("-", 1)[0]
-        return _form_request("https://translation.googleapis.com/language/translate/v2", params)
-
-    def _answer(self, payload: Any) -> str:
-        return str(payload["data"]["translations"][0]["translatedText"])
 
 
 # --------------------------------------------------------------------------
@@ -645,28 +453,13 @@ class GoogleCloudTranslator(_KeyedTranslator):
 # --------------------------------------------------------------------------
 
 PROVIDER_CONFIG_FILE = "translator.json"
-PROVIDER_CONFIG_DEFAULTS: dict[str, Any] = {
-    "_help": (
-        "Serviços do tradutor do ChessBook Studio. 'provider' é o padrão do diálogo: "
-        "google (gratuito, sem chave, sujeito a bloqueio por excesso de uso), ollama (modelo local, "
-        "sem cota), deepl (chave em deepl_key; termina em ':fx' na conta gratuita) ou "
-        "google-cloud (chave de API em google_cloud_key)."
-    ),
-    "provider": "google",
-    "deepl_key": "",
-    "google_cloud_key": "",
-    "ollama": {
-        "url": "http://localhost:11434",
-        "model": "gemma4:e4b",
-        "fallback_model": "translategemma:4b",
-    },
-}
+PROVIDER_CONFIG_DEFAULTS: dict[str, Any] = call("translate.default_config")
 
 
 def load_provider_config(log: Callable[[str], object] = print) -> dict[str, Any]:
     """The service configuration, written with defaults on first use."""
     path = data_dir() / PROVIDER_CONFIG_FILE
-    config = json.loads(json.dumps(PROVIDER_CONFIG_DEFAULTS))
+    config = call("translate.default_config")
     if not path.exists():
         path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
         return config
@@ -675,13 +468,7 @@ def load_provider_config(log: Callable[[str], object] = print) -> dict[str, Any]
     except (OSError, ValueError) as exc:
         log(f"[AVISO] {path.name} ignorado: {exc}")
         return config
-    if isinstance(loaded, dict):
-        for key, value in loaded.items():
-            if key == "ollama" and isinstance(value, dict):
-                config["ollama"].update({k: v for k, v in value.items() if isinstance(v, str)})
-            elif isinstance(value, str):
-                config[key] = value
-    return config
+    return call("translate.merge_config", {"loaded": loaded})
 
 
 def ollama_models(url: str, timeout: float = 2.0) -> list[str] | None:
@@ -696,19 +483,11 @@ def ollama_models(url: str, timeout: float = 2.0) -> list[str] | None:
 
 def available_providers(config: dict[str, Any]) -> list[tuple[str, str, str]]:
     """``(id, label, model)`` for every service usable right now, Google first."""
-    providers = [("google", "Google Translate (gratuito, sem chave)", "")]
-    ollama = config.get("ollama", {})
-    models = ollama_models(ollama.get("url", "http://localhost:11434"))
-    if models:
-        wanted = ollama.get("model", "")
-        model = wanted if wanted in models else models[0]
-        note = "" if wanted in models else f" — '{wanted}' não está instalado; usando o primeiro disponível"
-        providers.append(("ollama", f"Ollama local — {model}{note}", model))
-    if config.get("deepl_key"):
-        providers.append(("deepl", "DeepL (chave configurada)", ""))
-    if config.get("google_cloud_key"):
-        providers.append(("google-cloud", "Google Cloud Translation (chave configurada)", ""))
-    return providers
+    url = config.get("ollama", {}).get("url", "http://localhost:11434")
+    providers = call(
+        "translate.available_providers", {"config": config, "models": ollama_models(url)}
+    )
+    return [(ident, label, model) for ident, label, model in providers]
 
 
 def make_translator(
@@ -879,28 +658,17 @@ def write_qa_report(
     *,
     unit_name: str = "Comentários",
 ) -> None:
-    lines = [
-        f"Relatório de QA — tradução {source} -> {target}",
-        "",
-        f"{unit_name} distintos: {report.total}",
-        f"  traduzidos agora:     {report.translated}",
-        f"  da memória:           {report.cached}",
-        f"  esvaziados (cleanup): {report.cleaned_empty}",
-        f"  falhas:               {report.failed}",
-        f"  com aviso de QA:      {report.flagged}",
-        f"Requisições ao serviço: {report.requests} "
-        f"(lotes desalinhados: {report.misaligned_batches})",
-    ]
-    if report.aborted:
-        lines.append("EXECUÇÃO ABORTADA pelo disjuntor: o serviço parou de responder.")
-    if report.failures:
-        lines += ["", "=" * 72, "FALHAS (o texto ficou no idioma original)", "=" * 72]
-        for failure in report.failures:
-            lines += ["", f"[{failure.reason}]", failure.text]
-    if report.warnings:
-        lines += ["", "=" * 72, "AVISOS DE QA (revisar)", "=" * 72]
-        for original, warnings in report.warnings.items():
-            lines += ["", "ORIGINAL:  " + original, "TRADUÇÃO:  " + translations.get(original, "")]
-            lines += ["  - " + warning for warning in warnings]
+    text = call(
+        "translate.qa_report",
+        {
+            "report": asdict(report),
+            "translations": {
+                original: translations.get(original, "") for original in report.warnings
+            },
+            "source": source,
+            "target": target,
+            "unit_name": unit_name,
+        },
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text(text, encoding="utf-8")

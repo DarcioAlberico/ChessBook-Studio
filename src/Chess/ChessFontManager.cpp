@@ -124,7 +124,7 @@ void ChessFontManager::Refresh()
     ChessRoutines routines;
     // Reading every installed font's name table takes a moment on a machine
     // with a lot of them, which is why this is a button and not a timer.
-    const QString reply = routines.FontProfilesInPython(QStringLiteral("{}"));
+    const QString reply = routines.FontProfiles(QStringLiteral("{}"));
     QApplication::restoreOverrideCursor();
 
     if (!ChessRoutines::ReplyIsOk(reply)) {
@@ -224,7 +224,7 @@ void ChessFontManager::ShowSample(const QJsonObject &profile)
     request["profile"] = profile.value("id").toString();
 
     ChessRoutines routines;
-    const QString reply = routines.FontSampleInPython(
+    const QString reply = routines.FontSample(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         m_sample->setHtml(QString());

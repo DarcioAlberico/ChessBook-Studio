@@ -1,0 +1,22 @@
+[package]
+name = "sigil-chess"
+description = "Chess domain core for ChessBook Studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fancy-regex = "0.22.0"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+indexmap = { version = "2.15.0", features = ["serde"] }
+regex = "1.13.2"
+serde = "1.0"
+serde_json = { version = "1.0.157", features = ["preserve_order", "unbounded_depth"] }
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+skrifa = "0.50.0"
+subsetter = { version = "0.2.6", default-features = false }
+unicase = "2.10.0"
+unicode-general-category = "1.1.0"
+unicode-normalization = "0.1.26"

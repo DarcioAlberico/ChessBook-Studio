@@ -1,0 +1,42 @@
+
+/* tiered: the depth of a line is readable without counting brackets. Bold main
+   line, roman prose, italic variations, and sub-variations tinted as well as
+   italic. A reader who lands mid-page knows where they are from the type alone.
+
+   The tint is #2E6DA4 and not a lighter blue on purpose. Measured against
+   white, #7EC8E3 -- the blue people mean when they say "light blue" -- gives a
+   contrast ratio of 1.87 and #4A90D9 gives 3.34; WCAG AA wants 4.5 for text
+   this size. #2E6DA4 measures 5.47 and still reads blue. On an e-reader at low
+   brightness that difference is the line being readable or not.
+
+   It is set with `color`, which a reader in dark mode overrides along with
+   everything else; the italic survives either way, so the tier is never
+   carried by colour alone. */
+body            { font-family: Georgia, "Source Serif 4", serif; line-height: 1.45; }
+
+.cb-game-number { font-weight: 700; font-size: 1.15em; }
+.cb-game-header { border-left: 3px solid currentColor; padding-left: .6em; }
+.cb-name        { font-variant: small-caps; font-weight: 700; }
+.cb-elo         { font-size: .82em; opacity: .75; }
+.cb-event       { font-size: .9em; }
+.cb-opening     { font-size: .9em; }
+.cb-eco         { font-weight: 700; }
+.cb-annotator   { font-size: .85em; font-style: italic; }
+
+.cb-mainline    { font-weight: 700; font-style: normal; }
+.cb-comment     { font-weight: 400; font-style: normal; }
+
+.cb-variation   { font-weight: 400; font-style: italic; font-size: .95em; }
+/* The move number inherits the main line's weight otherwise, so "12." comes
+   out bold inside an italic variation. */
+.cb-variation .cb-movenum { font-weight: 400; }
+
+.cb-depth-2,
+.cb-depth-3,
+.cb-depth-4,
+.cb-depth-5     { font-style: italic; color: #2E6DA4; }
+.cb-depth-3     { font-size: .93em; }
+.cb-depth-4,
+.cb-depth-5     { font-size: .91em; }
+
+.cb-result      { font-weight: 700; }

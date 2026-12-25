@@ -1,0 +1,48 @@
+
+/* ChessBook Studio. Class names are the contract -- see chessbook/MARKUP.md.
+   Restyle anything; rename nothing. */
+body { margin: 0 6%; }
+
+.cb-chapter-title { page-break-before: always; }
+
+.cb-game            { margin: 1.6em 0 2.2em; }
+.cb-game-header     { page-break-inside: avoid; page-break-after: avoid;
+                      margin-bottom: .9em; }
+.cb-game-header p   { margin: .1em 0; }
+.cb-elo             { float: right; }
+
+.cb-line            { orphans: 2; widows: 2; margin: .3em 0; }
+.cb-movenum         { white-space: nowrap; }
+.cb-move            { white-space: nowrap; }
+.cb-comment         { orphans: 2; widows: 2; margin: .4em 0; }
+.cb-nag             { white-space: nowrap; }
+
+.cb-diagram         { page-break-inside: avoid; text-align: center;
+                      margin: 1em auto; }
+/* The width is written by the builder, from the size the book asked for --
+   see layout/book.py. A literal here would override the reader's choice, and
+   did: nine templates each pinned their own millimetres, so the diagram-size
+   control moved a number in the SVG and nothing on the page. */
+.cb-diagram img     { max-width: 100%; height: auto; }
+.cb-diagram-caption { position: absolute; right: -1.1em; top: 50%;
+                      margin-top: -.3em; font-size: .8em; line-height: 1; }
+.cb-diagram { position: relative; }
+.cb-stm-marker      { display: inline-block; width: .55em; height: .55em;
+                      border: 1px solid currentColor; vertical-align: middle; }
+.cb-diagram[data-stm="b"] .cb-stm-marker { background: currentColor; }
+
+.cb-result          { text-align: right; margin-top: .4em; }
+
+.cb-index-title     { page-break-before: always; }
+.cb-index-entry     { margin: .15em 0; text-indent: -1.2em; padding-left: 1.2em;
+                      orphans: 2; widows: 2; }
+/* The name and its references are adjacent spans with nothing between them,
+   so without this the first number runs into the name: "Carlsen, Magnus1 2",
+   and in the games index a result and a reference fused into "1-01". */
+.cb-index-refs      { margin-left: .5em; }
+/* A group heading looked exactly like an entry, which is the one thing it
+   must not do -- it is the letter or the volume the entries below it sit in. */
+.cb-index-heading   { font-weight: 700; margin: .8em 0 .2em; text-indent: 0;
+                      padding-left: 0; page-break-after: avoid; }
+.cb-ref             { text-decoration: none; margin-right: .35em; }
+.cb-ref-black       { font-style: italic; }

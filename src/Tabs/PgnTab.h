@@ -43,7 +43,7 @@ class QLabel;
  * instead of in a text editor next to a chess program.
  *
  * The position is computed by replaying the game from its start every time the
- * caret lands somewhere new. Replaying is O(moves) in python-chess and a long
+ * caret lands somewhere new. Replaying is O(moves) in the core and a long
  * game is a few hundred plies, so it costs less than the round trip that
  * carries it -- and it is the only way to be right about a caret that just
  * jumped backwards past a variation.
@@ -86,19 +86,6 @@ private slots:
 
 private:
     void BuildBoardPanel();
-
-    /**
-     * The text of the game the caret is in, from its first tag line up to the
-     * caret, with the caret's offset into that slice written to
-     * `relative_offset`.
-     *
-     * Only this slice crosses the bridge. See the implementation for why the
-     * whole file must not.
-     */
-    QString CurrentGameSlice(int *relative_offset) const;
-
-    /** True when the `[` at `index` opens a game's tag section. */
-    static bool IsGameStart(const QString &text, int index);
 
     BoardWidget *m_board;
     QLabel *m_caption;

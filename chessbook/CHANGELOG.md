@@ -2,6 +2,17 @@
 
 ## Próxima versão
 
+### Núcleo em Rust
+
+- O núcleo de xadrez (`sigil_chess`) foi reescrito em Rust. As janelas e os
+  plugins funcionam do mesmo jeito e chamam as mesmas funções.
+- Compilar a partir do código-fonte passa a exigir o Rust. A compilação do
+  programa já constrói o núcleo; para usá-lo sem ela, rode
+  `python chessbook/tools/build_core.py`.
+- As janelas de xadrez chamam o núcleo direto, sem passar pelo Python embutido.
+  Continuam funcionando mesmo quando o Python não carrega; só os plugins
+  dependem dele.
+
 ### Revisão geral (dezembro de 2026)
 
 **Texto e lances que se perdiam**
@@ -16,6 +27,10 @@
 - Tradutores: resposta vazia, truncada ou com marcação alterada nunca substitui
   o texto nem entra na memória; `dc:language` só muda com o livro inteiro
   traduzido.
+- Parágrafos com `<wbr>` ou com uma marca de página vazia
+  (`<span id="p12"/>`) passam a ser traduzidos; antes ficavam sempre no
+  original. A marca de página é mantida; o `<wbr>` sai do texto traduzido,
+  porque indicava onde quebrar a palavra original.
 - Um `}` a mais no PGN não congela mais o programa quando o cursor passa dele.
 - Um lance ilegível no fim da partida, ou dois seguidos, também é acusado; antes a
   análise podia regravar a partida sem eles.

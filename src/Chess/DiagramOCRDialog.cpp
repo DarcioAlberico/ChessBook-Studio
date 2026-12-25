@@ -200,7 +200,7 @@ QJsonObject DiagramOCRDialog::Read(const QString &imagePath,
     }
 
     ChessRoutines routines;
-    const QString reply = routines.ReadDiagramInPython(
+    const QString reply = routines.ReadDiagram(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         QJsonObject failed;

@@ -248,7 +248,7 @@ void EngineSetupDialog::LoadEngines(bool rescan)
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
     ChessRoutines routines;
-    const QString reply = routines.EngineStatusInPython(
+    const QString reply = routines.EngineStatus(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     QApplication::restoreOverrideCursor();
 
@@ -354,7 +354,7 @@ void EngineSetupDialog::Test()
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
     ChessRoutines routines;
-    const QString reply = routines.EngineStatusInPython(
+    const QString reply = routines.EngineStatus(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     QApplication::restoreOverrideCursor();
 
@@ -401,7 +401,7 @@ void EngineSetupDialog::OnAccepted()
     // means the next analysis starts the one the user just chose, rather than
     // silently going on with the previous binary until something restarts.
     ChessRoutines routines;
-    routines.EngineCloseInPython();
+    routines.EngineClose();
 
     accept();
 }

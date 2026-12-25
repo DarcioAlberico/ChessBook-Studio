@@ -22,20 +22,17 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
+
+from sigil_chess._core import call
 
 __all__ = [
     "BatchEntry",
     "BatchResult",
     "scan_images",
 ]
-
-#: Extensions worth opening. A book's images are mostly not diagrams, but
-#: deciding that costs a detection, so everything a raster diagram might be
-#: stored as is tried.
-RASTER_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp")
 
 
 @dataclass
@@ -161,86 +158,28 @@ def scan_images(
     reason to move their bytes across the bridge.
 
     *progress* is called before each image with ``(done, total, bookpath)`` and
-    may return ``False`` to stop. A book of two hundred diagrams takes about a
-    minute, which is far too long to freeze an interface over, so the caller
-    must be able to both watch it and give up on it.
+    may return ``False`` to stop, so that a caller can both watch a large book and
+    give up on it. Without it several images are read at a time.
     """
-    from sigil_chess.vision.detect import detect_fen
-
     result = BatchResult()
-    total = len(images)
-
-    for index, item in enumerate(images):
-        bookpath = str(item.get("bookpath") or item.get("path") or "")
-        if progress is not None and not progress(index, total, bookpath):
-            result.cancelled = True
-            break
-
-        path = item.get("path")
-        if not path or not _is_raster(bookpath or str(path)):
-            result.skipped.append(bookpath)
-            continue
-
-        entry = BatchEntry(bookpath=bookpath, bytes=int(item.get("bytes") or 0))
-        detection = detect_fen(
-            path,
-            orientation=orientation,
-            caption=str(item.get("caption") or ""),
-        )
-        _fill(entry, detection)
-        result.entries.append(entry)
-
-    # The bookpath breaks ties, so a batch run twice over an unchanged book
-    # lists its results in the same order both times.
+    groups = [images] if progress is None else _watched(images, progress, result)
+    for group in groups:
+        data = call("vision.scan_images", {"images": group, "orientation": orientation})
+        result.entries.extend(BatchEntry(**entry) for entry in data["entries"])
+        result.skipped.extend(data["skipped"])
     result.entries.sort(key=lambda entry: (entry.review_rank, entry.bookpath))
     return result
 
 
-def _fill(entry: BatchEntry, detection) -> None:
-    """Copy a reading onto its batch entry, confidence included."""
-    entry.ok = detection.ok
-    entry.fen = detection.fen if detection.ok else ""
-    entry.placement = detection.placement
-    entry.orientation = detection.orientation
-    entry.orientation_source = detection.orientation_source
-    entry.side_to_move = detection.side_to_move
-    entry.side_to_move_source = detection.side_to_move_source
-    entry.template_set = detection.template_set
-    entry.uncertain_squares = list(detection.uncertain_squares)
-    entry.repaired = list(detection.repaired)
-    entry.warnings = list(detection.warnings)
-    entry.confidence = _confidence(detection)
-
-
-def _confidence(detection) -> float:
-    """How much this reading deserves to be believed, as one number.
-
-    The classifier's own average is the starting point and the most optimistic
-    part of it: it says the squares matched their templates, not that the
-    result is a position anyone meant to print. So everything the reading had
-    to work around pulls it down, and the sort puts those at the top where a
-    reviewer will see them.
-    """
-    if not detection.ok:
-        return 0.0
-
-    score = detection.confidence
-    if detection.squares:
-        # The weakest square, not the average. A board with sixty-three
-        # certainties and one coin toss is a board with a coin toss in it, and
-        # averaging hides exactly the entry the reviewer is looking for.
-        score = min(score, min(square.confidence for square in detection.squares))
-    if detection.repaired:
-        score *= 0.6  # the position had to be altered to become legal
-    if detection.warnings:
-        score *= 0.8
-    if detection.orientation_source == "pieces":
-        score *= 0.9  # which way round it is was guessed, and it can be wrong
-    elif detection.orientation_source == "default":
-        score *= 0.75
-    return max(0.0, min(1.0, score))
-
-
-def _is_raster(name: str) -> bool:
-    lowered = name.lower()
-    return any(lowered.endswith(suffix) for suffix in RASTER_SUFFIXES)
+def _watched(
+    images: list[dict[str, Any]],
+    progress: Callable[[int, int, str], bool],
+    result: BatchResult,
+) -> Iterator[list[dict[str, Any]]]:
+    """The images one at a time, for as long as *progress* wants more."""
+    for index, item in enumerate(images):
+        bookpath = str(item.get("bookpath") or item.get("path") or "")
+        if not progress(index, len(images), bookpath):
+            result.cancelled = True
+            return
+        yield [item]

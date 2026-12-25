@@ -50,6 +50,30 @@ Versões conforme
 não há incompatibilidade a resolver. Se ele fosse AGPL ou proprietário, o núcleo
 deste produto teria de ser outro.
 
+### Bibliotecas Rust
+
+Entram compiladas em `sigil_chess/_native`. As versões estão travadas em
+[Cargo.lock](rust/Cargo.lock); a lista completa, com as dependências delas, sai
+de `cargo tree`.
+
+| Biblioteca | Versão | Licença |
+|---|---|---|
+| `regex` | 1.13.2 | MIT ou Apache-2.0 |
+| `fancy-regex` | 0.22.0 | MIT |
+| `serde`, `serde_json` | 1.0 | MIT ou Apache-2.0 |
+| `indexmap` | 2.15.0 | MIT ou Apache-2.0 |
+| `unicase` | 2.10.0 | MIT ou Apache-2.0 |
+| `unicode-normalization` | 0.1.26 | (MIT ou Apache-2.0) e Unicode-3.0 |
+| `unicode-general-category` | 1.1.0 | Apache-2.0 |
+| `sha1`, `sha2` | 0.11 | MIT ou Apache-2.0 |
+| `subsetter` | 0.2.6 | MIT ou Apache-2.0 |
+| `skrifa` | 0.50.0 | MIT ou Apache-2.0 |
+| `image` | 0.25.10 | MIT ou Apache-2.0 |
+| `pyo3` | 0.30.1 | MIT ou Apache-2.0 |
+
+Todas são compatíveis com a GPLv3. Também entra compilada uma cópia reduzida da
+fonte Aileron (CC0), usada só para ler as coordenadas dos diagramas.
+
 ### Fontes
 
 **Nenhuma fonte de xadrez é embarcada no instalador.** Ver

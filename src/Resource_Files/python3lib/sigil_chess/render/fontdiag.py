@@ -20,16 +20,11 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
-import hashlib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
-import chess
-
-from sigil_chess.core.fen import parse_fen
-from sigil_chess.render.fontprofile import FontProfile, load_profile
-from sigil_chess.render.svg import describe_position
-from sigil_chess.render.xmltext import xml_escape
+from sigil_chess._core import call
+from sigil_chess.render.fontprofile import FontProfile, profile_from_dict
 
 __all__ = [
     "FontDiagramOptions",
@@ -37,6 +32,7 @@ __all__ = [
     "css_for_profile",
     "render_font_diagram",
 ]
+
 
 DEFAULT_CSS_CLASS = "cb-font-board"
 
@@ -54,10 +50,7 @@ class FontDiagramOptions:
     caption: str = ""
 
     def cache_key(self, fen: str) -> str:
-        payload = "|".join(
-            [fen, self.profile, self.orientation, self.border, f"{self.square_em:g}"]
-        )
-        return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
+        return call("render.font_cache_key", {"options": asdict(self), "fen": fen})
 
 
 @dataclass
@@ -87,10 +80,10 @@ class FontDiagramResult:
         a single stray pixel of line spacing draws a white grid across the
         board.
         """
-        lines = "".join(
-            f'<span class="cb-rank">{xml_escape(row)}</span>' for row in self.rows
+        return call(
+            "render.font_diagram_xhtml",
+            {"rows": self.rows, "alt_text": self.alt_text, "css_class": css_class},
         )
-        return f'<div class="{css_class}" role="img" aria-label="{xml_escape(self.alt_text)}">{lines}</div>'
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -110,50 +103,9 @@ def render_font_diagram(
 ) -> FontDiagramResult:
     """Render *fen* as rows of chess-font characters."""
     opts = options or FontDiagramOptions()
-    report = parse_fen(fen)
-    if report.normalized is None:
-        detail = "; ".join(i.message for i in report.errors) or "unreadable FEN"
-        raise ValueError(detail)
-
-    profile = load_profile(opts.profile)
-    board = chess.Board(report.normalized, chess960=report.chess960)
-    flipped = opts.orientation == "black"
-
-    body: list[str] = []
-    for row in range(8):
-        rank = row if flipped else 7 - row
-        line = []
-        for column in range(8):
-            file = 7 - column if flipped else column
-            square = chess.square(file, rank)
-            piece = board.piece_at(square)
-            # a1 is dark, and (file + rank) is even exactly on the dark squares.
-            is_light = (file + rank) % 2 == 1
-            line.append(profile.square(piece.symbol() if piece else None, is_light))
-        body.append("".join(line))
-
-    rows = _frame(body, profile, opts.border)
-    mover = "White" if board.turn == chess.WHITE else "Black"
-    caption = opts.caption or f"Chess diagram, {mover} to move"
-
-    return FontDiagramResult(
-        rows=rows,
-        fen=report.normalized,
-        profile=profile,
-        cache_key=opts.cache_key(report.normalized),
-        alt_text=f"{caption}. {describe_position(board)}",
-        options=opts,
-    )
-
-
-def _frame(body: list[str], profile: FontProfile, style: str) -> list[str]:
-    """Wrap the eight board rows in the font's frame characters."""
-    frame = profile.border_style(style)
-    if not frame:
-        return body
-    top = frame["top_left"] + frame["top"] * 8 + frame["top_right"]
-    bottom = frame["bottom_left"] + frame["bottom"] * 8 + frame["bottom_right"]
-    return [top, *(frame["left"] + row + frame["right"] for row in body), bottom]
+    data = call("render.render_font_diagram", {"fen": fen, "options": asdict(opts)})
+    profile = profile_from_dict(data.pop("profile"))
+    return FontDiagramResult(**data, profile=profile, options=opts)
 
 
 def css_for_profile(
@@ -192,36 +144,14 @@ def css_for_profile(
     scaling with the reader's type, which is what a book without a fixed
     diagram size should do.
     """
-    face = ""
-    if font_href:
-        face = (
-            "@font-face {\n"
-            f'  font-family: "{profile.family}";\n'
-            f'  src: url("{font_href}");\n'
-            "  font-weight: normal;\n"
-            "  font-style: normal;\n"
-            "}\n\n"
-        )
-
-    columns = 10 if profile.border_style(border) else 8
-    size = (
-        f"{square_mm / columns:g}mm" if square_mm > 0 else f"{square_em:g}em"
-    )
-
-    return (
-        f"{face}"
-        f".{css_class} {{\n"
-        f'  font-family: "{profile.family}";\n'
-        f"  font-size: {size};\n"
-        f"  line-height: {profile.line_height:g};\n"
-        f"  letter-spacing: {profile.letter_spacing:g}em;\n"
-        "  white-space: pre;\n"
-        "  text-align: center;\n"
-        "  margin: 0.9em auto;\n"
-        "  font-variant-ligatures: none;\n"
-        "}\n"
-        f".{css_class} .cb-rank {{\n"
-        "  display: block;\n"
-        f"  line-height: {profile.line_height:g};\n"
-        "}\n"
+    return call(
+        "render.css_for_profile",
+        {
+            "profile": profile,
+            "font_href": font_href,
+            "css_class": css_class,
+            "square_em": square_em,
+            "square_mm": square_mm,
+            "border": border,
+        },
     )

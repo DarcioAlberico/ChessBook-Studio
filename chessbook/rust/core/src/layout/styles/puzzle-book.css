@@ -1,0 +1,12 @@
+
+/* puzzle-book: the diagram is the content. Header shrunk to a number, moves
+   hidden until the reader chooses to see them. */
+body            { font-family: Georgia, serif; line-height: 1.45; }
+
+.cb-game-header { text-align: center; border: 0; padding: 0; }
+.cb-game-number { font-weight: 700; font-size: 1.4em; }
+.cb-player, .cb-event, .cb-opening, .cb-annotator { display: none; }
+
+.cb-diagram     { margin: 1.2em auto; }
+.cb-moves       { font-size: .9em; }
+.cb-result      { display: none; }

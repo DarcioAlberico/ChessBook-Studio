@@ -49,7 +49,7 @@ static const double COORDINATE_MARGIN = 0.45;
 
 
 /**
- * The piece drawings, fetched once from the Python core.
+ * The piece drawings, fetched once from the core.
  *
  * They come from the same vector set the book is typeset with, so what an
  * author picks on screen is what the reader gets. Loading is lazy and cached
@@ -94,7 +94,7 @@ private:
         m_attempted = true;
 
         ChessRoutines routines;
-        const QString reply = routines.PieceSetInPython(QString("{}"));
+        const QString reply = routines.PieceSet(QString("{}"));
         if (!ChessRoutines::ReplyIsOk(reply)) {
             return;
         }
@@ -180,7 +180,7 @@ bool BoardWidget::reloadPosition()
     request["legal_moves"] = false;   // fetched per drag, not per position
 
     ChessRoutines routines;
-    const QString reply = routines.PositionInPython(
+    const QString reply = routines.Position(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         return false;
@@ -976,7 +976,7 @@ void BoardWidget::loadDestinations(const QString &square)
     request["from"] = square;
 
     ChessRoutines routines;
-    const QString reply = routines.DestinationsInPython(
+    const QString reply = routines.Destinations(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         return;
@@ -997,7 +997,7 @@ void BoardWidget::attemptMove(const QString &from, const QString &to)
     request["to"] = to;
 
     ChessRoutines routines;
-    QString reply = routines.ApplyMoveInPython(
+    QString reply = routines.ApplyMove(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     QJsonObject payload = ChessRoutines::ReplyObject(reply);
 
@@ -1014,7 +1014,7 @@ void BoardWidget::attemptMove(const QString &from, const QString &to)
             return;
         }
         request["promotion"] = piece;
-        reply = routines.ApplyMoveInPython(
+        reply = routines.ApplyMove(
             QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
         payload = ChessRoutines::ReplyObject(reply);
     }
@@ -1082,7 +1082,7 @@ void BoardWidget::commitSetupEdit()
     request["turn"] = m_sideToMove;
 
     ChessRoutines routines;
-    const QString reply = routines.SetupPositionInPython(
+    const QString reply = routines.SetupPosition(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (ChessRoutines::ReplyIsOk(reply)) {
         const QJsonObject payload = ChessRoutines::ReplyObject(reply);

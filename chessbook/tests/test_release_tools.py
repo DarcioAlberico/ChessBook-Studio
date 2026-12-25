@@ -28,9 +28,9 @@ def test_manifest_contains_sorted_hashed_files(tmp_path):
 
 def test_windows_smoke_accepts_complete_staged_runtime(tmp_path, monkeypatch):
     for relative in (
-        "Sigil.exe", "python314.dll", "Qt6Core.dll", "Qt6Gui.dll",
+        "Sigil.exe", "python314.dll", "python3.dll", "Qt6Core.dll", "Qt6Gui.dll",
         "Qt6PrintSupport.dll", "Qt6Svg.dll", "Qt6WebEngineWidgets.dll",
-        "QtWebEngineProcess.exe", "Lib/traceback.py", "python3lib/sigil_chess/__init__.py",
+        "QtWebEngineProcess.exe", "Lib/traceback.py", "python3lib/sigil_chess/_native.pyd",
     ):
         path = tmp_path / relative
         path.parent.mkdir(parents=True, exist_ok=True)

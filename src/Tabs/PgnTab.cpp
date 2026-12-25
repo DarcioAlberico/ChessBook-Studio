@@ -125,15 +125,19 @@ void PgnTab::Replay()
     m_lastOffset = offset;
     m_lastRevision = revision;
 
-    int relativeOffset = 0;
-    const QString slice = CurrentGameSlice(&relativeOffset);
+    // Only the game the caret is in, and only up to the caret, is sent. A
+    // book's PGN runs to several megabytes and this call happens while the
+    // author is arrowing through the moves.
+    int start = 0;
+    int length = 0;
+    const QString slice = currentGameText(&start, &length).left(offset - start);
 
     QJsonObject request;
     request["text"] = slice;
-    request["offset"] = relativeOffset;
+    request["offset"] = slice.length();
 
     ChessRoutines routines;
-    const QString reply = routines.CaretPositionInPython(
+    const QString reply = routines.CaretPosition(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         // The core is unreachable -- a packaging problem, not something the
@@ -152,21 +156,12 @@ void PgnTab::Replay()
         m_board->setFen(fen);
     }
 
-    const QString san = result.value("san").toString();
-    const int ply = result.value("ply").toInt();
+    // The number and the move, as in "24. Nxe6" or "24... Rxe6".
+    const QString label = result.value("label").toString();
     const bool variation = result.value("in_variation").toBool(false);
     const QString unread = result.value("unread_token").toString();
 
-    QString caption;
-    if (san.isEmpty()) {
-        caption = tr("Start of game");
-    } else {
-        //: A move number and the move, e.g. "24. Nxe6" or "24... Rxe6".
-        caption = QString("%1%2 %3")
-                      .arg((ply + 1) / 2)
-                      .arg(ply % 2 == 1 ? QString(".") : QString("..."))
-                      .arg(san);
-    }
+    QString caption = label.isEmpty() ? tr("Start of game") : label;
     if (variation) {
         caption += QLatin1Char(' ') + tr("(variation)");
     }
@@ -179,82 +174,19 @@ void PgnTab::Replay()
 }
 
 
-QString PgnTab::CurrentGameSlice(int *relative_offset) const
-{
-    const QString text = m_wCodeView->toPlainText();
-    const int offset = qBound(0, m_wCodeView->textCursor().position(), text.length());
-
-    // Only the game the caret is in is sent across the bridge. A book's PGN
-    // runs to several megabytes and this call happens while the author is
-    // arrowing through the moves; serialising the whole file each time is the
-    // difference between the roadmap's "5,000 games without freezing" and a
-    // tab that stops responding. Games are a couple of kilobytes apart, so the
-    // backwards scan reads almost nothing.
-    //
-    // The boundary is a blank line followed by a tag line -- the only place a
-    // '[' can start a line in PGN other than inside a comment. A comment that
-    // contains one costs a wrong-but-earlier slice, and the core still finds
-    // the right game inside it.
-    int start = 0;
-    int search = offset;
-    while (search > 0) {
-        const int candidate = text.lastIndexOf(QLatin1Char('['), search - 1);
-        if (candidate <= 0) {
-            break;
-        }
-        if (IsGameStart(text, candidate)) {
-            start = candidate;
-            break;
-        }
-        search = candidate;
-    }
-
-    *relative_offset = offset - start;
-    return text.mid(start, offset - start);
-}
-
-
 QString PgnTab::currentGameText(int *start, int *length) const
 {
     const QString text = m_wCodeView->toPlainText();
-    const int offset = qBound(0, m_wCodeView->textCursor().position(), text.length());
-
-    // The same backwards scan the board uses, then forwards to the next game.
     int begin = 0;
-    int search = offset;
-    while (search > 0) {
-        const int candidate = text.lastIndexOf(QLatin1Char('['), search - 1);
-        if (candidate <= 0) {
-            break;
-        }
-        if (IsGameStart(text, candidate)) {
-            begin = candidate;
-            break;
-        }
-        search = candidate;
-    }
-
-    int end = text.length();
-    int forward = begin + 1;
-    while (forward < text.length()) {
-        const int candidate = text.indexOf(QLatin1Char('['), forward);
-        if (candidate < 0) {
-            break;
-        }
-        if (IsGameStart(text, candidate)) {
-            end = candidate;
-            break;
-        }
-        forward = candidate + 1;
-    }
-
+    int count = 0;
+    ChessRoutines::GameAt(text, m_wCodeView->textCursor().position(), &begin, &count);
     if (start) {
         *start = begin;
     }
     if (length) {
-        *length = end - begin;
+        *length = count;
     }
-    return text.mid(begin, end - begin);
+    return text.mid(begin, count);
 }
 
 
@@ -270,29 +202,4 @@ void PgnTab::replaceRange(int start, int length, const QString &text)
     cursor.insertText(text);
     cursor.endEditBlock();
     m_wCodeView->setTextCursor(cursor);
-}
-
-
-bool PgnTab::IsGameStart(const QString &text, int index)
-{
-    // A '[' at the head of its line, with nothing but blank lines above it.
-    int cursor = index - 1;
-    while (cursor >= 0 && (text.at(cursor) == QLatin1Char(' ') ||
-                           text.at(cursor) == QLatin1Char('\t'))) {
-        --cursor;
-    }
-    if (cursor < 0 || text.at(cursor) != QLatin1Char('\n')) {
-        return false;   // not at the start of a line
-    }
-
-    --cursor;
-    if (cursor >= 0 && text.at(cursor) == QLatin1Char('\r')) {
-        --cursor;
-    }
-    while (cursor >= 0 && (text.at(cursor) == QLatin1Char(' ') ||
-                           text.at(cursor) == QLatin1Char('\t'))) {
-        --cursor;
-    }
-    // A blank line above it, or the top of the file.
-    return cursor < 0 || text.at(cursor) == QLatin1Char('\n');
 }

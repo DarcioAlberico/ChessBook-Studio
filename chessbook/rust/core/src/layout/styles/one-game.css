@@ -1,0 +1,32 @@
+/* ChessBook Studio - Phase 1 baseline.
+   Class names are the stable contract; restyle freely, do not rename. */
+body            { font-family: Georgia, "Source Serif 4", serif; line-height: 1.45;
+                  margin: 0 6%; }
+.cb-game        { margin: 1.4em 0 2em; }
+.cb-game-header { page-break-inside: avoid; page-break-after: avoid;
+                  border-left: 3px solid currentColor; padding-left: .6em;
+                  margin-bottom: .9em; }
+.cb-game-header p { margin: .1em 0; }
+.cb-game-number { font-weight: 700; font-size: 1.1em; }
+.cb-name        { font-variant: small-caps; font-weight: 700; }
+.cb-elo         { float: right; font-size: .82em; opacity: .75; }
+.cb-event       { font-size: .9em; }
+.cb-opening     { font-size: .9em; }
+.cb-annotator   { font-size: .85em; font-style: italic; }
+.cb-mainline    { font-weight: 700; orphans: 2; widows: 2; }
+.cb-movenum     { font-weight: 700; white-space: nowrap; }
+.cb-move        { white-space: nowrap; }
+.cb-comment     { font-weight: 400; margin: .35em 0; orphans: 2; widows: 2; }
+.cb-variation   { font-weight: 400; font-size: .9em; }
+.cb-depth-2     { font-size: .86em; }
+.cb-depth-3     { font-size: .84em; font-style: italic; }
+.cb-nag         { font-weight: 400; white-space: nowrap; }
+.cb-diagram     { page-break-inside: avoid; text-align: center;
+                  margin: .9em auto; max-width: 45mm; }
+.cb-diagram img { width: 100%; height: auto; }
+.cb-diagram-caption { position: absolute; right: -1.1em; top: 50%;
+                      margin-top: -.3em; font-size: .8em; line-height: 1;
+                      opacity: .8; }
+.cb-diagram { position: relative; }
+.cb-result      { text-align: right; font-weight: 700; }
+.cb-svg         { display: block; margin: 0 auto; }

@@ -1,0 +1,46 @@
+
+/* flowing: the tiered typography, set as continuous prose.
+
+   The move, its note and its variation stay in one paragraph, which is how the
+   PGN was written and how a printed book sets it. The default design breaks a
+   paragraph at every comment and every variation, and a heavily annotated game
+   comes out as a column of one-line paragraphs.
+
+   Comments are spans here, not blocks, so they need their own spacing: a
+   run-in note wants a little air before it and none after, or it welds itself
+   to the move that follows. */
+body            { font-family: Georgia, "Source Serif 4", serif; line-height: 1.5; }
+
+.cb-game-number { font-weight: 700; font-size: 1.15em; }
+.cb-game-header { border-left: 3px solid currentColor; padding-left: .6em; }
+.cb-name        { font-variant: small-caps; font-weight: 700; }
+.cb-elo         { font-size: .82em; opacity: .75; }
+.cb-event       { font-size: .9em; }
+.cb-opening     { font-size: .9em; }
+.cb-eco         { font-weight: 700; }
+.cb-annotator   { font-size: .85em; font-style: italic; }
+
+.cb-run-in      { text-align: justify; margin: .5em 0; }
+
+.cb-mainline    { font-weight: 700; font-style: normal; }
+
+/* The note is prose in the middle of notation: it drops the bold and the
+   italic both, so it reads as the one thing on the line that is a sentence. */
+.cb-comment     { font-weight: 400; font-style: normal; }
+.cb-run-in .cb-comment { margin-left: .15em; }
+
+.cb-variation   { font-weight: 400; font-style: italic; font-size: .95em; }
+.cb-variation .cb-movenum { font-weight: 400; }
+
+.cb-depth-2,
+.cb-depth-3,
+.cb-depth-4,
+.cb-depth-5     { font-style: italic; color: #2E6DA4; }
+
+/* A sub-variation run into a sentence has no indent to place it, so the tint
+   and the italic are doing all the work. Both, never one: a reader who cannot
+   tell the colour still has the italic. */
+.cb-run-in .cb-depth-2,
+.cb-run-in .cb-depth-3 { font-size: 1em; }
+
+.cb-result      { font-weight: 700; }

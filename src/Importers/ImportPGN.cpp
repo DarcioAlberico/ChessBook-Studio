@@ -83,9 +83,14 @@ QJsonArray ImportPGN::ReadGames()
     QJsonObject request;
     request["bytes_base64"] = QString::fromLatin1(raw.toBase64());
     request["path"] = m_FullFilePath;
+    QJsonArray selected;
+    for (int index : m_Selected) {
+        selected.append(index);
+    }
+    request["selected"] = selected;
 
     ChessRoutines routines;
-    const QString reply = routines.ParsePgnInPython(
+    const QString reply = routines.ParsePgn(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         throw (EPUBLoadParseError(
@@ -93,10 +98,10 @@ QJsonArray ImportPGN::ReadGames()
                 .arg(ChessRoutines::ReplyError(reply)).toStdString()));
     }
 
-    const QJsonObject report =
-        ChessRoutines::ReplyObject(reply).value("report").toObject();
-    const QJsonArray all = report.value("games").toArray();
-    if (all.isEmpty()) {
+    const QJsonObject result = ChessRoutines::ReplyObject(reply);
+    const QJsonObject report = result.value("report").toObject();
+    const QJsonArray games = report.value("games").toArray();
+    if (result.value("found").toInt() == 0) {
         throw (EPUBLoadParseError(
             QString(QObject::tr("No games were found in %1."))
                 .arg(QFileInfo(m_FullFilePath).fileName()).toStdString()));
@@ -114,37 +119,25 @@ QJsonArray ImportPGN::ReadGames()
                                 issue.value("message").toString()));
     }
 
-    if (m_Selected.isEmpty()) {
-        return all;
-    }
-    QJsonArray chosen;
-    for (int index : m_Selected) {
-        if (index >= 0 && index < all.size()) {
-            chosen.append(all.at(index));
-        }
-    }
-    if (chosen.isEmpty()) {
+    if (games.isEmpty()) {
         throw (EPUBLoadParseError(
             QString(QObject::tr("None of the selected games could be read."))
                 .toStdString()));
     }
-    return chosen;
+    return games;
 }
 
 
 void ImportPGN::BuildInto(const QJsonArray &games)
 {
-    QJsonObject spec = m_Spec;
-    if (!spec.contains("title") || spec.value("title").toString().isEmpty()) {
-        spec["title"] = DeriveTitle(games);
-    }
-
     QJsonObject request;
     request["games"] = games;
-    request["spec"] = spec;
+    request["spec"] = m_Spec;
+    // What the book is called when neither the settings nor the games say.
+    request["file_name"] = QFileInfo(m_FullFilePath).completeBaseName();
 
     ChessRoutines routines;
-    const QString reply = routines.BuildBookInPython(
+    const QString reply = routines.BuildBook(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         throw (EPUBLoadParseError(
@@ -198,31 +191,4 @@ void ImportPGN::BuildInto(const QJsonArray &games)
     for (const QJsonValue &value : m_Report.value("warnings").toArray()) {
         AddLoadWarning(value.toString());
     }
-}
-
-
-QString ImportPGN::DeriveTitle(const QJsonArray &games) const
-{
-    // The Event tag, when every game agrees on it: a tournament bulletin is
-    // named after its tournament. When they disagree the file is a collection
-    // and its name is the only thing that describes the whole of it.
-    QString event;
-    for (const QJsonValue &value : games) {
-        const QString candidate =
-            value.toObject().value("headers").toObject().value("Event").toString().trimmed();
-        if (candidate.isEmpty() || candidate == QLatin1String("?")) {
-            event.clear();
-            break;
-        }
-        if (event.isEmpty()) {
-            event = candidate;
-        } else if (event != candidate) {
-            event.clear();
-            break;
-        }
-    }
-    if (!event.isEmpty()) {
-        return event;
-    }
-    return QFileInfo(m_FullFilePath).completeBaseName();
 }

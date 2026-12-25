@@ -2,9 +2,12 @@
 
 Two things build separately, on purpose.
 
-The **chess core** is plain Python with no Qt dependency. You can develop and
-test all of it in seconds, without a C++ toolchain. This is where nearly all the
-domain work happens — see chessbook/SPEC.md §2.1 for why.
+The **chess core** is a Rust library, `chessbook/rust/`, with no Qt dependency.
+You can develop and test all of it without a C++ build. This is where nearly all
+the domain work happens — see chessbook/SPEC.md §2.1 for why. The Python package
+`sigil_chess` is a thin layer over it: the plugins and scripts call that, and
+it calls the compiled `sigil_chess/_native`. The program's own windows do not go
+through Python: the executable links the same core as a C library, `rust/capi`.
 
 The **application** is the Sigil C++/Qt6 build, which needs the full toolchain.
 You only need it when touching `src/` C++ code.
@@ -23,6 +26,17 @@ chessbook/.venv/Scripts/python -m pip install -e ".[dev]"    # Windows
 chessbook/.venv/bin/python -m pip install -e ".[dev]"        # Linux / macOS
 ```
 
+Then compile the core, here and again after every change in `chessbook/rust/`.
+It needs [Rust](https://rustup.rs), and on Windows the MSVC build tools:
+
+```bash
+chessbook/.venv/Scripts/python chessbook/tools/build_core.py
+```
+
+The module goes to `src/Resource_Files/python3lib/sigil_chess/` and is not
+committed. One build serves every Python from 3.11 on. Library versions are
+locked in `chessbook/rust/Cargo.lock`.
+
 Python 3.14 matches the interpreter Sigil embeds. 3.11 is the floor and is also
 covered in CI, so the core stays runnable on older embedded builds.
 
@@ -32,6 +46,11 @@ covered in CI, so the core stays runnable on older embedded builds.
 chessbook/.venv/Scripts/python -m pytest
 chessbook/.venv/Scripts/python -m pytest --cov=sigil_chess --cov-report=term-missing
 chessbook/.venv/Scripts/python -m ruff check .
+
+cd chessbook/rust
+cargo test --package sigil-chess --package sigil-chess-capi
+cargo clippy --workspace --all-targets
+cargo fmt --check
 ```
 
 `pyproject.toml` puts `src/Resource_Files/python3lib` on the path, so
@@ -70,8 +89,8 @@ validate them, which is enough to check one by hand.
 
 ### Exercising the bridge by hand
 
-The C++ boundary is callable directly, which is the fastest way to check that a
-change is visible to the application:
+The Python side of the bridge answers the same calls as the C library, which is
+the fastest way to check one:
 
 ```bash
 PYTHONPATH=src/Resource_Files/python3lib chessbook/.venv/Scripts/python -m sigil_chess.bridge
@@ -167,6 +186,14 @@ It rides along automatically. The build copies
 [src/qt6sigil.cmake:469](../src/qt6sigil.cmake#L469) for the desktop copy and
 [:671](../src/qt6sigil.cmake#L671) for the install rule — so `sigil_chess/`
 needs no CMake entry of its own. Only C++ files do.
+
+The compiled core has to be in that directory before it is copied, so the
+`chesscore` target runs `chessbook/tools/build_core.py` before the executable is
+linked. The same step makes the C library the executable links. This needs
+`cargo` on the `PATH`. If you compiled the core yourself, with
+`build_core.py --with-library`, configure with `-DCHESSBOOK_BUILD_CORE=OFF` and
+`-DCHESSBOOK_CORE_LIBRARY=<path>`; the path is `sigil_chess_capi.lib`, or
+`libsigil_chess_capi.a`, in cargo's target directory.
 
 ### Runtime dependencies
 

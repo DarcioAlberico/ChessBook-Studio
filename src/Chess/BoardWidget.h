@@ -40,7 +40,7 @@ class QResizeEvent;
  *
  * This widget owns pixels and mouse events and knows no chess. Whether a move
  * is legal, whether it promotes, whether the game is over -- every one of
- * those questions goes to the Python core through ChessRoutines. That is
+ * those questions goes to the Rust core through ChessRoutines. That is
  * deliberate: a board that implemented its own rules would be a second
  * implementation, and the one that decided what a book says would not be the
  * one the author was looking at.

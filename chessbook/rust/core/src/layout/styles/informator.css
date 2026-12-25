@@ -1,0 +1,18 @@
+
+/* informator: notation-first, almost no prose. Tight leading, small type,
+   variations barely distinguished because there are so many of them. */
+body            { font-family: "Times New Roman", Times, serif; line-height: 1.25;
+                  font-size: .95em; }
+
+.cb-game-header { text-align: center; border: 0; padding: 0; }
+.cb-game-number { font-weight: 700; }
+.cb-name        { font-variant: small-caps; }
+.cb-elo         { float: none; font-size: .8em; margin-right: .4em; }
+.cb-annotator   { font-size: .8em; }
+
+.cb-line        { margin: .15em 0; }
+.cb-mainline    { font-weight: 700; }
+.cb-variation   { font-weight: 400; font-size: .95em; }
+.cb-comment     { font-size: .9em; margin: .2em 0; }
+
+.cb-diagram     { margin: .6em auto; }

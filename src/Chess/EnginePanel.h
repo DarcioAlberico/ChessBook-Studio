@@ -80,9 +80,8 @@ private:
  * dock happens to be open is a laptop that runs out of battery for no reason
  * the user can see.
  *
- * Searches run on Qt's worker pool. The embedded Python bridge serialises
- * interpreter access, while this panel keeps the GUI responsive and discards
- * replies for positions the author has already left.
+ * Searches run on Qt's worker pool, which keeps the GUI responsive, and this
+ * panel discards replies for positions the author has already left.
  */
 class EnginePanel : public QWidget
 {

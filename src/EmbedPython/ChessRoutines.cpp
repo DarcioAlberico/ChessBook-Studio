@@ -31,192 +31,275 @@
 #include <QVariant>
 
 #include "EmbedPython/ChessRoutines.h"
+#include "sigil_chess.h"
 
 static const QString CHESS_BRIDGE_MODULE = "sigil_chess.bridge";
 
 
 QString ChessRoutines::DiagnosticsInPython()
 {
-    return CallBridge(QString("diagnostics"), QVariantList());
+    return CallBridge(QString("diagnostics"));
 }
 
 
-QString ChessRoutines::ValidateFenInPython(const QString &fen)
+QString ChessRoutines::ValidateFen(const QString &fen)
 {
-    QVariantList args;
-    args.append(QVariant(fen));
-    return CallBridge(QString("validate_fen_json"), args);
+    QJsonObject request;
+    request["text"] = fen;
+    return CallCore("validate_fen", QString::fromUtf8(
+        QJsonDocument(request).toJson(QJsonDocument::Compact)));
 }
 
 
-QString ChessRoutines::ParsePgnInPython(const QString &request_json)
+QString ChessRoutines::ParsePgn(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("parse_pgn_json"), request_json);
+    return CallCore("parse_pgn", request_json);
 }
 
 
-QString ChessRoutines::GameToPgnInPython(const QString &request_json)
+QString ChessRoutines::GameToPgn(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("game_to_pgn_json"), request_json);
+    return CallCore("game_to_pgn", request_json);
 }
 
 
-QString ChessRoutines::BookOptionsInPython(const QString &request_json)
+QString ChessRoutines::BookOptions(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("book_options_json"), request_json);
+    return CallCore("book_options", request_json);
 }
 
 
-QString ChessRoutines::ValidateBookInPython(const QString &request_json)
+QString ChessRoutines::ValidateBook(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("validate_book_json"), request_json);
+    return CallCore("validate_book", request_json);
 }
 
 
-QString ChessRoutines::BookReportInPython(const QString &request_json)
+QString ChessRoutines::BookReport(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("book_report_json"), request_json);
+    return CallCore("book_report", request_json);
 }
 
 
-QString ChessRoutines::ReadDiagramInPython(const QString &request_json)
+QString ChessRoutines::ReadDiagram(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("read_diagram_json"), request_json);
+    return CallCore("read_diagram", request_json);
 }
 
 
-QString ChessRoutines::ScanDiagramsInPython(const QString &request_json)
+QString ChessRoutines::ScanDiagrams(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("scan_diagrams_json"), request_json);
+    return CallCore("scan_diagrams", request_json);
 }
 
 
-QString ChessRoutines::ExportBookInPython(const QString &request_json)
+QString ChessRoutines::ExportBook(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("export_book_json"), request_json);
+    return CallCore("export_book", request_json);
 }
 
 
-QString ChessRoutines::FontProfilesInPython(const QString &request_json)
+QString ChessRoutines::FontProfiles(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("font_profiles_json"), request_json);
+    return CallCore("font_profiles", request_json);
 }
 
 
-QString ChessRoutines::FontSampleInPython(const QString &request_json)
+QString ChessRoutines::FontSample(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("font_sample_json"), request_json);
+    return CallCore("font_sample", request_json);
 }
 
 
-QString ChessRoutines::CaretPositionInPython(const QString &request_json)
+QString ChessRoutines::CaretPosition(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("caret_position_json"), request_json);
+    return CallCore("caret_position", request_json);
 }
 
 
 // -- Engine ----------------------------------------------------------------
 
-QString ChessRoutines::EngineStatusInPython(const QString &request_json)
+QString ChessRoutines::EngineStatus(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("engine_status_json"), request_json);
+    return CallCore("engine_status", request_json);
 }
 
 
-QString ChessRoutines::EngineAnalyseInPython(const QString &request_json)
+QString ChessRoutines::EngineAnalyse(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("engine_analyse_json"), request_json);
+    return CallCore("engine_analyse", request_json);
 }
 
 
-QString ChessRoutines::EnginePlanInPython(const QString &request_json)
+QString ChessRoutines::EnginePlan(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("engine_plan_json"), request_json);
+    return CallCore("engine_plan", request_json);
 }
 
 
-QString ChessRoutines::EngineStepInPython(const QString &request_json)
+QString ChessRoutines::EngineStep(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("engine_step_json"), request_json);
+    return CallCore("engine_step", request_json);
 }
 
 
-QString ChessRoutines::EngineReviewInPython(const QString &request_json)
+QString ChessRoutines::EngineReview(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("engine_review_json"), request_json);
+    return CallCore("engine_review", request_json);
 }
 
 
-QString ChessRoutines::EngineCloseInPython()
+QString ChessRoutines::EngineClose()
 {
-    return CallBridgeWithJson(QString("engine_close_json"), QString("{}"));
+    return CallCore("engine_close", QString("{}"));
 }
 
 
-QString ChessRoutines::RenderDiagramInPython(const QString &request_json)
+QString ChessRoutines::RenderDiagram(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("render_diagram_json"), request_json);
+    return CallCore("render_diagram", request_json);
 }
 
 
-QString ChessRoutines::PieceSetInPython(const QString &request_json)
+QString ChessRoutines::PieceSet(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("piece_set_json"), request_json);
+    return CallCore("piece_set", request_json);
 }
 
 
-QString ChessRoutines::PositionInPython(const QString &request_json)
+QString ChessRoutines::Position(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("position_json"), request_json);
+    return CallCore("position", request_json);
 }
 
 
-QString ChessRoutines::DestinationsInPython(const QString &request_json)
+QString ChessRoutines::Destinations(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("destinations_json"), request_json);
+    return CallCore("destinations", request_json);
 }
 
 
-QString ChessRoutines::ApplyMoveInPython(const QString &request_json)
+QString ChessRoutines::ApplyMove(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("apply_move_json"), request_json);
+    return CallCore("apply_move", request_json);
 }
 
 
-QString ChessRoutines::SetupPositionInPython(const QString &request_json)
+QString ChessRoutines::SetupPosition(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("setup_position_json"), request_json);
+    return CallCore("setup_position", request_json);
 }
 
 
-QString ChessRoutines::EditGameInPython(const QString &request_json)
+QString ChessRoutines::EditGame(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("edit_game_json"), request_json);
+    return CallCore("edit_game", request_json);
 }
 
 
-QString ChessRoutines::BuildBookInPython(const QString &request_json)
+QString ChessRoutines::BuildBook(const QString &request_json)
 {
-    return CallBridgeWithJson(QString("build_book_json"), request_json);
+    return CallCore("build_book", request_json);
 }
 
 
-QString ChessRoutines::CallBridgeWithJson(const QString &function, const QString &request_json)
+QString ChessRoutines::MoveRows(const QString &request_json)
 {
-    QVariantList args;
-    args.append(QVariant(request_json));
-    return CallBridge(function, args);
+    return CallCore("move_rows", request_json);
 }
 
 
-QString ChessRoutines::CallBridge(const QString &function, const QVariantList &args)
+QString ChessRoutines::AnnotateGame(const QString &request_json)
+{
+    return CallCore("annotate_game", request_json);
+}
+
+
+QString ChessRoutines::FilterGames(const QString &request_json)
+{
+    return CallCore("filter_games", request_json);
+}
+
+
+QString ChessRoutines::JoinPgn(const QString &request_json)
+{
+    return CallCore("join_pgn", request_json);
+}
+
+
+QString ChessRoutines::SamplePage(const QString &request_json)
+{
+    return CallCore("sample_page", request_json);
+}
+
+
+QString ChessRoutines::DiagramFigure(const QString &request_json)
+{
+    return CallCore("diagram_figure", request_json);
+}
+
+
+QString ChessRoutines::ReplaceImage(const QString &request_json)
+{
+    return CallCore("replace_image", request_json);
+}
+
+
+QString ChessRoutines::AppendToBody(const QString &request_json)
+{
+    return CallCore("append_to_body", request_json);
+}
+
+
+// -- The editor's buffer ---------------------------------------------------
+
+void ChessRoutines::GameAt(const QString &text, int offset, int *start, int *length)
+{
+    size_t begin = 0;
+    size_t end = 0;
+    sigil_chess_pgn_game_at(reinterpret_cast<const uint16_t *>(text.utf16()),
+                            size_t(text.size()), size_t(qMax(0, offset)), &begin, &end);
+    *start = int(begin);
+    *length = int(end - begin);
+}
+
+
+bool ChessRoutines::HighlightPgn(const QString &line, bool in_comment,
+                                 const std::function<void(int, int, int)> &mark)
+{
+    const auto forward = [](void *context, size_t start, size_t length, int kind) {
+        const auto &mark = *static_cast<const std::function<void(int, int, int)> *>(context);
+        mark(int(start), int(length), kind);
+    };
+    return sigil_chess_pgn_highlight(reinterpret_cast<const uint16_t *>(line.utf16()),
+                                     size_t(line.size()), in_comment, forward,
+                                     const_cast<std::function<void(int, int, int)> *>(&mark));
+}
+
+
+QString ChessRoutines::CallCore(const char *name, const QString &request_json)
+{
+    const QByteArray request = request_json.toUtf8();
+    size_t length = 0;
+    uint8_t *reply = sigil_chess_call(
+        reinterpret_cast<const uint8_t *>(name), qstrlen(name),
+        reinterpret_cast<const uint8_t *>(request.constData()), size_t(request.size()),
+        &length);
+    const QString text = QString::fromUtf8(reinterpret_cast<const char *>(reply),
+                                           qsizetype(length));
+    sigil_chess_free(reply, length);
+    return text;
+}
+
+
+QString ChessRoutines::CallBridge(const QString &function)
 {
     int rv = 0;
     QString traceback;
 
     QVariant res = EmbeddedPython::instance().runInPython(CHESS_BRIDGE_MODULE,
                                                           function,
-                                                          args,
+                                                          QVariantList(),
                                                           &rv,
                                                           traceback);
     if (rv != 0) {
@@ -242,7 +325,7 @@ QString ChessRoutines::TransportError(const QString &function, int rv, const QSt
             break;
         case -2:
             reason = "could not import " + CHESS_BRIDGE_MODULE +
-                     " (is python-chess installed?)";
+                     " (is the compiled core beside it?)";
             break;
         case -3:
             reason = "the bridge has no function named " + function;
@@ -258,7 +341,7 @@ QString ChessRoutines::TransportError(const QString &function, int rv, const QSt
     QJsonObject reply;
     reply["ok"] = false;
     reply["schema"] = 1;
-    reply["error"] = QString("chess bridge unavailable: %1").arg(reason);
+    reply["error"] = QString("chess plugins unavailable: %1").arg(reason);
     reply["detail"] = traceback;
     return QString::fromUtf8(QJsonDocument(reply).toJson(QJsonDocument::Compact));
 }
@@ -285,7 +368,7 @@ QString ChessRoutines::ReplyError(const QString &reply_json)
 {
     const QJsonObject reply = ReplyObject(reply_json);
     if (reply.isEmpty()) {
-        return QString("the chess bridge returned malformed JSON");
+        return QString("the chess core returned malformed JSON");
     }
     return reply.value("error").toString();
 }

@@ -73,7 +73,7 @@ GameAnalysisDialog::~GameAnalysisDialog()
         m_stepWatcher->waitForFinished();
     }
     ChessRoutines routines;
-    routines.EngineCloseInPython();
+    routines.EngineClose();
 }
 
 
@@ -154,7 +154,7 @@ bool GameAnalysisDialog::LoadPlan()
     request["include_variations"] = m_settings.includeVariations;
 
     ChessRoutines routines;
-    const QString reply = routines.EnginePlanInPython(
+    const QString reply = routines.EnginePlan(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     if (!ChessRoutines::ReplyIsOk(reply)) {
         m_summary->setText(ChessRoutines::ReplyError(reply));
@@ -201,9 +201,8 @@ void GameAnalysisDialog::ToggleRun()
     if (m_running) {
         SetRunning(false);
         m_summary->setText(tr("Stopped after %n position(s).", "", m_next));
-        // Do not enter Python for the review while the worker still owns the
-        // interpreter. StepFinished will review the partial run after the
-        // in-flight UCI request has released it.
+        // A request still in flight has an evaluation to add. StepFinished
+        // reviews the partial run once it is in.
         if (!m_stepWatcher || !m_stepWatcher->isRunning()) {
             Review();
         }
@@ -244,7 +243,7 @@ void GameAnalysisDialog::RunStep()
     m_activeRunSerial = ++m_runSerial;
     m_stepWatcher->setFuture(QtConcurrent::run([requestJson]() {
         ChessRoutines routines;
-        return routines.EngineStepInPython(requestJson);
+        return routines.EngineStep(requestJson);
     }));
 }
 
@@ -307,7 +306,7 @@ void GameAnalysisDialog::Review()
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
     ChessRoutines routines;
-    const QString reply = routines.EngineReviewInPython(
+    const QString reply = routines.EngineReview(
         QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     QApplication::restoreOverrideCursor();
 
@@ -316,9 +315,9 @@ void GameAnalysisDialog::Review()
         return;
     }
 
-    const QJsonObject review =
-        ChessRoutines::ReplyObject(reply).value("review").toObject();
-    FillAssessments(review);
+    const QJsonObject result = ChessRoutines::ReplyObject(reply);
+    const QJsonObject review = result.value("review").toObject();
+    FillAssessments(result.value("rows").toArray());
     FillFindings(review);
     FillDiagrams(review);
     FillSummary(review);
@@ -347,53 +346,25 @@ static QString JudgementText(const QString &category)
 }
 
 
-static QString MoveLabel(const QJsonObject &entry)
-{
-    const int ply = entry.value("ply").toInt();
-    const int number = (ply + 1) / 2;
-    const bool white = (ply % 2) == 1;
-    return QString("%1%2 %3")
-        .arg(number)
-        .arg(white ? QString(".") : QString("..."),
-             entry.value("san").toString());
-}
-
-
-void GameAnalysisDialog::FillAssessments(const QJsonObject &review)
+void GameAnalysisDialog::FillAssessments(const QJsonArray &rows)
 {
     m_assessments->clear();
 
-    for (const QJsonValue &value : review.value("assessments").toArray()) {
+    for (const QJsonValue &value : rows) {
         const QJsonObject entry = value.toObject();
-        const QJsonArray suggested = entry.value("suggested_nags").toArray();
+        const QJsonArray suggested = entry.value("nags").toArray();
         const QString judgement = JudgementText(entry.value("category").toString());
-
-        // A row has to earn its place: something to act on, something wrong,
-        // or a mate that was there and was not taken. "Best" is none of those
-        // -- it is the engine agreeing with the author, which is the ordinary
-        // case in a game worth publishing. Counting it as news put sixty-two
-        // rows in front of a reviewer looking for two, which is a list nobody
-        // reads to the end, and the end is where the blunders are.
-        const QString category = entry.value("category").toString();
-        const bool worthReading =
-            category == QLatin1String("blunder") ||
-            category == QLatin1String("mistake") ||
-            category == QLatin1String("inaccuracy");
-        if (suggested.isEmpty() && !worthReading
-            && !entry.value("missed_mate").toBool(false)) {
-            continue;
-        }
+        const QJsonValue loss = entry.value("loss");
 
         QTreeWidgetItem *item = new QTreeWidgetItem(m_assessments);
-        item->setText(0, MoveLabel(entry));
+        item->setText(0, entry.value("label").toString());
         item->setText(1, entry.value("missed_mate").toBool(false)
                              ? tr("%1 (mate missed)").arg(judgement).trimmed()
                              : judgement);
-        item->setText(2, entry.value("loss").toDouble() >= 0.05
-                             ? tr("%1%").arg(entry.value("loss").toDouble(), 0, 'f', 1)
-                             : QString());
+        item->setText(2, loss.isNull() ? QString()
+                                       : tr("%1%").arg(loss.toDouble(), 0, 'f', 1));
         item->setText(3, entry.value("best_san").toString());
-        item->setText(4, entry.value("score_after").toObject().value("text").toString());
+        item->setText(4, entry.value("score").toString());
 
         QStringList symbols;
         for (const QJsonValue &nag : suggested) {
@@ -411,7 +382,7 @@ void GameAnalysisDialog::FillAssessments(const QJsonObject &review)
         }
         // The position *before* the move: the one the player had to solve, and
         // the one a reader wants on the board when they ask what went wrong.
-        item->setData(0, ROLE_FEN, entry.value("fen_before").toString());
+        item->setData(0, ROLE_FEN, entry.value("fen").toString());
     }
 
     m_assessments->resizeColumnToContents(0);
