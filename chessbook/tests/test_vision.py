@@ -564,6 +564,7 @@ def _read_through_bridge(path, **request) -> dict:
     return json.loads(reply)["detection"]
 
 
+@needs_cairo
 def test_transparent_light_squares_are_read_as_white_paper(tmp_path):
     opaque = render(ENDGAME).convert("L")
     # Ink stays, white becomes transparent black -- how many web diagrams ship.
@@ -579,6 +580,7 @@ def test_transparent_light_squares_are_read_as_white_paper(tmp_path):
     assert _read_through_bridge(path, region=region)["placement"] == expected
 
 
+@needs_cairo
 def test_the_board_box_of_a_region_reading_is_in_image_coordinates(tmp_path):
     page = Image.new("L", (900, 700), 255)
     page.paste(render(ENDGAME).convert("L"), (350, 200))

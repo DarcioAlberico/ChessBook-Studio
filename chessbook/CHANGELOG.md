@@ -23,6 +23,9 @@
   `.epub` também passaram para o Rust. A memória que você já tem continua valendo.
 - O `.epub` gravado não leva mais a data de gravação dentro dele: o mesmo livro
   gera sempre o mesmo arquivo.
+- Leitura de diagramas: as coordenadas ao lado do tabuleiro são reconhecidas
+  também quando a fonte delas não está instalada, e no Linux, onde o programa não
+  achava as fontes. Antes, o lado que fica embaixo era deduzido pelas peças.
 
 ### Interface nova em Rust (quatro primeiras etapas)
 

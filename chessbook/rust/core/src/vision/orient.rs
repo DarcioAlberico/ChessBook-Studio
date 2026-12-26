@@ -22,7 +22,7 @@ use super::raster::resize;
 use super::templates::normalised;
 use crate::board::Color;
 use crate::json::{Value, json};
-use crate::render::fontembed::{FONT_DIRS, expand};
+use crate::render::fontembed::{FONT_DIRS, expand, files_below};
 
 /// Every label is compared at this size.
 const GLYPH: usize = 28;
@@ -167,9 +167,10 @@ fn labels(margin: View, direction: Direction) -> Option<[Label; 8]> {
             inked[if is_vertical { column } else { row }] += usize::from(*level < limit);
         }
     }
-    // A line inked along most of its length is the board's own frame. Left in,
-    // it would stretch every label to the height of its band.
-    let is_label = |&count: &usize| count > 0 && (count as f64 / length as f64) < 0.6;
+    // A line inked along much of its length is the board's own: its frame, or
+    // the blurred edge of its dark squares, which are half of it. Left in, it
+    // would stretch every label beside it to the height of its band.
+    let is_label = |&count: &usize| count > 0 && (count as f64 / length as f64) < 0.4;
     let first = inked.iter().position(is_label)?;
     let last = inked.iter().rposition(is_label)?;
     let thickness = last - first + 1;
@@ -282,15 +283,21 @@ const TEXT_FACES: [&str; 12] = [
 /// with none of the faces above.
 const SPARE_FACE: &[u8] = include_bytes!("aileron.ttf");
 
+/// The faces in these directories and those inside them: Linux keeps every
+/// family in a directory of its own.
+fn text_faces(directories: &[PathBuf]) -> Vec<PathBuf> {
+    let is_text_face = |path: &PathBuf| {
+        path.file_name()
+            .is_some_and(|found| TEXT_FACES.iter().any(|name| found.eq_ignore_ascii_case(name)))
+    };
+    directories.iter().flat_map(|base| files_below(base)).filter(is_text_face).collect()
+}
+
 /// Every coordinate character in every face there is.
 fn references() -> &'static [(char, Vec<f64>)] {
     static REFERENCES: OnceLock<Vec<(char, Vec<f64>)>> = OnceLock::new();
     REFERENCES.get_or_init(|| {
-        let directories = FONT_DIRS.map(expand);
-        let paths = directories
-            .iter()
-            .flat_map(|base| TEXT_FACES.map(|name| base.join(name)))
-            .filter(|path: &PathBuf| path.is_file());
+        let paths = text_faces(&FONT_DIRS.map(expand)).into_iter();
         let found: Vec<_> =
             paths.filter_map(|path| draw_references(&glyph::read(&path)?)).flatten().collect();
         if found.is_empty() {
@@ -347,10 +354,9 @@ pub fn orientation_from_pieces(grid: &Grid) -> OrientationReading {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_label_drawn_in_the_spare_face_is_recognised() {
+    /// Ranks down the left of a board, with White at the bottom.
+    fn page_with_ranks() -> Grey {
         let font = Font::new(SPARE_FACE, 40, false).unwrap();
-        // Ranks down the left of a board, with White at the bottom.
         let mut page = Grey::new(400, 480, vec![255.0; 400 * 480]);
         for (row, character) in RANKS.chars().rev().enumerate() {
             let label = font.draw(character, 50, 60, (10, 0));
@@ -359,9 +365,38 @@ mod tests {
                 page.data[start..start + 60].copy_from_slice(levels);
             }
         }
-        let board = BoardBox { top: 0, left: 80, height: 400, width: 400 };
-        let reading = detect_orientation(page.view(), &board, None);
+        page
+    }
+
+    const BOARD: BoardBox = BoardBox { top: 0, left: 80, height: 400, width: 400 };
+
+    #[test]
+    fn a_label_drawn_in_the_spare_face_is_recognised() {
+        let reading = detect_orientation(page_with_ranks().view(), &BOARD, None);
         assert_eq!((reading.bottom, reading.source), (Color::White, Source::Coordinates));
+    }
+
+    #[test]
+    fn the_blurred_edge_of_the_dark_squares_is_no_part_of_a_label() {
+        let page = page_with_ranks();
+        let mut blurred = page.clone();
+        for y in (0..400).filter(|y| y / 50 % 2 == 1) {
+            blurred.data[y * 480 + 79] = 211.0;
+        }
+        let margin = |page: &Grey| labels(page.view().crop(0, 0, 400, 80), Direction::Vertical);
+        assert_eq!(margin(&blurred), margin(&page));
+    }
+
+    #[test]
+    fn a_face_in_a_directory_of_its_family_is_found() {
+        let base = std::env::temp_dir().join(format!("sigil-chess-faces-{}", std::process::id()));
+        let family = base.join("truetype").join("dejavu");
+        std::fs::create_dir_all(&family).unwrap();
+        std::fs::write(family.join("DejaVuSerif.ttf"), SPARE_FACE).unwrap();
+        std::fs::write(family.join("Other.ttf"), SPARE_FACE).unwrap();
+        let found = text_faces(std::slice::from_ref(&base));
+        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(found, [family.join("DejaVuSerif.ttf")]);
     }
 
     #[test]

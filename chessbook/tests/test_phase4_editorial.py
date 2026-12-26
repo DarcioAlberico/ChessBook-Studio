@@ -9,8 +9,13 @@ import pytest
 from sigil_chess.core.pgn import read_pgn_file
 from sigil_chess.layout.book import BookSpec, build
 from sigil_chess.layout.templates import available_templates
+from sigil_chess.render.fontembed import find_font_file
+from sigil_chess.render.fontprofile import load_profile
 
 CORPUS = "chessbook/tests/corpus/pgn/01_simple.pgn"
+
+HAS_MERIDA = find_font_file(load_profile("chessmerida")) is not None
+needs_merida = pytest.mark.skipif(not HAS_MERIDA, reason="Chess Merida is not installed")
 
 
 @pytest.fixture(scope="module")
@@ -37,7 +42,7 @@ def test_every_template_builds_a_complete_editorial_book(games, template):
     assert result.diagram_count > 0
     assert any(name.endswith("index_players.xhtml") for name in result.files)
     assert any(name.endswith("index_positions.xhtml") for name in result.files)
-    assert result.embedded_fonts
+    assert bool(result.embedded_fonts) == HAS_MERIDA
 
     xhtml = "\n".join(
         data.decode("utf-8")
@@ -50,6 +55,7 @@ def test_every_template_builds_a_complete_editorial_book(games, template):
     assert 'data-uci="' in xhtml
 
 
+@needs_merida
 @pytest.mark.parametrize(
     ("language", "piece"),
     [("en", "N"), ("pt", "C"), ("de", "S"), ("es", "C"), ("fr", "C")],
@@ -69,6 +75,7 @@ def test_notation_language_survives_into_the_text_markup(games, language, piece)
     assert f'data-piece="N">{piece}</span>' in chapter
 
 
+@needs_merida
 def test_hybrid_mode_contains_both_rendering_paths(games):
     embedded = build(
         games,
@@ -84,6 +91,8 @@ def test_hybrid_mode_contains_both_rendering_paths(games):
     assert "cb-font-board" in content
     assert "cb-svg-fallback" in content
 
+
+def test_hybrid_mode_without_the_font_falls_back_to_svg(games):
     no_font = build(
         games,
         BookSpec(
