@@ -77,9 +77,10 @@ static const QString SETTINGS_GROUP = "bookbrowser";
 static const QString OPF_NCX_EDIT_WARNING_KEY = SETTINGS_GROUP + "-opfncx-warning";
 static const int COLUMN_INDENTATION = 10;
 
-// This needs to be kept in sync with FolderKeeper
+// This needs to be kept in sync with FolderKeeper, and its order with the rows
+// of OPFModel: the folders, then one "na" each for the NCX and the OPF.
 const QStringList folderkeys = QStringList() << "Text" << "Styles" << "Images" << "Fonts" <<
-                                                "Audio" << "Video" << "Misc"  << "na" << "na";
+                                                "Audio" << "Video" << "Chess" << "Misc"  << "na" << "na";
 
 BookBrowser::BookBrowser(QWidget *parent)
     :
@@ -185,9 +186,9 @@ void BookBrowser::RefreshCounts()
     for (int i = 0; i < m_OPFModel->invisibleRootItem()->rowCount(); i++) {
         QStandardItem *folder = m_OPFModel->invisibleRootItem()->child(i);
         QString tooltip;
-        QString key = folderkeys.at(i);
+        QString key = folderkeys.value(i, "na");
         if (key != "na") {
-            tooltip = m_Book->GetFolderKeeper()->GetDefaultFolderForGroup(folderkeys.at(i));
+            tooltip = m_Book->GetFolderKeeper()->GetDefaultFolderForGroup(key);
             int count = folder->rowCount();
             tooltip = tooltip + " " + QString(tr("%n file(s)","", count));
             folder->setToolTip(tooltip);

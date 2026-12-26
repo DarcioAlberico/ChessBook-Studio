@@ -57,6 +57,12 @@ void URLSchemeHandler::requestStarted(QWebEngineUrlRequestJob *request)
     QString content_type;  // must NOT include ";charset=UTF-8"
     QString key = url.toString();
     MainApplication *mainApplication = qobject_cast<MainApplication *>(qApp);
+    if (!mainApplication) {
+        // The preview can still ask for a file while the application object is
+        // being destroyed; by then it is no longer a MainApplication.
+        request->fail(QWebEngineUrlRequestJob::RequestAborted);
+        return;
+    }
     QString xhtml = mainApplication->loadFromPreviewCache(key);
     if (!xhtml.isEmpty()) {
         content_type = QString("application/xhtml+xml");

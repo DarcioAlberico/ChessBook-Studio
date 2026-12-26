@@ -20,6 +20,14 @@
   códigos danificados não era recuperado.
 - Glossário: um erro fora da lista de regras não impede mais a leitura.
 
+### Travadas ao abrir e ao fechar
+
+- Abrir um livro com `content.opf` e `toc.ncx` não derruba mais o programa. A
+  pasta "Chess" do painel de arquivos faltava em uma lista interna, e a última
+  linha do painel lia memória fora dela.
+- Fechar o programa enquanto a pré-visualização ainda carrega também não o
+  derruba mais.
+
 ### Revisão geral (dezembro de 2026)
 
 **Texto e lances que se perdiam**
