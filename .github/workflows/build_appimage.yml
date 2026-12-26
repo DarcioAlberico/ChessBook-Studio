@@ -40,7 +40,7 @@ jobs:
     - name: Checkout Sigil
       uses: actions/checkout@v4
       with:
-        ref: master
+        ref: main
 
     - name: Set up Python
       uses: actions/setup-python@v5
