@@ -1,8 +1,8 @@
 //! The links in the source of a file to other files.
 
-use std::borrow::Cow;
 use std::ops::Range;
 
+use crate::escape::unescape;
 use crate::markup::{self, Kind};
 
 /// A link as it is written, but for the mark or the question at its end.
@@ -12,6 +12,9 @@ pub(crate) struct Link {
     /// Where it leads, without the escapes of the markup but with those of the
     /// address.
     pub address: String,
+    /// What follows the `#` at its end, as it is written. Empty when nothing
+    /// does.
+    pub mark: Range<usize>,
 }
 
 /// How the source is written.
@@ -173,11 +176,15 @@ impl Links<'_> {
             before = letter;
             ends
         });
-        let written = &written[..end.unwrap_or(written.len())];
-        if !written.is_empty() {
+        let (written, rest) = written.split_at(end.unwrap_or(written.len()));
+        let end = start + written.len();
+        let mark = match rest.find('#') {
+            Some(at) => end + at + 1..end + rest.len(),
+            None => end..end,
+        };
+        if !written.is_empty() || !mark.is_empty() {
             let address = if escaped { unescape(written) } else { written.into() };
-            self.found
-                .push(Link { range: start..start + written.len(), address: address.into_owned() });
+            self.found.push(Link { range: start..end, address: address.into_owned(), mark });
         }
     }
 }
@@ -192,43 +199,13 @@ fn quote(text: &str, escaped: bool) -> Option<&'static str> {
     quotes.iter().find(|quote| text.starts_with(**quote)).copied()
 }
 
-fn unescape(text: &str) -> Cow<'_, str> {
-    if !text.contains('&') {
-        return text.into();
-    }
-    let mut plain = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find('&') {
-        plain.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let end = rest.find(';').unwrap_or(0);
-        let letter = match rest.get(1..end.max(1)).unwrap_or_default() {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            name => name
-                .strip_prefix('#')
-                .and_then(|code| match code.strip_prefix(['x', 'X']) {
-                    Some(code) => u32::from_str_radix(code, 16).ok(),
-                    None => code.parse().ok(),
-                })
-                .and_then(char::from_u32),
-        };
-        plain.push(letter.unwrap_or('&'));
-        rest = &rest[if letter.is_some() { end + 1 } else { 1 }..];
-    }
-    plain.push_str(rest);
-    plain.into()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn addresses(text: &str, language: Language) -> Vec<String> {
-        links(text, language).into_iter().map(|link| link.address).collect()
+        let links = links(text, language).into_iter().map(|link| link.address);
+        links.filter(|address| !address.is_empty()).collect()
     }
 
     #[test]
@@ -272,16 +249,22 @@ mod tests {
     }
 
     #[test]
+    fn the_mark_at_the_end_of_a_link_is_told_apart() {
+        let page = r##"<a href="a.xhtml#x"/><a href="#y"/><a href="b"/><a href="c?q#z"/>"##;
+        let marks: Vec<_> = links(page, Language::Markup)
+            .into_iter()
+            .map(|link| (link.address, page[link.mark].to_string()))
+            .collect();
+        let expected = [("a.xhtml", "x"), ("", "y"), ("b", ""), ("c", "z")];
+        assert_eq!(marks, expected.map(|(address, mark)| (address.into(), mark.into())));
+    }
+
+    #[test]
     fn only_the_address_of_a_link_changes() {
         let new = |address: &str| (address == "a b.xhtml").then(|| "c.xhtml".to_string());
         let page = "<a class='x'  href='a b.xhtml#n&amp;1' >é</a><a href=\"d\">";
         let expected = "<a class='x'  href='c.xhtml#n&amp;1' >é</a><a href=\"d\">";
         assert_eq!(redirect(page, Language::Markup, new).unwrap(), expected);
         assert_eq!(redirect("<a href='d'/>", Language::Markup, new), None);
-    }
-
-    #[test]
-    fn what_looks_like_an_escape_and_is_none_stays() {
-        assert_eq!(unescape("a&b&;&#x41;&#zz;&nada;&"), "a&b&;A&#zz;&nada;&");
     }
 }

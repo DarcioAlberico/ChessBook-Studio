@@ -12,7 +12,7 @@ sai do C++ quando a etapa 10 fecha.
 | 1. Abrir, editar, ver e salvar | Navegador do livro, abas, realce de sintaxe, pré-visualização da página, salvar e salvar como | parte de `MainWindow`, `BookBrowser`, `TabManager`, `PreviewWindow`, `ImportEPUB`, `ExportEPUB` | feita |
 | 2. Editor de código | Editor próprio, que só desenha as linhas visíveis; números de linha; localizar e substituir; cursor e página sincronizados | parte de `CodeViewEditor`, `FindReplace`, `SearchOperations` | feita |
 | 3. Arquivos do livro | Adicionar, renomear, mover e excluir com os links corrigidos; ordem de leitura; criar livro novo; fontes ocultadas | `BookBrowser`, `OPFModel`, `SourceUpdates`, `ResourceObjects`, `FontObfuscation` | feita |
-| 4. Livro | Metadados, sumário, semântica, índice, capa, dividir e juntar capítulos | `MetaEditor`, `EditTOC`, `HeadingSelector`, `AddSemantics`, `IndexEditor` | |
+| 4. Livro | Metadados, sumário, semântica, índice, capa, dividir e juntar capítulos | `MetaEditor`, `EditTOC`, `HeadingSelector`, `AddSemantics`, `IndexEditor` | feita |
 | 5. Xadrez | Tabuleiro, lista de lances, assistente de importação de PGN, inserir diagrama, motor, análise, reconhecimento | `src/Chess` | |
 | 6. Correção | Verificação do código, reparo de XHTML, validação, ortografia | `Parsers`, `CleanSource`, `SpellcheckEditor`, `ValidationResultsView` | |
 | 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | |
@@ -43,13 +43,30 @@ sai do C++ quando a etapa 10 fecha.
 - O que se faz com os arquivos não pode ser desfeito, como no Sigil. Nos arquivos
   abertos que mudaram por causa disso, também não dá para desfazer o que foi
   digitado antes; nos outros, continua dando.
-- Excluir um arquivo tira o que o OPF e os marcos de navegação dizem dele. Os
-  outros links ficam, e a pergunta mostra em que arquivos. Tirar do sumário chega
-  com a etapa 4.
+- Excluir um arquivo tira o que o OPF, os marcos de navegação e o sumário dizem
+  dele. Os outros links ficam, e a pergunta mostra em que arquivos.
 - Links escritos dentro de scripts não são corrigidos.
 - Um capítulo adicionado entra como está, mesmo com erros no XHTML; o reparo chega
   com a etapa 6.
 - Faltam renomear com expressão regular, salvar um arquivo à parte, abrir com outro
   programa e os modelos próprios de arquivo em branco.
-- Salvar ainda não atualiza a data de modificação no OPF, o que chega com os
-  metadados da etapa 4.
+
+## Limites da etapa 4
+
+- O que muda o livro inteiro (sumário, metadados, capa, índice, dividir e juntar)
+  não pode ser desfeito, com a mesma consequência da etapa 3 para o que foi
+  digitado antes.
+- Um capítulo com erro no código não é dividido nem juntado, e o programa diz qual
+  é. O reparo chega com a etapa 6.
+- Ao juntar, vale o começo do primeiro capítulo: os estilos que só os outros usavam
+  deixam de valer, como no Sigil.
+- Os elementos `<link>` e os grupos dos metadados ficam no livro, mas o editor de
+  metadados não os mostra.
+- Quando um EPUB 3 tem também um NCX, os dois sumários mudam juntos. Não há um
+  comando à parte para gerar o NCX e o Guide a partir do Nav.
+- A semântica de um EPUB 3 fica no Nav; em um que não tem Nav, o programa recusa e
+  explica.
+- A capa pode ser uma imagem PNG, JPEG, GIF ou WebP, não um SVG.
+- As entradas do editor de índice são guardadas entre um uso e outro, mas ainda não
+  são as mesmas do Sigil. O Sigil lê o arquivo que o programa novo salva, mas o
+  contrário não vale: ele grava em `.ini`.

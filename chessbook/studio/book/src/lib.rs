@@ -8,28 +8,40 @@
 //! Licensed under the GNU General Public License v3 or later.
 
 mod archive;
+pub mod contents;
 mod create;
+mod escape;
 mod files;
 mod fonts;
 mod import;
+mod index;
 mod kind;
 mod links;
+mod made;
 pub mod markup;
+pub mod metadata;
 mod opf;
 mod package;
 pub mod path;
+mod sections;
+mod semantics;
 pub mod text;
+mod tree;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 pub use archive::OpenError;
-pub use create::Blank;
+pub use create::{Blank, now};
 pub use files::{Refusal, check_folder, check_name, renamed};
 pub use fonts::Hiding;
+pub use index::{Word, mark as mark_for_index};
 pub use kind::{Kind, media_type};
+pub use made::{Page, Titles};
 pub use package::{Item, Package};
+pub use sections::SPLIT_MARKER;
+pub use semantics::Meaning;
 
 pub struct Book {
     files: BTreeMap<String, File>,
@@ -42,6 +54,7 @@ pub struct Book {
     saved: u64,
 }
 
+#[derive(Clone)]
 struct File {
     data: Arc<[u8]>,
     /// The text while it differs from `data`.
@@ -83,8 +96,17 @@ impl Book {
     /// Writes the book beside `target` and only then puts it in its place, so
     /// that a failure leaves the earlier file whole.
     pub fn save(&mut self, target: &Path) -> Result<(), SaveError> {
-        let files = self.packed().map_err(SaveError::Refused)?;
+        let mut files = self.packed().map_err(SaveError::Refused)?;
+        let dated = self.dated();
+        for (path, data) in &mut files {
+            if let Some((_, text)) = dated.as_ref().filter(|(opf, _)| opf == path) {
+                *data = text::encode(text).into();
+            }
+        }
         archive::write(target, &files).map_err(SaveError::Unwritten)?;
+        if let Some((opf, text)) = dated {
+            self.set_text(&opf, &text);
+        }
         for file in self.files.values_mut() {
             if file.edited.is_some() {
                 (file.data, file.edited) = (file.bytes(), None);
@@ -92,6 +114,14 @@ impl Book {
         }
         self.saved = self.revision;
         Ok(())
+    }
+
+    /// The package document with the date of now as the one of the last change,
+    /// if there was a change.
+    fn dated(&self) -> Option<(String, String)> {
+        let opf = self.opf().filter(|_| self.is_modified() && self.problem.is_none())?;
+        let text = metadata::dated(&self.text(opf)?, self.package.is_epub3(), &create::now())?;
+        Some((opf.to_string(), text))
     }
 
     /// The package document, by its path in the book.
@@ -260,6 +290,10 @@ mod tests {
         // Untouched, so with its own line end.
         assert_eq!(&*again.bytes("O/a.xhtml").unwrap(), b"<p>a</p>\r\n");
         assert_eq!(again.text("O/a.xhtml").unwrap(), "<p>a</p>\n");
+        // Which says when, to whoever has the book open as well.
+        let opf = again.text("O/livro.opf").unwrap();
+        assert!(opf.contains("<meta property=\"dcterms:modified\">2"), "{opf}");
+        assert_eq!(book.text("O/livro.opf").unwrap(), opf);
         assert_eq!(again.listing(), book.listing());
     }
 

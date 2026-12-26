@@ -4,6 +4,7 @@
 //! Licensed under the GNU General Public License v3 or later.
 
 mod browser;
+mod dialogs;
 mod editor;
 mod find;
 mod highlight;
@@ -13,7 +14,9 @@ mod pages;
 mod preview;
 mod search;
 mod tab;
+mod tools;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -22,15 +25,17 @@ use eframe::egui::{
     Modal, Modifiers, Panel, Popup, ScrollArea, TextEdit, Ui, ViewportCommand,
     containers::menu::MenuButton,
 };
-use studio_book::{Blank, Book, OpenError, SaveError, markup};
+use studio_book::{Blank, Book, OpenError, Page, SaveError, Word, markup};
 
 use browser::{BOOK, Naming};
+use dialogs::Opened;
 use editor::Cursor;
 use find::{Act, Find, Message, select_all_of};
 use lang::Words;
 use open::{Open, Outcome};
 use pages::Link;
 use preview::{Event, Preview};
+use tools::{TOOLS, Tool};
 
 pub const NAME: &str = "ChessBook Studio";
 
@@ -39,6 +44,8 @@ const PAUSE: Duration = Duration::from_millis(400);
 
 /// What the last searches are stored under.
 const FIND: &str = "find";
+/// And the words of the index.
+const INDEX: &str = "index";
 
 pub struct Studio {
     pub words: Words,
@@ -54,6 +61,10 @@ pub struct Studio {
     find: Find,
     /// The new name of some files, while the user is asked for it.
     naming: Option<Naming>,
+    /// The dialog in front, if there is one.
+    dialog: Option<Opened>,
+    /// What the index looks for.
+    index: Vec<Word>,
     /// The line to go to, while the user is asked for it.
     line: Option<String>,
     /// Whether the editor gets the keyboard once no question is in front.
@@ -72,6 +83,11 @@ pub enum Ask<'a> {
     SaveAs(&'a Path),
     /// One or more files to add to the book.
     Add,
+    /// An image to add to it.
+    Image,
+    /// A file of words for the index.
+    Words,
+    SaveWords,
 }
 
 enum Question {
@@ -90,6 +106,16 @@ enum Question {
     },
     /// Whether to have the chapters in this order.
     Sort(Vec<String>),
+    /// Whether to put chapters together.
+    Merge {
+        files: Vec<String>,
+        text: String,
+    },
+    /// Whether to write over a page there is.
+    Remake {
+        page: Page,
+        text: String,
+    },
 }
 
 #[derive(Clone)]
@@ -117,6 +143,7 @@ enum Command {
     Find,
     Search(Act),
     Files(browser::Act),
+    Tool(Tool),
     Mark,
     GoToLine,
 }
@@ -194,6 +221,8 @@ impl Default for Studio {
             question: None,
             find: Find::default(),
             naming: None,
+            dialog: None,
+            index: Vec::new(),
             line: None,
             back_to_text: false,
             status: String::new(),
@@ -218,6 +247,25 @@ fn ask(words: &Words, ask: Ask) -> Vec<PathBuf> {
         Ask::Add => {
             dialog.set_title(words.get("Add Existing Files...")).pick_files().unwrap_or_default()
         }
+        Ask::Image => dialog
+            .set_title(words.get("Add Cover"))
+            .add_filter(words.get("Images"), &["png", "jpg", "jpeg", "gif", "webp"])
+            .pick_file()
+            .into_iter()
+            .collect(),
+        Ask::Words => dialog
+            .set_title(words.get("Index Editor"))
+            .add_filter("TXT", &["txt"])
+            .pick_file()
+            .into_iter()
+            .collect(),
+        Ask::SaveWords => dialog
+            .set_title(words.get("Index Editor"))
+            .add_filter("TXT", &["txt"])
+            .set_file_name("index.txt")
+            .save_file()
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -234,6 +282,8 @@ impl eframe::App for Studio {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, FIND, &self.find);
+        let words = self.index.iter().map(|word| (&word.pattern, &word.entry));
+        eframe::set_value(storage, INDEX, &words.collect::<Vec<_>>());
     }
 
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
@@ -245,6 +295,8 @@ impl Studio {
     /// Takes back what was stored when the program last closed.
     pub fn restore(&mut self, storage: &dyn eframe::Storage) {
         self.find = eframe::get_value(storage, FIND).unwrap_or_default();
+        let words: Vec<(String, String)> = eframe::get_value(storage, INDEX).unwrap_or_default();
+        self.index = words.into_iter().map(|(pattern, entry)| Word { pattern, entry }).collect();
     }
 
     pub fn book(&self) -> Option<&Book> {
@@ -306,20 +358,24 @@ impl Studio {
         path.unwrap_or_else(|| self.words.get("untitled.epub").into())
     }
 
-    fn save_as(&mut self) -> bool {
+    fn save_as(&mut self, ctx: &Context) -> bool {
         let path = (self.ask)(&self.words, Ask::SaveAs(&self.present_path())).pop();
-        path.is_some_and(|path| self.save_book(Some(path)))
+        path.is_some_and(|path| self.save_book(ctx, Some(path)))
     }
 
     /// Whether the book is now on disk as it is here. One that has no path yet
     /// is asked for it.
-    fn save_book(&mut self, path: Option<PathBuf>) -> bool {
+    fn save_book(&mut self, ctx: &Context, path: Option<PathBuf>) -> bool {
         let Some(open) = &mut self.open else { return true };
-        let Some(path) = path.or_else(|| open.path.clone()) else { return self.save_as() };
+        let Some(path) = path.or_else(|| open.path.clone()) else {
+            return self.save_as(ctx);
+        };
         match open.book.save(&path) {
             Ok(()) => {
                 self.status = self.words.with("Saved: %1", &path.display().to_string());
                 open.path = Some(path);
+                // It has the date of now.
+                open.follow(ctx, &BTreeMap::new());
                 true
             }
             Err(error) => {
@@ -343,11 +399,11 @@ impl Studio {
                 }
             }
             Command::Save => {
-                self.save_book(None);
+                self.save_book(ctx, None);
             }
             Command::SaveAs => {
                 if self.open.is_some() {
-                    self.save_as();
+                    self.save_as(ctx);
                 }
             }
             Command::CloseTab => {
@@ -359,6 +415,7 @@ impl Studio {
             Command::Find => self.open_find(),
             Command::Search(act) => self.search(ctx, act),
             Command::Files(act) => self.manage(ctx, act),
+            Command::Tool(tool) => self.use_tool(ctx, tool),
             _ => self.edit(ctx, command),
         }
         self.settle(ctx);
@@ -488,7 +545,11 @@ impl Studio {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let mut command = None;
-        if self.question.is_none() && self.line.is_none() && self.naming.is_none() {
+        let is_asking = self.question.is_some()
+            || self.line.is_some()
+            || self.naming.is_some()
+            || self.dialog.is_some();
+        if !is_asking {
             command = pressed(&ctx);
             if self.find.shown
                 && !Popup::is_any_open(&ctx)
@@ -553,6 +614,7 @@ impl Studio {
         }
         CentralPanel::default().show(ui, |ui| command = self.source(ui).or(command));
         self.settle(&ctx);
+        self.show_dialog(&ctx);
         self.ask_question(&ctx);
         self.ask_line(&ctx);
         self.ask_name(&ctx);
@@ -603,6 +665,22 @@ impl Studio {
             if let Some(open) = &self.open {
                 MenuButton::new(words.get("Book")).ui(ui, |ui| {
                     chosen = browser::menu(ui, words, open).or(chosen);
+                });
+            }
+            if let Some(open) = &mut self.open {
+                MenuButton::new(words.get("Tools")).ui(ui, |ui| {
+                    let usable: Vec<bool> = TOOLS
+                        .iter()
+                        .map(|entry| match entry.command {
+                            Command::Tool(tool) => tools::can(open, tool),
+                            _ => true,
+                        })
+                        .collect();
+                    let is_usable = |command| {
+                        let place = TOOLS.iter().position(|entry| entry.command == command);
+                        place.is_some_and(|place| usable[place])
+                    };
+                    chosen = show_entries(ui, words, &TOOLS, is_usable).or(chosen);
                 });
             }
             MenuButton::new(words.get("View")).ui(ui, |ui| {
@@ -791,7 +869,9 @@ impl Studio {
         let text = match question {
             Question::Notice(text)
             | Question::Delete { text, .. }
-            | Question::Replace { text, .. } => text.as_str(),
+            | Question::Replace { text, .. }
+            | Question::Merge { text, .. }
+            | Question::Remake { text, .. } => text.as_str(),
             Question::Sort(_) => {
                 self.words.get("Are you sure you want to sort the selected files alphanumerically?")
             }
@@ -805,6 +885,8 @@ impl Studio {
             Question::Delete { .. } => &["Delete", "Cancel"],
             Question::Replace { .. } => &["Replace", "Don't Replace", "Cancel"],
             Question::Sort(_) => &["Sort", "Cancel"],
+            Question::Merge { .. } => &["Merge", "Cancel"],
+            Question::Remake { .. } => &["Replace", "Cancel"],
         };
         let mut pressed = None;
         let modal = Modal::new(Id::unique("question")).show(ctx, |ui| {
@@ -826,7 +908,7 @@ impl Studio {
         match (question, pressed) {
             (Question::Unsaved(next), Some("Don't Save")) => self.go(ctx, next),
             (Question::Unsaved(next), Some("Save")) => {
-                if self.save_book(None) {
+                if self.save_book(ctx, None) {
                     self.go(ctx, next);
                 }
             }
@@ -835,6 +917,14 @@ impl Studio {
                 self.import(ctx, &sources, answer == "Replace");
             }
             (Question::Sort(order), Some("Sort")) => self.reorder(ctx, &order),
+            (Question::Merge { files, .. }, Some("Merge")) => {
+                let done = self.merge(ctx, &files);
+                self.question = done.err().map(Question::Notice);
+            }
+            (Question::Remake { page, .. }, Some("Replace")) => {
+                let done = self.make_page(ctx, page);
+                self.question = done.err().map(Question::Notice);
+            }
             _ => {}
         }
         ctx.request_repaint();
@@ -843,7 +933,7 @@ impl Studio {
 
 /// The command whose keys were just pressed.
 fn pressed(ctx: &Context) -> Option<Command> {
-    let entries = || FILE.iter().chain(&EDIT).chain(&SEARCH).chain(&BOOK);
+    let entries = || FILE.iter().chain(&EDIT).chain(&SEARCH).chain(&BOOK).chain(&TOOLS);
     let find = |longer: bool| {
         entries().filter(|entry| !entry.command.is_of_the_field()).find(|entry| {
             entry.keys.is_some_and(|keys| {

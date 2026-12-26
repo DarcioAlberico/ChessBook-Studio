@@ -13,6 +13,7 @@ use eframe::egui::{
 };
 use studio_book::{Book, Hiding, Kind, Refusal, check_folder, path, renamed};
 
+use crate::dialogs::{Meaning, Opened};
 use crate::lang::Words;
 use crate::open::Open;
 use crate::{Ask, Command, Entry, Question, Studio, entry, plain, select_all_of, show_entries};
@@ -30,13 +31,16 @@ pub enum Act {
     Sort,
     SelectAll,
     Hide(Option<Hiding>),
+    Merge,
+    Meaning,
+    CoverImage,
     Delete,
 }
 
 const CTRL_SHIFT: Modifiers = crate::CTRL_SHIFT;
 const CTRL_ALT: Modifiers = crate::CTRL_ALT;
 
-pub const BOOK: [Entry; 13] = [
+pub const BOOK: [Entry; 16] = [
     plain("Add Blank HTML File", Command::Files(Act::AddBlank(Kind::Chapter))),
     plain("Add Blank Stylesheet", Command::Files(Act::AddBlank(Kind::Style))),
     plain("Add Blank Javascript", Command::Files(Act::AddBlank(Kind::Script))),
@@ -49,6 +53,9 @@ pub const BOOK: [Entry; 13] = [
     plain("Move Down", Command::Files(Act::Down)),
     plain("Sort", Command::Files(Act::Sort)),
     plain("Select All", Command::Files(Act::SelectAll)),
+    entry("Merge", Command::Files(Act::Merge), crate::CTRL, Key::M),
+    plain("Add Semantics...", Command::Files(Act::Meaning)),
+    plain("Cover Image", Command::Files(Act::CoverImage)),
     entry("Delete", Command::Files(Act::Delete), Modifiers::NONE, Key::Delete),
 ];
 
@@ -98,6 +105,13 @@ fn can(book: &Book, files: &[String], act: Act) -> bool {
         Act::Rename | Act::Move => all(&|it| !book.is_fixed(it)),
         Act::Delete => all(&|it| !book.is_fixed(it) && book.opf() != Some(it)),
         Act::Up | Act::Down => all(&|it| book.package().spine.iter().any(|entry| entry == it)),
+        Act::Merge => can(book, files, Act::Up),
+        Act::Meaning => all(&is_chapter),
+        Act::CoverImage => {
+            files.len() == 1
+                && all(&|it| matches!(book.kind(it), Kind::Image | Kind::Drawing))
+                && book.package().item(&files[0]).is_some()
+        }
         Act::Sort => files.len() > 1 && can(book, files, Act::Up),
         Act::SelectAll => !files.is_empty(),
         Act::Hide(_) => all(&|it| book.kind(it) == Kind::Font),
@@ -272,6 +286,24 @@ impl Studio {
                 let done = open.change(ctx, &BTreeMap::new(), |book| {
                     files.iter().try_for_each(|path| book.hide(path, hiding))
                 });
+                self.explain(done);
+            }
+            Act::Merge => match open.book.to_merge(&files) {
+                Ok(files) => {
+                    let text = format!("{}\n{}", self.words.get(MERGE), list(&files));
+                    self.question = Some(Question::Merge { files, text });
+                }
+                Err(refusal) => self.explain(Err(refusal)),
+            },
+            Act::Meaning => {
+                self.dialog = Some(Opened::new(Meaning::new(&open.book, files)));
+            }
+            Act::CoverImage => {
+                let done =
+                    open.change(ctx, &BTreeMap::new(), |book| book.set_cover_image(&files[0]));
+                if done.is_ok() {
+                    self.status = self.words.with("Cover image: %1", path::name(&files[0]));
+                }
                 self.explain(done);
             }
             Act::Delete => match open.book.check_removal(&files) {
@@ -467,6 +499,8 @@ fn open_if_asked(ui: &Ui, group: Id) {
 
 const DELETE: &str =
     "Are you sure you want to delete the files listed below?\nThis action cannot be reversed.";
+const MERGE: &str =
+    "Are you sure you want to merge the selected files?\nThis action cannot be reversed.";
 const REPLACE: &str = "The book already has these files. Do you want to replace them?";
 
 fn list(files: &[impl AsRef<str>]) -> String {

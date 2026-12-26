@@ -24,7 +24,7 @@
 - O `.epub` gravado não leva mais a data de gravação dentro dele: o mesmo livro
   gera sempre o mesmo arquivo.
 
-### Interface nova em Rust (três primeiras etapas)
+### Interface nova em Rust (quatro primeiras etapas)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
@@ -43,6 +43,13 @@
 - Livro novo em EPUB 3 ou EPUB 2.
 - Fontes ocultadas aparecem na página, e dá para ocultar uma fonte pelo método da
   Adobe ou do IDPF.
+- Menu *Ferramentas*: editor de metadados, sumário gerado dos títulos ou editado
+  entrada por entrada, página HTML do sumário, capa, índice, e dividir um capítulo
+  no cursor ou nos marcadores.
+- Menu *Livro*: juntar capítulos, com os links seguindo para o lugar novo, dizer o
+  que cada capítulo é (semântica) e escolher a imagem de capa.
+- Salvar atualiza a data de modificação do livro, e excluir um capítulo o tira
+  também do sumário.
 
 ### Travadas ao abrir e ao fechar
 

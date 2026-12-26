@@ -34,6 +34,25 @@ const EMPTY: [&str; 13] = [
     "wbr",
 ];
 
+pub(crate) fn is_empty(name: &str) -> bool {
+    EMPTY.contains(&name)
+}
+
+/// Whether an attribute names other elements by their ids.
+pub(crate) fn is_reference(attribute: &str) -> bool {
+    matches!(
+        attribute,
+        "for"
+            | "headers"
+            | "aria-labelledby"
+            | "aria-describedby"
+            | "aria-controls"
+            | "aria-owns"
+            | "aria-details"
+            | "aria-flowto"
+    )
+}
+
 /// The whole of `text` in order, without gaps.
 pub fn parts(text: &str) -> impl Iterator<Item = Part<'_>> {
     let mut at = 0;

@@ -106,7 +106,9 @@ impl Open {
         Ok(done)
     }
 
-    fn follow(&mut self, ctx: &Context, moves: &BTreeMap<String, String>) {
+    /// Has what is open follow the files of the book, which are what they are
+    /// now.
+    pub fn follow(&mut self, ctx: &Context, moves: &BTreeMap<String, String>) {
         let book = &self.book;
         let now = |path: String| {
             Some(moves.get(&path).cloned().unwrap_or(path)).filter(|path| book.contains(path))

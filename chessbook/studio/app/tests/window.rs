@@ -131,6 +131,16 @@ fn choose(window: &mut Window, present: &str, choice: &str) {
     click(window, choice);
 }
 
+/// Chooses the last with this name, in a list it may not be in sight in.
+fn choose_far(window: &mut Window, present: &str, choice: &str) {
+    let mut lists = window.get_all_by_role(Role::ComboBox);
+    lists.find(|node| node.value().as_deref() == Some(present)).unwrap().click();
+    drop(lists);
+    window.run();
+    window.get_all_by_label(choice).last().unwrap().click_accesskit();
+    window.run();
+}
+
 /// Has the file dialogs answer `path`.
 fn answer(window: &mut Window, path: &Path) {
     let path = path.to_path_buf();
@@ -550,7 +560,16 @@ fn name(window: &mut Window, label: &str, text: &str) {
 
 /// Chooses in the menu of the files.
 fn command(window: &mut Window, label: &str) {
-    click(window, "Book");
+    choose_in(window, "Book", label);
+}
+
+/// Chooses in the menu of what is done to the whole book.
+fn tool(window: &mut Window, label: &str) {
+    choose_in(window, "Tools", label);
+}
+
+fn choose_in(window: &mut Window, menu: &str, label: &str) {
+    click(window, menu);
     let entries: Vec<_> = window.get_all_by_role(Role::Button).collect();
     let starts = |node: &&egui_kittest::Node| {
         node.accesskit_node().label().is_some_and(|name| name.starts_with(label))
@@ -772,4 +791,238 @@ fn a_search_keeps_to_the_selected_files() {
     button(&mut window, "Find Next");
     button(&mut window, "Count All");
     window.get_by_label("Matches found: 3");
+}
+
+/// A window with a new book whose first chapter has this body.
+fn new_book(body: &str) -> Window {
+    let mut window = window(None);
+    press(&mut window, CTRL, Key::N);
+    fill(&mut window, body);
+    window
+}
+
+const FIRST: &str = "OEBPS/Text/Section0001.xhtml";
+const SECOND: &str = "OEBPS/Text/Section0002.xhtml";
+
+/// Has the open file be a chapter with this body.
+fn fill(window: &mut Window, body: &str) {
+    window.get_by_role(Role::MultilineTextInput).focus();
+    window.run();
+    press(window, CTRL, Key::A);
+    let page = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title></title></head><body>";
+    window.event(Event::Text(format!("{page}{body}</body></html>")));
+    window.run();
+}
+
+/// Writes over a field that has this name, the `place`th of them.
+fn set(window: &mut Window, label: &str, place: usize, text: &str) {
+    let fields = window.get_all_by_role_and_label(Role::TextInput, label);
+    fields.into_iter().nth(place).unwrap().focus();
+    window.run();
+    press(window, CTRL, Key::A);
+    window.event(Event::Text(text.into()));
+    window.run();
+}
+
+/// The entries of the table of contents, with a dot for each level they are
+/// under.
+fn contents(window: &Window) -> Vec<String> {
+    fn say(entries: &[studio_book::contents::Entry], under: &str, said: &mut Vec<String>) {
+        for entry in entries {
+            said.push(format!("{under}{}", entry.title));
+            say(&entry.children, &format!("{under}."), said);
+        }
+    }
+    let mut said = Vec::new();
+    say(&window.state().book().unwrap().contents(), "", &mut said);
+    said
+}
+
+#[test]
+fn the_contents_are_made_of_the_headings_the_user_wants() {
+    let mut window = new_book("<h1>Um</h1><h2>Dois</h2><h3>Tr\u{ea}s</h3>");
+    press(&mut window, CTRL, Key::T);
+    choose(&mut window, "Up to level 3", "Up to level 2");
+    set(&mut window, "TOC Entry", 1, "Segundo");
+    button(&mut window, "OK");
+    assert_eq!(contents(&window), ["Um", ".Segundo"]);
+    window.get_by_label("Table Of Contents generated.");
+    assert!(text(&window, FIRST).contains("title=\"Segundo\""));
+    // The editor has the chapter as it is now.
+    let shown = window.get_by_role(Role::MultilineTextInput).value().unwrap();
+    assert_eq!(shown, text(&window, FIRST));
+}
+
+#[test]
+fn the_contents_are_edited_entry_by_entry() {
+    let mut window = new_book("<h1>Um</h1><h1 id='x'>Dois</h1>");
+    press(&mut window, CTRL, Key::T);
+    button(&mut window, "OK");
+    tool(&mut window, "Edit Table Of Contents...");
+    button(&mut window, "Dois");
+    button(&mut window, "Move Right");
+    button(&mut window, "Add Below");
+    set(&mut window, "TOC Entry", 0, "Outro");
+    choose_far(&mut window, "", "Section0001.xhtml");
+    choose(&mut window, "(top of the file)", "x");
+    button(&mut window, "OK");
+    assert_eq!(contents(&window), ["Um", ".Dois", ".Outro"]);
+    let entries = window.state().book().unwrap().contents();
+    let target = entries[0].children[1].target.clone().unwrap();
+    assert_eq!((target.path.as_str(), target.id.as_str()), (FIRST, "x"));
+    // Nothing is done when the user gives up.
+    tool(&mut window, "Edit Table Of Contents...");
+    button(&mut window, "Delete");
+    button(&mut window, "Cancel");
+    assert_eq!(contents(&window).len(), 3);
+}
+
+#[test]
+fn the_metadata_are_changed_in_their_dialog() {
+    let mut window = new_book("<p>a</p>");
+    press(&mut window, NONE, Key::F8);
+    set(&mut window, "Title", 0, "Meu sistema");
+    click(&mut window, "Add Metadata");
+    click(&mut window, "Author");
+    set(&mut window, "Creator", 0, "Nimzowitsch");
+    choose_far(&mut window, "Author", "Translator");
+    click(&mut window, "Add Property");
+    click(&mut window, "File As");
+    set(&mut window, "File As", 0, "N");
+    button(&mut window, "OK");
+    let entries = window.state().book().unwrap().metadata().unwrap();
+    let of = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap();
+    assert_eq!(of("dc:title").value, "Meu sistema");
+    let author = of("dc:creator");
+    let details: Vec<_> =
+        author.details.iter().map(|it| (it.name.as_str(), it.value.as_str())).collect();
+    assert_eq!(author.value, "Nimzowitsch");
+    assert!(details[0].0 == "id" && author.details.len() == 4);
+    assert_eq!(details[1..], [("role", "trl"), ("scheme", "marc:relators"), ("file-as", "N")]);
+    window.get_by_label("Metadata edited.");
+}
+
+#[test]
+fn a_chapter_is_cut_at_the_cursor_and_put_together_again() {
+    let mut window = new_book("<p>um</p><p>dois</p>");
+    let whole = text(&window, FIRST);
+    look_for(&mut window, "<p>dois", "");
+    press(&mut window, CTRL, Key::G);
+    press(&mut window, NONE, Key::Escape);
+    press(&mut window, NONE, Key::ArrowLeft);
+    press(&mut window, CTRL, Key::Enter);
+    assert_eq!(spine(&window)[..2], [FIRST, SECOND]);
+    assert!(text(&window, FIRST).contains("<p>um</p>") && !text(&window, FIRST).contains("dois"));
+    let shown = window.get_by_role(Role::MultilineTextInput).value().unwrap();
+    assert!(shown.contains("<p>dois</p>") && !shown.contains("um"));
+    press(&mut window, CTRL, Key::M);
+    assert_eq!(spine(&window).len(), 3);
+    button(&mut window, "Merge");
+    assert_eq!(spine(&window).len(), 2);
+    // What a link to the second chapter now leads to is the only thing new.
+    let squeezed =
+        |text: &str| text.replace(" id=\"section1\"", "").split_whitespace().collect::<String>();
+    assert_eq!(squeezed(&text(&window, FIRST)), squeezed(&whole));
+    // It has nothing before it to be put with.
+    press(&mut window, CTRL, Key::M);
+    window.get_by_label_contains("there is no previous resource");
+}
+
+#[test]
+fn a_chapter_is_cut_at_its_markers() {
+    let mut window = new_book("<p>um</p><p>dois</p>");
+    press(&mut window, NONE, Key::F6);
+    window.get_by_label("There are no split markers in the chapters.");
+    button(&mut window, "Close");
+    look_for(&mut window, "<p>dois", "");
+    press(&mut window, CTRL, Key::G);
+    press(&mut window, NONE, Key::Escape);
+    press(&mut window, NONE, Key::ArrowLeft);
+    press(&mut window, CTRL | SHIFT, Key::Enter);
+    assert!(text(&window, FIRST).contains("<hr class=\"sigil_split_marker\" /><p>dois"));
+    press(&mut window, NONE, Key::F6);
+    window.get_by_label("Files added: 1");
+    assert!(text(&window, SECOND).contains("<p>dois</p>"));
+    assert!(!text(&window, SECOND).contains("sigil_split_marker"));
+}
+
+#[test]
+fn the_index_has_what_is_marked_and_what_is_looked_for() {
+    let mut window = new_book("<p>torre e bispo</p>");
+    tool(&mut window, "Create Index");
+    window.get_by_label_contains("No text of the book");
+    button(&mut window, "Close");
+    look_for(&mut window, "torre", "");
+    press(&mut window, CTRL, Key::G);
+    press(&mut window, NONE, Key::Escape);
+    press(&mut window, CTRL | SHIFT, Key::X);
+    window.event(Event::Text("Pe\u{e7}as/Torre".into()));
+    window.run();
+    button(&mut window, "OK");
+    assert!(text(&window, FIRST).contains("title=\"Pe\u{e7}as/Torre\">torre</a> e bispo"));
+    press(&mut window, CTRL_ALT, Key::I);
+    button(&mut window, "Add Entry");
+    set(&mut window, "Text to Include", 0, "bisp(");
+    button(&mut window, "OK");
+    window.get_by_label_contains("Error in the regular expression");
+    set(&mut window, "Text to Include", 0, "bisp.");
+    button(&mut window, "OK");
+    tool(&mut window, "Create Index");
+    let made = window.get_by_role(Role::MultilineTextInput).value().unwrap();
+    assert!(made.contains("Torre") && made.contains("bisp."), "{made}");
+    // Another is made only once that is confirmed.
+    tool(&mut window, "Create Index");
+    button(&mut window, "Replace");
+    assert_eq!(spine(&window).len(), 3);
+}
+
+#[test]
+fn a_file_is_told_what_it_is() {
+    let mut window = new_book("<p>a</p>");
+    pick(&mut window, "Section0001.xhtml", NONE);
+    command(&mut window, "Add Semantics...");
+    window.get_by_role_and_label(Role::RadioButton, "Bibliography").click();
+    window.run();
+    button(&mut window, "OK");
+    let meaning = |window: &Window| window.state().book().unwrap().meaning_of(FIRST);
+    assert_eq!(meaning(&window).as_deref(), Some("bibliography"));
+    command(&mut window, "Add Semantics...");
+    window.get_by_role_and_label(Role::RadioButton, "None").click();
+    window.run();
+    button(&mut window, "OK");
+    assert_eq!(meaning(&window), None);
+}
+
+#[test]
+fn a_cover_is_made_of_an_image_on_disk() {
+    let mut window = new_book("<p>a</p>");
+    let file = std::env::temp_dir().join(format!("studio-{}-capa.png", std::process::id()));
+    image::RgbImage::new(30, 40).save(&file).unwrap();
+    tool(&mut window, "Add Cover...");
+    button(&mut window, "OK");
+    window.get_by_label("Choose an image first.");
+    answer(&mut window, &file);
+    button(&mut window, "Other File...");
+    std::fs::remove_file(&file).unwrap();
+    window.get_by_label("30 \u{d7} 40");
+    button(&mut window, "OK");
+    let book = window.state().book().unwrap();
+    assert!(book.cover_image().unwrap().ends_with("capa.png"));
+    let page = spine(&window)[0].clone();
+    assert!(page.ends_with("cover.xhtml") && text(&window, &page).contains("0 0 30 40"));
+}
+
+#[test]
+fn a_book_that_was_saved_shows_its_new_date() {
+    let sample = Sample::new("data");
+    let mut window = window(None);
+    press(&mut window, CTRL, Key::N);
+    click(&mut window, "Misc (2)");
+    click(&mut window, "content.opf");
+    write(&mut window, " ");
+    answer(&mut window, &sample.0);
+    press(&mut window, CTRL, Key::S);
+    let shown = window.get_by_role(Role::MultilineTextInput).value().unwrap();
+    assert_eq!(shown, sample.text("OEBPS/content.opf"));
+    assert!(!is_modified(&window));
 }

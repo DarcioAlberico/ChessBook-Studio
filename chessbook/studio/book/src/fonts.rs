@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 
 use sha1::{Digest, Sha1};
 
+use crate::escape::escape;
 use crate::package::{Package, elements, parse};
-use crate::{opf, path};
+use crate::path;
 
 /// How a font is hidden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,7 +97,7 @@ pub(crate) fn write(hidden: &BTreeMap<String, Hiding>) -> String {
              <enc:CipherData>\n      <enc:CipherReference URI=\"{}\"/>\n    </enc:CipherData>\n  \
              </enc:EncryptedData>\n",
             hiding.algorithm(),
-            opf::escape(&path::encode(path)),
+            escape(&path::encode(path)),
         ));
     }
     source.push_str("</encryption>\n");

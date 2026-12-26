@@ -4368,6 +4368,7 @@ name = "studio-book"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "fancy-regex",
  "roxmltree",
  "sha1",
  "sigil-chess-io",

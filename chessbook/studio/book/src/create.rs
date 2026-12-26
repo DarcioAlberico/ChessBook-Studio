@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::opf::escape;
+use crate::escape::escape;
 use crate::{Book, files};
 
 /// What a new book says before its author says anything.
@@ -33,7 +33,10 @@ impl Book {
             files.push(("OEBPS/Text/Section0001.xhtml", files::BLANK_CHAPTER_3.into()));
         } else {
             files.push(("OEBPS/content.opf", blank.opf2(&uuid)));
-            files.push(("OEBPS/toc.ncx", blank.ncx(&uuid)));
+            files.push((
+                "OEBPS/toc.ncx",
+                ncx(&format!("urn:uuid:{uuid}"), blank.title, blank.start),
+            ));
             files.push(("OEBPS/Text/Section0001.xhtml", files::BLANK_CHAPTER_2.into()));
         }
         let files: BTreeMap<String, Vec<u8>> =
@@ -132,16 +135,18 @@ impl Blank<'_> {
 "##
         )
     }
+}
 
-    fn ncx(&self, uuid: &str) -> String {
-        let (title, start) = (escape(self.title), escape(self.start));
-        format!(
-            r#"<?xml version="1.0" encoding="utf-8"?>
+/// The NCX of a book whose one chapter is where `create` puts it.
+pub(crate) fn ncx(identifier: &str, title: &str, start: &str) -> String {
+    let [identifier, title, start] = [identifier, title, start].map(escape);
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN"
    "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
   <head>
-    <meta name="dtb:uid" content="urn:uuid:{uuid}"/>
+    <meta name="dtb:uid" content="{identifier}"/>
     <meta name="dtb:depth" content="1"/>
     <meta name="dtb:totalPageCount" content="0"/>
     <meta name="dtb:maxPageNumber" content="0"/>
@@ -159,12 +164,11 @@ impl Blank<'_> {
   </navMap>
 </ncx>
 "#
-        )
-    }
+    )
 }
 
 /// The present moment as `2026-12-26T09:30:00Z`.
-fn now() -> String {
+pub fn now() -> String {
     let now = OffsetDateTime::now_utc();
     let (year, month, day) = now.to_calendar_date();
     let (hour, minute, second) = now.to_hms();

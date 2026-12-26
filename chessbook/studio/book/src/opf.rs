@@ -5,8 +5,10 @@ use std::ops::Range;
 
 use roxmltree::Node;
 
+use crate::escape::escape;
 use crate::links::splice;
 use crate::package::{elements, parse};
+use crate::tree::{Element, Tree};
 
 type Change = (Range<usize>, String);
 
@@ -150,6 +152,49 @@ pub(crate) fn identify(source: &str, uuid: &str) -> Result<Option<String>, Strin
     Ok(Some(splice(source, vec![(at..at, text)])))
 }
 
+/// The id of the image on the cover, as an EPUB 2 says it.
+pub(crate) fn cover(tree: &Tree) -> Option<String> {
+    tree.value(cover_meta(tree)?, "content")
+}
+
+fn cover_meta<'t, 'a>(tree: &'t Tree<'a>) -> Option<&'t Element<'a>> {
+    let is_it = |it: &&Element| it.name == "meta" && tree.written(it, "name") == Some("cover");
+    tree.elements.iter().find(is_it)
+}
+
+/// Says which image is on the cover, unless there is no place to say it.
+pub(crate) fn set_cover(source: &str, id: &str) -> Option<String> {
+    let tree = Tree::xml(source);
+    let change = match cover_meta(&tree) {
+        Some(meta) => tree.set(meta, "content", Some(id)),
+        None => {
+            let metadata = tree.find("metadata")?;
+            let space = match tree.children(metadata).last() {
+                Some(last) => tree.space(last).to_string(),
+                None => format!("{}  ", tree.space(metadata)),
+            };
+            let (prefix, id) = (metadata.prefix, escape(id));
+            let meta = format!("{space}<{prefix}meta name=\"cover\" content=\"{id}\"/>");
+            Some(tree.append(metadata, &meta))
+        }
+    };
+    Some(splice(source, change.into_iter().collect()))
+}
+
+/// Gives each file of the list the properties `new` makes of its id and the ones
+/// it has.
+pub(crate) fn set_properties(source: &str, new: impl Fn(&str, &str) -> String) -> String {
+    let tree = Tree::xml(source);
+    let items = tree.elements.iter().filter(|element| element.name == "item");
+    let changes = items.filter_map(|item| {
+        let present = tree.value(item, "properties").unwrap_or_default();
+        let new = new(&tree.id(item)?, &present);
+        let words = (!new.is_empty()).then_some(new.as_str());
+        if new == present { None } else { tree.set(item, "properties", words) }
+    });
+    splice(source, changes.collect())
+}
+
 /// `range` and the space before it.
 pub(crate) fn with_space(source: &str, range: Range<usize>) -> Range<usize> {
     space_before(source, range.start)..range.end
@@ -157,10 +202,6 @@ pub(crate) fn with_space(source: &str, range: Range<usize>) -> Range<usize> {
 
 fn space_before(source: &str, at: usize) -> usize {
     source[..at].trim_end().len()
-}
-
-pub(crate) fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 /// Puts elements in `parent`, after the child whose attribute is as `after`

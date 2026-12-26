@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::escape::escape;
 use crate::fonts::{self, Hiding};
 use crate::links::{self, Language, redirect, splice};
 use crate::opf::{self, Listed};
@@ -27,6 +28,20 @@ pub enum Refusal {
     Contents,
     Navigation,
     LastChapter,
+    /// The mistakes in a file leave no way to know where to write.
+    Broken(String),
+    /// An EPUB 3 without the file that would say it.
+    NoNavigation,
+    /// The navigation is of the whole book, and one file.
+    NavigationCut,
+    /// There is no cutting a file here.
+    Position,
+    /// There is nothing to put a chapter together with.
+    Alone,
+    /// The package document says nothing of the file.
+    Unlisted(String),
+    /// A regular expression is wrong, and how.
+    Pattern(String),
     /// The package document cannot be read, and why.
     Package(String),
     /// The book has no identifier to hide its fonts with.
@@ -49,6 +64,15 @@ impl Refusal {
             Refusal::LastChapter => {
                 "You cannot remove all html files.\nThere always has to be at least one."
             }
+            Refusal::Broken(_) => "Correct the mistakes in the code of %1 first.",
+            Refusal::NoNavigation => "The book has no Nav document.",
+            Refusal::NavigationCut => "The Nav document cannot be split or merged.",
+            Refusal::Position => "File cannot be split at this position.",
+            Refusal::Alone => {
+                "One resource selected and there is no previous resource to merge into."
+            }
+            Refusal::Unlisted(_) => "The package document (OPF) does not have the file %1.",
+            Refusal::Pattern(_) => "Error in the regular expression: %1",
             Refusal::Package(_) => "Correct the package document (OPF) first: %1",
             Refusal::Identifier => "The book has no identifier to hide its fonts with.",
             Refusal::Outside(_) => "The file cannot be added: %1",
@@ -61,6 +85,9 @@ impl Refusal {
             Refusal::Taken(value)
             | Refusal::Folder(value)
             | Refusal::Fixed(value)
+            | Refusal::Broken(value)
+            | Refusal::Unlisted(value)
+            | Refusal::Pattern(value)
             | Refusal::Package(value)
             | Refusal::Outside(value) => value.clone(),
             _ => String::new(),
@@ -159,7 +186,7 @@ impl Book {
                 None
             } else if path == CONTAINER {
                 // It is no address.
-                Some(opf::escape(now))
+                Some(escape(now))
             } else if address.starts_with('/') {
                 Some(format!("/{}", path::encode(now)))
             } else {
@@ -170,13 +197,13 @@ impl Book {
 
     /// Where a link in `folder` leads. Some books escape the name in the archive
     /// as well.
-    fn target(&self, folder: &str, address: &str) -> Option<String> {
+    pub(crate) fn target(&self, folder: &str, address: &str) -> Option<String> {
         let raw = format!("{folder}{address}");
         if self.contains(&raw) { Some(raw) } else { path::resolve(folder, address) }
     }
 
     /// How the links of a file are written, if it may have any.
-    fn language(&self, path: &str) -> Option<Language> {
+    pub(crate) fn language(&self, path: &str) -> Option<Language> {
         match self.kind(path) {
             Kind::Style => Some(Language::Css),
             Kind::Chapter | Kind::Drawing | Kind::Package | Kind::Contents => {
@@ -187,12 +214,14 @@ impl Book {
         }
     }
 
-    /// The other files with a link to one of `paths`, but for the package
-    /// document.
+    /// The other files with a link to one of `paths`, but for the ones that
+    /// [`Book::remove`] clears of them.
     pub fn linking_to(&self, paths: &[String]) -> Vec<&str> {
         let is_other = |path: &&str| {
             !paths.iter().any(|it| it == path)
                 && self.opf() != Some(path)
+                && self.package.nav() != Some(path)
+                && self.kind(path) != Kind::Contents
                 && !path.starts_with("META-INF/")
         };
         let links = |path: &&str| {
@@ -297,10 +326,16 @@ impl Book {
         Ok(())
     }
 
-    /// Takes files out, and with them what the package document and the
-    /// landmarks say of them. Other links to them stay, leading nowhere.
+    /// Takes files out, and with them what the package document, the table of
+    /// contents and the landmarks say of them. Other links to them stay, leading
+    /// nowhere.
     pub fn remove(&mut self, paths: &[String]) -> Result<(), Refusal> {
         self.check_removal(paths)?;
+        self.whole(|book| book.take_out(paths))
+    }
+
+    fn take_out(&mut self, paths: &[String]) -> Result<(), Refusal> {
+        let contents = self.contents_without(paths);
         let items = self.package.items.iter().filter(|item| paths.contains(&item.path));
         let ids: HashSet<&str> = items.map(|item| item.id.as_str()).collect();
         let is_lost = |folder: &str, address: &str| {
@@ -324,6 +359,9 @@ impl Book {
             self.hidden.remove(path);
         }
         self.touch();
+        if let Some(contents) = contents {
+            self.set_contents(&contents, "")?;
+        }
         Ok(())
     }
 
@@ -478,27 +516,27 @@ impl Book {
         folders
     }
 
-    fn check_package(&self) -> Result<(), Refusal> {
+    pub(crate) fn check_package(&self) -> Result<(), Refusal> {
         self.problem().map_or(Ok(()), |problem| Err(Refusal::Package(problem.into())))
     }
 
-    fn opf_text(&self) -> String {
+    pub(crate) fn opf_text(&self) -> String {
         self.opf().and_then(|opf| self.text(opf)).unwrap_or_default()
     }
 
-    fn write_opf(&mut self, source: String) {
+    pub(crate) fn write_opf(&mut self, source: String) {
         if let Some(opf) = self.opf.clone() {
             self.write_text(&opf, source);
         }
     }
 
-    fn write_text(&mut self, path: &str, text: String) {
+    pub(crate) fn write_text(&mut self, path: &str, text: String) {
         if let Some(file) = self.files.get_mut(path) {
             file.edited = Some(text);
         }
     }
 
-    fn touch(&mut self) {
+    pub(crate) fn touch(&mut self) {
         self.revision += 1;
         self.read_package();
     }
@@ -799,7 +837,7 @@ mod tests {
     fn a_file_is_taken_out_with_what_is_said_of_it() {
         let mut book = book();
         let gone = ["O/Texto/b b.xhtml".to_string(), "O/Fig/f.png".into()];
-        assert_eq!(book.linking_to(&gone), ["O/Texto/a.xhtml", "O/e.css", "O/nav.xhtml"]);
+        assert_eq!(book.linking_to(&gone), ["O/Texto/a.xhtml", "O/e.css"]);
         book.remove(&gone).unwrap();
         assert_eq!(book.package().spine, ["O/Texto/a.xhtml"]);
         assert!(
