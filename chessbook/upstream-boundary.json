@@ -3,6 +3,7 @@
   "exact_files": [
     ".gitattributes",
     ".github/workflows/appimg_python3_gather.py",
+    ".github/workflows/build_appimage.yml",
     ".github/workflows/requirements.txt",
     ".github/workflows/win-build.yml",
     ".gitignore",
