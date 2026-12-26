@@ -1,13 +1,11 @@
 //! The `translate.*` calls.
 
-use super::attempts::{self, Failure, Next, Spent};
 use super::document::{Document, Rendering, markup_problem};
 use super::glossary::{self, Kind, Rule, rules_from};
 use super::markup::Tree;
 use super::run::{self, Host, Options, Outcome};
-use super::service::{self, Cooldown, Pacer, Request, Service};
+use super::service::{self, Pacer, Service};
 use super::{comment, glossary_file, language, notation, protect, qa, sentinel};
-use crate::api::bytes_value;
 use crate::core::game::Game;
 use crate::error::Error;
 use crate::json::{Get, Value, json};
@@ -162,12 +160,6 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value, Error>> {
         "retry_delay" => {
             json!(service::retry_delay(args.integer("attempt", 1), args.field("status").as_i64()))
         }
-        "cooldown" => {
-            let cooldown = if args.flag("keyed") { Cooldown::KEYED } else { Cooldown::FREE };
-            let (count, used) = (args.integer("count", 1), args.number("used", 0.0));
-            json!(cooldown.wait(count, used, &args.text("retry_after")))
-        }
-        "after_failure" => after_failure(args),
         "language_names" => service::LANGUAGE_NAMES
             .iter()
             .map(|(code, name)| (code.to_string(), json!(name)))
@@ -175,29 +167,10 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value, Error>> {
         "language_name" => json!(service::language_name(&text())),
         "glossary_hint" => json!(service::glossary_hint(&target, size("limit"))),
         "system_prompt" => json!(service::system_prompt(&source, &target)),
-        "to_model_placeholders" => json!(service::to_model_placeholders(&text())),
-        "from_model_placeholders" => json!(service::from_model_placeholders(&text())),
-        "deepl_url" => json!(service::deepl_url(&args.text("key"))),
+        "service_url" => {
+            json!(Service::from_name(&args.text("service")).url(&args.text("key")))
+        }
         "deepl_language" => json!(service::deepl_language(&text(), args.flag("is_target"))),
-        "request" => {
-            let service = Service::from_name(&args.text("service"));
-            request(service.request(&text(), &source, &target, &args.text("key")))
-        }
-        "chat_request" => request(service::chat_request(
-            &args.text("url"),
-            &args.text("model"),
-            &args.text("system"),
-            &text(),
-            args.integer("attempt", 1),
-        )),
-        "read_answer" => {
-            let payload = args.field("payload");
-            let answer = match args.text("service").as_str() {
-                "ollama" => service::read_chat(payload),
-                name => Service::from_name(name).read(payload.clone()),
-            };
-            return Some(answer.map(Value::from));
-        }
         "default_config" => service::default_config(),
         "merge_config" => service::merge_config(args.field("loaded")),
         "available_providers" => {
@@ -222,12 +195,6 @@ fn game(args: &Value) -> Game {
     Game::from_value(args.field("game"))
 }
 
-fn request(request: Request) -> Value {
-    let headers: Value =
-        request.headers.into_iter().map(|(name, value)| (name.to_string(), json!(value))).collect();
-    json!({"url": request.url, "headers": headers, "data": bytes_value(&request.body)})
-}
-
 /// The pacer's state after one more answer.
 fn pace(args: &Value) -> Value {
     let mut pacer = Pacer {
@@ -245,30 +212,4 @@ fn pace(args: &Value) -> Value {
         "clean_run": pacer.clean_run,
         "rate_limited": pacer.rate_limited,
     })
-}
-
-/// What to do about a request without an answer: `error` to give up, else the
-/// seconds of a `cooldown`, else a retry.
-fn after_failure(args: &Value) -> Value {
-    let failure = if !args.field("network").is_null() {
-        Failure::Network(args.text("network"))
-    } else if let Some(status) = args.field("status").as_i64() {
-        Failure::Status(status, args.text("retry_after"))
-    } else {
-        Failure::Malformed(args.text("malformed"))
-    };
-    let spent = Spent {
-        attempts: args.integer("attempts", 1),
-        cooldowns: args.integer("cooldowns", 1),
-        rate_limited: args.integer("rate_limited", 1),
-        cooldown_used: args.number("cooldown_used", 0.0),
-    };
-    let service = Service::from_name(&args.text("service"));
-    let (log, next) = attempts::after_failure(service, &failure, spent);
-    let (error, cooldown) = match next {
-        Next::GiveUp(reason) => (Some(reason), None),
-        Next::CoolDown(seconds) => (None, Some(seconds)),
-        Next::Retry => (None, None),
-    };
-    json!({"log": log, "error": error, "cooldown": cooldown})
 }

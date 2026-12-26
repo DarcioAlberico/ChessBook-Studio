@@ -1,5 +1,4 @@
-import io
-import urllib.error
+import json
 import urllib.parse
 
 import pytest
@@ -11,114 +10,72 @@ from sigil_chess.core.comment_translate import (
     TranslationServiceError,
 )
 from sigil_chess.core.translation_service import (
-    COOLDOWN_BUDGET_SECONDS,
     GoogleTranslator,
     RequestPacer,
     TranslationCancelled,
 )
 
 
-class FakeClock:
-    """``time.monotonic``/``time.sleep`` that advance without waiting."""
-
-    def __init__(self):
-        self.now = 0.0
-
-    def monotonic(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
+def _quiet(_line):
+    """A log nobody reads."""
 
 
-def _http_error(code, headers=None):
-    return urllib.error.HTTPError("https://x", code, "msg", headers or {}, io.BytesIO(b""))
+# How long each pause is and when a run gives up are tested in Rust, against a
+# clock that does not wait: chessbook/rust/io/src/translator.rs. Here a real
+# server is asked, on this machine.
 
 
-def _translator(monkeypatch, answers, **kwargs):
-    """A translator whose ``_post`` walks through *answers* (str or exception)."""
-    clock = FakeClock()
-    monkeypatch.setattr(service.time, "monotonic", clock.monotonic)
-    monkeypatch.setattr(service.time, "sleep", clock.sleep)
-    translator = GoogleTranslator("en", "pt", log=lambda _line: None, **kwargs)
-    queue = list(answers)
-
-    def post(_text):
-        answer = queue.pop(0)
-        if isinstance(answer, BaseException):
-            raise answer
-        return answer
-
-    translator._post = post
-    return translator, clock
+def test_a_refused_request_is_a_service_error_with_a_reason(replies):
+    server = replies(400)
+    with pytest.raises(TranslationServiceError, match="HTTP 400"):
+        GoogleTranslator("en", "pt", log=_quiet)("x")
+    assert len(server.requests) == 1
 
 
-def test_429_waits_instead_of_spending_an_attempt(monkeypatch):
-    waits = []
-    translator, clock = _translator(
-        monkeypatch,
-        [_http_error(429), _http_error(429), "olá"],
-        on_wait=lambda remaining, total, reason: waits.append((total, reason)),
-    )
-
+def test_a_passing_failure_is_logged_and_asked_again(replies):
+    replies(503, [[["olá", "hello"]]])
+    lines = []
+    translator = GoogleTranslator("en", "pt", log=lines.append)
     assert translator("hello") == "olá"
-    assert translator.requests == 3
-    assert translator.pacer.rate_limited == 2
-    # 20 s then 40 s of cooldown, both reported for the countdown (the
-    # pacer's own, longer pauses after a 429 are reported too, unlabelled)
-    assert {total for total, reason in waits if reason == "HTTP 429"} == {20.0, 40.0}
-    assert translator.cooldown_used == 60.0
-    assert clock.now >= 60.0
-    # a success resets the escalation for the next block
-    assert translator.cooldowns == 0
+    assert translator.requests == 2
+    assert lines == ["  - serviço respondeu HTTP 503; tentativa 1/3"]
 
 
-def test_cooldown_budget_ends_the_request_with_a_reason(monkeypatch):
-    translator, _ = _translator(monkeypatch, [_http_error(429)] * 20)
-
-    with pytest.raises(TranslationServiceError, match="HTTP 429"):
-        translator("hello")
-    assert translator.cooldown_used <= COOLDOWN_BUDGET_SECONDS
-
-
-def test_retry_after_header_is_honoured(monkeypatch):
+def test_cancel_during_a_cooldown_stops_immediately(replies):
+    replies((429, {"Retry-After": "90"}))
     waits = []
-    translator, _ = _translator(
-        monkeypatch,
-        [_http_error(429, {"Retry-After": "90"}), "ok"],
-        on_wait=lambda remaining, total, reason: waits.append(total),
+    translator = GoogleTranslator(
+        "en",
+        "pt",
+        log=_quiet,
+        cancelled=lambda: bool(waits),  # the user presses Cancel while the countdown runs
+        on_wait=lambda remaining, total, reason: waits.append((remaining, total, reason)),
     )
-    assert translator("x") == "ok"
-    assert waits and waits[0] == 90.0
-
-
-def test_cancel_during_a_cooldown_stops_immediately(monkeypatch):
-    flag = {"cancelled": False}
-
-    def cancelled():
-        return flag["cancelled"]
-
-    def on_wait(remaining, total, reason):
-        flag["cancelled"] = True  # the user presses Cancel while the countdown runs
-
-    translator, clock = _translator(monkeypatch, [_http_error(429), "never"], cancelled=cancelled, on_wait=on_wait)
     with pytest.raises(TranslationCancelled):
         translator("x")
-    assert clock.now < 5.0
+    ((remaining, total, reason),) = waits
+    assert 89 < remaining <= total == 90 and reason == "HTTP 429"
+    # The plugins read these when the run is over.
+    assert (translator.pacer.rate_limited, translator.cooldowns) == (1, 1)
+    assert translator.pacer.multiplier == service.PACE_FIRST_MULTIPLIER
+    assert translator.cooldown_used == 0
 
 
-def test_server_errors_still_give_up_after_three_attempts(monkeypatch):
-    translator, _ = _translator(monkeypatch, [_http_error(503)] * 3)
-    with pytest.raises(TranslationServiceError, match="3 tentativas"):
-        translator("x")
-    assert translator.requests == 3
+def test_an_error_of_the_dialog_comes_out_untouched(replies):
+    replies(429)
+
+    def closed(*_wait):
+        raise ZeroDivisionError("dialog")
+
+    with pytest.raises(ZeroDivisionError, match="dialog"):
+        GoogleTranslator("en", "pt", log=_quiet, on_wait=closed)("x")
 
 
-def test_non_retryable_status_fails_at_once(monkeypatch):
-    translator, _ = _translator(monkeypatch, [_http_error(400)])
-    with pytest.raises(TranslationServiceError, match="HTTP 400"):
-        translator("x")
-    assert translator.requests == 1
+def test_a_dialog_may_look_at_the_translator_while_it_waits(replies):
+    replies(503, [[["ok", "x"]]])
+    seen = []
+    translator = GoogleTranslator("en", "pt", log=lambda _: seen.append(translator.requests))
+    assert translator("x") == "ok" and seen == [1]
 
 
 def test_pacer_rises_fast_and_relaxes_slowly():
@@ -143,23 +100,20 @@ def test_base_pace_stays_under_five_requests_a_second():
 # --------------------------------------------------------------------------
 
 
-def test_ollama_placeholders_round_trip_and_retry_then_fallback(monkeypatch):
-    calls = []
-
-    def fake_chat(self, model, text, attempt):
-        calls.append((model, attempt))
-        if model == "small":
-            return "Melhor era [[0]] forte."  # dropped a placeholder, twice
-        return text.replace("Better was", "Melhor era").replace("strong", "forte")
-
-    monkeypatch.setattr(service.OllamaTranslator, "_chat", fake_chat)
-    translator = service.OllamaTranslator("en", "pt", model="small", fallback_model="big", log=lambda _: None)
+def test_ollama_placeholders_round_trip_and_retry_then_fallback(replies):
+    dropped = {"message": {"content": "Melhor era [[0]] forte."}}
+    server = replies(
+        dropped, dropped, {"message": {"content": "Melhor era [[0]][[1]] [[2]] forte."}}
+    )
+    translator = service.OllamaTranslator(
+        "en", "pt", url=server.url, model="small", fallback_model="big", log=_quiet
+    )
 
     assert translator.batch_chars == 0
     answer = translator("Better was ⟦0⟧⟦1⟧ ⟦2⟧ strong.")
     assert answer == "Melhor era ⟦0⟧⟦1⟧ ⟦2⟧ forte."
-    assert calls == [("small", 1), ("small", 2), ("big", 1)]
-    assert translator.retries == 2
+    assert [json.loads(body)["model"] for _, _, body in server.requests] == ["small"] * 2 + ["big"]
+    assert (translator.requests, translator.retries) == (3, 2)
 
 
 def test_ollama_prompt_names_languages_and_seed_terms():
@@ -192,6 +146,23 @@ def test_available_providers_reflect_config_and_a_running_ollama(monkeypatch):
     assert providers[1][2] == "other" and "não está instalado" in providers[1][1]
 
 
+def test_the_models_of_a_running_ollama(replies):
+    server = replies({"models": [{"name": "a"}, {"name": ""}, {}, {"name": "b"}]}, 500, [])
+    assert service.ollama_models(server.url + "/") == ["a", "b"]
+    assert server.requests[0][0] == "/api/tags"
+    assert service.ollama_models(server.url) is None
+    assert service.ollama_models(server.url) == []
+    assert service.ollama_models("http://127.0.0.1:1") is None
+
+
+def test_a_service_on_this_machine_is_not_asked_through_a_proxy(monkeypatch):
+    monkeypatch.setenv("https_proxy", "http://proxy:3128")
+    monkeypatch.setenv("http_proxy", "http://proxy:3128")
+    monkeypatch.setenv("no_proxy", "localhost")
+    assert service._proxy_for("https://api.deepl.com/v2/translate") == "http://proxy:3128"
+    assert service._proxy_for("http://localhost:11434") == ""
+
+
 def test_provider_config_is_written_with_defaults_and_merged(monkeypatch, tmp_path):
     monkeypatch.setattr(service, "data_dir", lambda: tmp_path)
     config = service.load_provider_config(log=lambda _: None)
@@ -222,6 +193,23 @@ def test_make_translator_picks_the_class_and_memory_keeps_services_apart(tmp_pat
     google = service.TranslationMemory(tmp_path / "m.sqlite3", "en", "pt")
     assert google["Hello"] == "Olá (Google)"
     google.close()
+
+
+def test_a_closed_memory_says_so(tmp_path):
+    memory = service.TranslationMemory(tmp_path / "m.sqlite3", "en", "pt")
+    memory["Hello"] = "Olá"
+    del memory["Hello"]
+    assert (len(memory), memory.get("Hello")) == (0, None)
+    memory.close()
+    with pytest.raises(ValueError, match="closed"):
+        len(memory)
+
+
+def test_a_file_that_is_not_a_memory_is_refused(tmp_path):
+    path = tmp_path / "m.sqlite3"
+    path.write_text("not a database, and longer than its header" * 9)
+    with pytest.raises(OSError, match="not a database"):
+        service.TranslationMemory(path, "en", "pt")
 
 
 def test_deepl_language_codes_and_placeholder_tags():
@@ -258,48 +246,41 @@ def test_a_clean_run_reports_only_the_totals(tmp_path):
     assert not any(word in text for word in ("ABORTADA", "FALHAS", "AVISOS"))
 
 
-def _sent(monkeypatch, translator, answer, text="A ⟦0⟧ < B"):
+def _sent(server, translator, text="A ⟦0⟧ < B"):
     """The answer *translator* gives, and the form it sent to get it."""
-    sent = []
-
-    def fetch(request, *_args, **_kwargs):
-        sent.append(request)
-        return answer
-
-    monkeypatch.setattr(service, "_fetch_json", fetch)
-    monkeypatch.setattr(service.time, "sleep", lambda _seconds: None)
     result = translator(text)
-    (request,) = sent
-    form = {key: value[0] for key, value in urllib.parse.parse_qs(request.data.decode()).items()}
-    return result, request, form
+    ((_, headers, body),) = server.requests
+    assert headers["Content-Type"].startswith("application/x-www-form-urlencoded")
+    form = {key: value[0] for key, value in urllib.parse.parse_qs(body.decode()).items()}
+    return result, headers, form
 
 
 @pytest.mark.parametrize(("source", "expected"), [("en-US", "EN"), ("auto", None), ("", None)])
-def test_what_deepl_is_asked(monkeypatch, source, expected):
+def test_what_deepl_is_asked(replies, source, expected):
     answer = {"translations": [{"text": 'Um <x i="0"/> &lt; B'}]}
-    result, request, form = _sent(
-        monkeypatch, service.DeepLTranslator(source, "pt-BR", key="k:fx"), answer
-    )
+    server = replies(answer)
+    result, headers, form = _sent(server, service.DeepLTranslator(source, "pt-BR", key=" k:fx "))
     assert result == "Um ⟦0⟧ < B"
-    assert request.full_url == "https://api-free.deepl.com/v2/translate"
+    assert headers["Authorization"] == "DeepL-Auth-Key k:fx"
     assert form["text"] == 'A <x i="0"/> &lt; B'
     assert form["target_lang"] == "PT-BR"
     assert form.get("source_lang") == expected
 
 
 @pytest.mark.parametrize(("source", "expected"), [("en-US", "en"), ("auto", None), ("", None)])
-def test_what_google_cloud_is_asked(monkeypatch, source, expected):
+def test_what_google_cloud_is_asked(replies, source, expected):
     answer = {"data": {"translations": [{"translatedText": "Um ⟦0⟧ < B"}]}}
-    result, _, form = _sent(
-        monkeypatch, service.GoogleCloudTranslator(source, "pt-BR", key="k"), answer
-    )
+    server = replies(answer)
+    result, _, form = _sent(server, service.GoogleCloudTranslator(source, "pt-BR", key="k"))
+    assert "k" not in server.requests[0][0]  # the key is not in the address
     assert result == "Um ⟦0⟧ < B"
     assert (form["q"], form["target"], form.get("source")) == ("A ⟦0⟧ < B", "pt", expected)
 
 
-def test_what_the_free_google_service_is_asked(monkeypatch):
+def test_what_the_free_google_service_is_asked(replies):
     answer = [[["Um ", "A "], None, [None, "x"], ["dois", "B"]]]
-    result, _, form = _sent(monkeypatch, GoogleTranslator("", "pt"), answer)
+    result, headers, form = _sent(replies(answer), GoogleTranslator("", "pt"))
+    assert headers["User-Agent"].startswith("Mozilla/5.0")
     assert result == "Um dois"
     assert (form["sl"], form["tl"], form["q"]) == ("auto", "pt", "A ⟦0⟧ < B")
 

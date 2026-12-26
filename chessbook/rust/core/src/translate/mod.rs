@@ -4,10 +4,9 @@
 //! can. Everything it must not touch is hidden behind a numbered sentinel
 //! ([`sentinel`]), and its answer is refused unless every sentinel came back.
 //!
-//! [`run`] takes a whole book through a service. The requests themselves are
-//! the caller's: this module prepares what is sent and reads what is answered
-//! ([`service`]), says what to do when nothing is ([`attempts`]), and never
-//! opens a connection.
+//! [`run`] takes a whole book through a service. This module prepares what is
+//! sent and reads what is answered ([`service`]) and says what to do when
+//! nothing is ([`attempts`]); the `io` crate opens the connection.
 
 pub mod api;
 pub mod attempts;

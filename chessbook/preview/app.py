@@ -30,7 +30,6 @@ import sys
 import threading
 import tkinter as tk
 import webbrowser
-import zipfile
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -43,6 +42,7 @@ from sigil_chess import __version__  # noqa: E402
 from sigil_chess.core.fen import STARTING_FEN, validate_fen  # noqa: E402
 from sigil_chess.core.pgn import read_pgn_file  # noqa: E402
 from sigil_chess.layout.book import BookSpec, build  # noqa: E402
+from sigil_chess.layout.epub import write_epub  # noqa: E402
 from sigil_chess.layout.templates import ChapterRule, available_templates  # noqa: E402
 from sigil_chess.render.fontdiag import (  # noqa: E402
     FontDiagramOptions,
@@ -310,12 +310,7 @@ class BookPanel(ttk.Frame):
             )
             book = build(report.games, spec)
 
-            target = self.pgn_path.with_suffix(".epub")
-            with zipfile.ZipFile(target, "w") as archive:
-                archive.writestr("mimetype", book.files["mimetype"], zipfile.ZIP_STORED)
-                for href, data in sorted(book.files.items()):
-                    if href != "mimetype":
-                        archive.writestr(href, data, zipfile.ZIP_DEFLATED)
+            target = write_epub(book.files, self.pgn_path.with_suffix(".epub"))
 
             lines += [
                 "",

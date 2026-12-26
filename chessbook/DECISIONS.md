@@ -76,11 +76,10 @@ e uma nota no changelog.
   removido.
   `translate_texts` perde os parâmetros `protect`, `restore` e `check`, que só
   `translate_documents` usava; hoje os dois são modos da mesma execução em Rust.
-- **O que fica em Python:** a conexão com os serviços de tradução, a memória em
-  SQLite e a gravação do `.epub`. O Rust decide o que pedir, quando repetir e
-  quando desistir; o Python faz o pedido. Dos plugins, ficam as janelas e a
-  conversa com o Sigil (`bk`): o que muda no texto de um capítulo, e o que é de
-  quem entre os arquivos do livro, é do Rust.
+- **O que fica em Python:** dos plugins, as janelas e a conversa com o Sigil
+  (`bk`): o que muda no texto de um capítulo, e o que é de quem entre os arquivos
+  do livro, é do Rust. A conexão com os serviços de tradução, a memória em SQLite
+  e a gravação do `.epub`, que ficavam aqui, saíram na D-007.
 - **Glossário:** o arquivo continua escrito como literais do Python, mas quem o
   lê é o Rust (`translate/glossary_file.rs`). Só a lista de regras e o escopo
   são lidos; um erro no resto do arquivo não o recusa mais.
@@ -105,6 +104,26 @@ e uma nota no changelog.
 - **Consequência:** não existe mais programa sem o núcleo compilado. Com
   `CHESSBOOK_BUILD_CORE=OFF`, `CHESSBOOK_CORE_LIBRARY` indica uma biblioteca
   pronta.
+
+## D-007 — Rede, memória de tradução e gravação do EPUB em Rust
+
+- **Status:** aceita (2026-12-26); substitui a parte da D-005 que as deixava em
+  Python
+- **Decisão:** ficam em `chessbook/rust/io`, um módulo à parte do núcleo, que só
+  `sigil_chess._native` usa: `ureq` faz os pedidos, `rusqlite` guarda a memória e
+  `zip` grava o livro. O `Sigil.exe` não liga nada disso, porque não usa.
+- **O que fica em Python:** as janelas dos plugins; a pasta de dados e os seus
+  arquivos de texto (`translator.json`, `glossary.txt`, relatório de QA); e a
+  pergunta sobre qual proxy usar, porque o Python sabe onde cada sistema o guarda.
+- **Compatibilidade:** os nomes públicos de `translation_service` e `write_epub`
+  são os mesmos, e a memória já existente continua valendo. Uma falha do banco
+  chega como `OSError`, não mais como `sqlite3.Error`. O texto de uma falha de
+  rede é outro. Sumiram `NETWORK_ERRORS`, `MALFORMED_ANSWER`, `REQUEST_TIMEOUT` e
+  `TranslationMemory.connection`, que nenhum plugin usava.
+- **Arquivo `.epub`:** os itens não levam mais a data da gravação, então o mesmo
+  livro gera sempre o mesmo arquivo.
+- **Consequência:** compilar `_native` exige também um compilador C, por causa do
+  SQLite e da criptografia do HTTPS. No Windows é o mesmo que o Rust já pede.
 
 ## Como registrar uma nova quebra
 

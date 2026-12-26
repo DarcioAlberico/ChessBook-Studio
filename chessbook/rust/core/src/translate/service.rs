@@ -1,5 +1,6 @@
-//! The translation services, but for the connection: what each is asked, how
-//! its answer is read, how long to wait for it, and what a run reports.
+//! The translation services: what each is asked, how its answer is read, how
+//! long to wait for it, and what a run reports. The connection itself is in the
+//! `io` crate.
 
 use std::fmt::Write;
 use std::sync::LazyLock;
@@ -194,7 +195,7 @@ pub fn from_model_placeholders(text: &str) -> String {
 
 // -- requests -------------------------------------------------------------------
 
-/// A POST for the caller to make.
+/// A POST to make.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub url: String,
@@ -257,11 +258,6 @@ fn main_language(code: &str) -> &str {
     code.split('-').next().unwrap_or_default()
 }
 
-pub fn deepl_url(key: &str) -> String {
-    let host = if key.ends_with(":fx") { "api-free.deepl.com" } else { "api.deepl.com" };
-    format!("https://{host}/v2/translate")
-}
-
 /// DeepL wants a region for some targets and none for a source.
 pub fn deepl_language(code: &str, is_target: bool) -> String {
     let code = pystr::strip(code).to_lowercase();
@@ -281,12 +277,27 @@ impl Service {
         }
     }
 
-    /// What to ask for the translation of `text`; `key` is the user's, for a
-    /// service that needs one.
-    pub fn request(self, text: &str, source: &str, target: &str, key: &str) -> Request {
+    /// Where the service is; a DeepL key says which of its two addresses.
+    pub fn url(self, key: &str) -> String {
+        match self {
+            Service::Google => "https://translate.googleapis.com/translate_a/single".into(),
+            Service::GoogleCloud => {
+                "https://translation.googleapis.com/language/translate/v2".into()
+            }
+            Service::DeepL => {
+                let host =
+                    if key.ends_with(":fx") { "api-free.deepl.com" } else { "api.deepl.com" };
+                format!("https://{host}/v2/translate")
+            }
+        }
+    }
+
+    /// What to ask `url` for the translation of `text`; `key` is the user's,
+    /// for a service that needs one.
+    pub fn request(self, url: &str, text: &str, source: &str, target: &str, key: &str) -> Request {
         match self {
             Service::Google => Request::form(
-                "https://translate.googleapis.com/translate_a/single",
+                url,
                 &[("client", "gtx"), ("sl", source), ("tl", target), ("dt", "t"), ("q", text)],
             )
             .header("User-Agent", "Mozilla/5.0 (ChessBook Studio)"),
@@ -298,7 +309,7 @@ impl Service {
                     ("key", key),
                 ];
                 fields.extend(declared(source).map(|code| ("source", main_language(code))));
-                Request::form("https://translation.googleapis.com/language/translate/v2", &fields)
+                Request::form(url, &fields)
             }
             Service::DeepL => {
                 // Sentinels travel as XML tags, which the API is told to leave
@@ -315,8 +326,7 @@ impl Service {
                     ("preserve_formatting", "1"),
                 ];
                 fields.extend(source.as_deref().map(|code| ("source_lang", code)));
-                Request::form(&deepl_url(key), &fields)
-                    .header("Authorization", format!("DeepL-Auth-Key {key}"))
+                Request::form(url, &fields).header("Authorization", format!("DeepL-Auth-Key {key}"))
             }
         }
     }
@@ -610,8 +620,9 @@ mod tests {
 
     #[test]
     fn deepl_speaks_xml() {
-        let request = Service::DeepL.request("A ⟦0⟧ < B", "en-US", "pt", "k:fx");
-        assert_eq!(request.url, "https://api-free.deepl.com/v2/translate");
+        assert_eq!(Service::DeepL.url("k:fx"), "https://api-free.deepl.com/v2/translate");
+        assert_eq!(Service::DeepL.url("k"), "https://api.deepl.com/v2/translate");
+        let request = Service::DeepL.request("https://x", "A ⟦0⟧ < B", "en-US", "pt", "k:fx");
         assert_eq!(
             String::from_utf8(request.body).unwrap(),
             "text=A+%3Cx+i%3D%220%22%2F%3E+%26lt%3B+B&target_lang=PT-BR&tag_handling=xml\

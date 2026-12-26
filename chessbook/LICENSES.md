@@ -70,6 +70,12 @@ de `cargo tree`.
 | `skrifa` | 0.50.0 | MIT ou Apache-2.0 |
 | `image` | 0.25.10 | MIT ou Apache-2.0 |
 | `pyo3` | 0.30.1 | MIT ou Apache-2.0 |
+| `ureq` | 3.6.0 | MIT ou Apache-2.0 |
+| `rustls` | 0.23.49 | Apache-2.0, ISC ou MIT |
+| `aws-lc-rs`, `aws-lc-sys` | 1.20.0, 0.48.0 | ISC, Apache-2.0, MIT e BSD-3-Clause |
+| `webpki-roots` | 1.0.12 | CDLA-Permissive-2.0 |
+| `rusqlite` | 0.43.0 | MIT; o SQLite que vem dentro é de domínio público |
+| `zip` | 9.10.1 | MIT |
 
 Todas são compatíveis com a GPLv3. Também entra compilada uma cópia reduzida da
 fonte Aileron (CC0), usada só para ler as coordenadas dos diagramas.

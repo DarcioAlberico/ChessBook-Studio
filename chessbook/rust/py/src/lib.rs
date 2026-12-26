@@ -1,5 +1,7 @@
 //! `sigil_chess._native`: the Rust core, as Python calls it.
 
+mod online;
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use pyo3::exceptions::*;
@@ -184,5 +186,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("BRIDGE_SCHEMA", bridge::SCHEMA)?;
     module.add_function(wrap_pyfunction!(bridge_call, module)?)?;
     module.add_function(wrap_pyfunction!(translate_run, module)?)?;
+    module.add_class::<online::PyTranslator>()?;
+    module.add_class::<online::PyModel>()?;
+    module.add_class::<online::PyMemory>()?;
+    module.add_function(wrap_pyfunction!(online::ollama_models, module)?)?;
+    module.add_function(wrap_pyfunction!(online::write_epub, module)?)?;
     module.add_function(wrap_pyfunction!(call, module)?)
 }

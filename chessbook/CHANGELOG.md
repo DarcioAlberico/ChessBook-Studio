@@ -19,6 +19,10 @@
   danificada, os nomes da segunda iam parar nela; e um capítulo com todos os
   códigos danificados não era recuperado.
 - Glossário: um erro fora da lista de regras não impede mais a leitura.
+- A conexão com os serviços de tradução, a memória de tradução e a gravação do
+  `.epub` também passaram para o Rust. A memória que você já tem continua valendo.
+- O `.epub` gravado não leva mais a data de gravação dentro dele: o mesmo livro
+  gera sempre o mesmo arquivo.
 
 ### Travadas ao abrir e ao fechar
 

@@ -17,3 +17,4 @@ doctest = false
 pyo3 = { version = "0.30.1", features = ["abi3-py311", "extension-module"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sigil-chess = { path = "../core" }
+sigil-chess-io = { path = "../io" }

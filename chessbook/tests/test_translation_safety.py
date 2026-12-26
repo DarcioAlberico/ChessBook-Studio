@@ -1,10 +1,7 @@
 """Text the author would lose: every case here once erased or damaged a book."""
 
-import http.client
-import io
 import json
 import sqlite3
-import urllib.error
 import urllib.parse
 
 import pytest
@@ -167,127 +164,76 @@ def test_a_glossary_in_another_encoding_is_reported_not_raised(tmp_path):
 # -- services ---------------------------------------------------------------------
 
 
-class _Reply(io.BytesIO):
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_exc):
-        self.close()
-
-
-def _network(monkeypatch, *replies):
-    """Serve *replies* to ``urlopen`` in order; returns the requests made."""
-    requests, queue = [], list(replies)
-
-    def urlopen(request, timeout=None):
-        requests.append(request)
-        reply = queue.pop(0)
-        if isinstance(reply, BaseException):
-            raise reply
-        return _Reply(json.dumps(reply).encode("utf-8"))
-
-    clock = {"now": 0.0}
-    monkeypatch.setattr(service.urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr(service.time, "monotonic", lambda: clock["now"])
-    monkeypatch.setattr(service.time, "sleep", lambda s: clock.update(now=clock["now"] + s))
-    return requests
-
-
-def _http(code):
-    return urllib.error.HTTPError("https://x", code, "msg", {}, io.BytesIO(b""))
-
-
 def _keyed(name, **options):
     config = {"deepl_key": "k:fx", "google_cloud_key": "k"}
     return service.make_translator(name, config, "en", "pt", log=lambda _line: None, **options)
 
 
-def _answer(name, text):
-    if name == "deepl":
-        return {"translations": [{"text": text}]}
-    return {"data": {"translations": [{"translatedText": text}]}}
-
-
-def test_deepl_speaks_xml_both_ways(monkeypatch):
-    requests = _network(
-        monkeypatch, _answer("deepl", 'Preto &amp; branco: <x i="0"></x> &lt; <x i="1"/>')
-    )
+def test_deepl_speaks_xml_both_ways(replies):
+    text = 'Preto &amp; branco: <x i="0"></x> &lt; <x i="1"/>'
+    server = replies({"translations": [{"text": text}]})
     assert _keyed("deepl")("Black & white: ⟦0⟧ < ⟦1⟧") == "Preto & branco: ⟦0⟧ < ⟦1⟧"
-    sent = urllib.parse.parse_qs(requests[0].data.decode())
+    sent = urllib.parse.parse_qs(server.requests[0][2].decode())
     assert sent["text"] == ['Black &amp; white: <x i="0"/> &lt; <x i="1"/>']
     assert (sent["source_lang"], sent["target_lang"]) == (["EN"], ["PT-BR"])
 
 
-def test_google_cloud_sends_plain_text_and_keeps_the_key_out_of_the_url(monkeypatch):
-    requests = _network(monkeypatch, _answer("google-cloud", "Olá & tchau"))
+def test_google_cloud_sends_plain_text_and_keeps_the_key_out_of_the_url(replies):
+    server = replies({"data": {"translations": [{"translatedText": "Olá & tchau"}]}})
     assert _keyed("google-cloud")("Hi & bye") == "Olá & tchau"
-    sent = urllib.parse.parse_qs(requests[0].data.decode())
+    path, _, body = server.requests[0]
+    sent = urllib.parse.parse_qs(body.decode())
     assert sent["q"] == ["Hi & bye"] and sent["target"] == ["pt"] and sent["source"] == ["en"]
-    assert "?" not in requests[0].full_url
+    assert "?" not in path
 
 
 @pytest.mark.parametrize("name", ["deepl", "google-cloud"])
-def test_keyed_services_wait_out_a_429(monkeypatch, name):
-    waits = []
-    _network(monkeypatch, _http(429), _http(429), _answer(name, "ok"))
-    translator = _keyed(name, on_wait=lambda _left, total, reason: waits.append((total, reason)))
-    assert translator("x") == "ok"
-    assert set(waits) == {(5.0, "HTTP 429"), (10.0, "HTTP 429")}
-    assert translator.requests == 3 and translator.cooldown_used == 15.0
-
-
-@pytest.mark.parametrize("name", ["deepl", "google-cloud"])
-def test_keyed_services_stop_waiting_when_the_budget_ends(monkeypatch, name):
-    _network(monkeypatch, *[_http(429)] * 40)
-    translator = _keyed(name)
-    with pytest.raises(TranslationServiceError, match="429"):
-        translator("x")
-    assert translator.cooldown_used <= service.COOLDOWN_BUDGET_SECONDS
-
-
-@pytest.mark.parametrize("name", ["deepl", "google-cloud"])
-def test_cancel_interrupts_the_wait_of_a_keyed_service(monkeypatch, name):
+def test_cancel_interrupts_the_wait_of_a_keyed_service(replies, name):
     pressed = []
-    _network(monkeypatch, _http(429), _answer(name, "never"))
+    replies(429)
     translator = _keyed(name, cancelled=lambda: bool(pressed), on_wait=lambda *a: pressed.append(a))
     with pytest.raises(TranslationCancelled):
         translator("x")
+    assert pressed[0][1:] == (5.0, "HTTP 429")
 
 
 @pytest.mark.parametrize(
     ("name", "failure", "message"),
     [
-        ("deepl", _http(456), "cota mensal"),
-        ("deepl", _http(403), "chave do DeepL recusada"),
-        ("deepl", _http(500), "HTTP 500"),
+        ("deepl", 456, "cota mensal"),
+        ("deepl", 403, "chave do DeepL recusada"),
+        ("deepl", 500, "HTTP 500"),
         ("deepl", {}, "resposta inesperada"),
         ("deepl", [], "resposta inesperada"),
-        ("deepl", http.client.IncompleteRead(b""), "falha de rede"),
-        ("google-cloud", _http(403), "chave do Google Cloud recusada"),
-        ("google-cloud", _http(500), "HTTP 500"),
+        ("deepl", b"<html>", "resposta inesperada"),
+        ("deepl", "cut", "falha de rede"),
+        ("google-cloud", 403, "chave do Google Cloud recusada"),
+        ("google-cloud", 500, "HTTP 500"),
         ("google-cloud", {"data": {"translations": []}}, "resposta inesperada"),
-        ("google-cloud", http.client.IncompleteRead(b""), "falha de rede"),
+        ("google-cloud", "cut", "falha de rede"),
     ],
 )
-def test_every_failure_of_a_keyed_service_is_a_service_error(monkeypatch, name, failure, message):
-    _network(monkeypatch, failure)
+def test_every_failure_of_a_keyed_service_is_a_service_error(replies, name, failure, message):
+    replies(failure)
     with pytest.raises(TranslationServiceError, match=message):
         _keyed(name)("x")
 
 
-def test_a_connection_cut_mid_answer_is_retried(monkeypatch):
-    _network(monkeypatch, http.client.IncompleteRead(b""), [[["Olá", "Hello"]]])
+def test_a_connection_cut_mid_answer_is_retried(replies):
+    replies("cut", [[["Olá", "Hello"]]])
     assert service.GoogleTranslator("en", "pt", log=lambda _line: None)("Hello") == "Olá"
 
 
-def _ollama():
-    return service.OllamaTranslator("en", "pt", model="m", log=lambda _line: None)
+def _ollama(server):
+    return service.OllamaTranslator(
+        "en", "pt", url=server.url, model="m", log=lambda _line: None
+    )
 
 
-def test_ollama_answers_are_trimmed(monkeypatch):
-    requests = _network(monkeypatch, {"message": {"content": " Olá "}, "done_reason": "stop"})
-    assert _ollama()("Hello") == "Olá"
-    assert json.loads(requests[0].data)["messages"][-1]["content"] == "Hello"
+def test_ollama_answers_are_trimmed(replies):
+    server = replies({"message": {"content": " Olá "}, "done_reason": "stop"})
+    assert _ollama(server)("Hello") == "Olá"
+    assert json.loads(server.requests[0][2])["messages"][-1]["content"] == "Hello"
 
 
 @pytest.mark.parametrize(
@@ -295,11 +241,10 @@ def test_ollama_answers_are_trimmed(monkeypatch):
     [
         ({"message": {"content": "Primeira frase. A segu"}, "done_reason": "length"}, "cortada"),
         ([], "resposta inesperada"),
-        (http.client.IncompleteRead(b""), "não respondeu"),
-        (_http(404), "HTTP 404"),
+        ("cut", "não respondeu"),
+        (404, "HTTP 404"),
     ],
 )
-def test_ollama_failures_are_service_errors(monkeypatch, failure, message):
-    _network(monkeypatch, failure)
+def test_ollama_failures_are_service_errors(replies, failure, message):
     with pytest.raises(TranslationServiceError, match=message):
-        _ollama()("Hello")
+        _ollama(replies(failure))("Hello")

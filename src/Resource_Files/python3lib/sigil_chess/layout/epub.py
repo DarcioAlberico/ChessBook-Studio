@@ -15,10 +15,10 @@ Licensed under the GNU General Public License v3 or later.
 
 from __future__ import annotations
 
-import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from sigil_chess import _core
 from sigil_chess._core import call
 from sigil_chess.render.xmltext import xml_escape
 
@@ -124,25 +124,13 @@ class EpubBuilder:
         return tuple(counts)
 
 
-
-
-
-
 def write_epub(files: dict[str, bytes], target: str | Path) -> Path:
     """Write a built file map as a standards-compliant EPUB archive.
 
     ``mimetype`` must be the first archive member and must be stored without
     compression. Keeping that rule here gives every builder the same package
-    writer instead of maintaining subtly different ZIP implementations.
+    writer instead of maintaining subtly different ZIP implementations. The
+    members carry no date, so the same book gives the same file.
     """
-    if "mimetype" not in files:
-        raise ValueError("the EPUB file map must contain mimetype")
-
-    destination = Path(target)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(destination, "w") as archive:
-        archive.writestr("mimetype", files["mimetype"], zipfile.ZIP_STORED)
-        for href, data in sorted(files.items()):
-            if href != "mimetype":
-                archive.writestr(href, data, zipfile.ZIP_DEFLATED)
-    return destination
+    _core.write_epub(target, files)
+    return Path(target)

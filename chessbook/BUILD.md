@@ -27,7 +27,8 @@ chessbook/.venv/bin/python -m pip install -e ".[dev]"        # Linux / macOS
 ```
 
 Then compile the core, here and again after every change in `chessbook/rust/`.
-It needs [Rust](https://rustup.rs), and on Windows the MSVC build tools:
+It needs [Rust](https://rustup.rs) and a C compiler, which on Windows is the MSVC
+build tools:
 
 ```bash
 chessbook/.venv/Scripts/python chessbook/tools/build_core.py
@@ -48,7 +49,7 @@ chessbook/.venv/Scripts/python -m pytest --cov=sigil_chess --cov-report=term-mis
 chessbook/.venv/Scripts/python -m ruff check .
 
 cd chessbook/rust
-cargo test --package sigil-chess --package sigil-chess-capi
+cargo test --package sigil-chess --package sigil-chess-io --package sigil-chess-capi
 cargo clippy --workspace --all-targets
 cargo fmt --check
 ```

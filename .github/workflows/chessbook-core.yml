@@ -56,7 +56,7 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo test --locked --package sigil-chess --package sigil-chess-capi
+          cargo test --locked --package sigil-chess --package sigil-chess-io --package sigil-chess-capi
 
       - name: Check native CMake manifest
         run: python chessbook/tools/check_native_manifest.py

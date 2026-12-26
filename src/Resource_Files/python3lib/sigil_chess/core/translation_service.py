@@ -2,9 +2,9 @@
 memory, the user's glossary and the QA report.
 
 Nothing here knows about Sigil or Qt.  The plugins add the dialogs; this
-module talks to the network and to the data folder.  What is asked, how an
-answer is read, how long to wait and when to give up are the core's:
-``translate/service.rs`` and ``translate/attempts.rs``.
+module knows the data folder and its files.  The connection, the waiting and
+the database are in Rust, in ``chessbook/rust/io``; what is asked and how an
+answer is read, in ``chessbook/rust/core/src/translate/service.rs``.
 
 * :class:`GoogleTranslator` -- the public ``gtx`` endpoint (no API key, no
   extra package) with retries, exponential back-off and a pacer that slows
@@ -25,14 +25,9 @@ answer is read, how long to wait and when to give up are the core's:
 
 from __future__ import annotations
 
-import contextlib
-import http.client
 import json
 import os
 import random
-import sqlite3
-import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, MutableMapping
@@ -40,6 +35,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from sigil_chess import _core
 from sigil_chess._core import call
 from sigil_chess.core.comment_translate import (
     TranslationReport,
@@ -78,8 +74,6 @@ __all__ = [
 # Service
 # --------------------------------------------------------------------------
 
-REQUEST_TIMEOUT = 30
-
 _LIMITS = call("translate.service_limits")
 #: Seconds, before chance spreads them.
 RETRY_BASE_SECONDS = _LIMITS["retry_base_seconds"]
@@ -100,59 +94,36 @@ MAX_BATCH_CHARS = 4500
 # the run gives up and says why.
 COOLDOWN_BUDGET_SECONDS = _LIMITS["cooldown_budget_seconds"]
 
-#: A connection that failed, also one cut in the middle of the answer.
-NETWORK_ERRORS = (OSError, http.client.HTTPException)
-#: An answer that is not JSON, or not JSON of the documented shape.
-MALFORMED_ANSWER = (
-    ValueError,
-    KeyError,
-    IndexError,
-    TypeError,
-    AttributeError,
-    OverflowError,  # a number no service sends, and the core does not take
-)
-
 
 class TranslationCancelled(Exception):
     """The user pressed Cancel."""
 
 
-def _request(function: str, **question: Any) -> urllib.request.Request:
-    return urllib.request.Request(**call(f"translate.{function}", question))
+def _service_url(service: str, key: str) -> str:
+    return call("translate.service_url", {"service": service, "key": key})
 
 
-def _read(service: str, payload: Any) -> str:
-    return call("translate.read_answer", {"service": service, "payload": payload})
+def _proxy_for(url: str) -> str:
+    """The system's proxy for *url*, or "" for a direct connection.
 
-
-def _fetch_json(request: urllib.request.Request, timeout: float) -> Any:
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
-
-
-def _wait(
-    seconds: float,
-    reason: str,
-    cancelled: Callable[[], bool],
-    on_wait: Callable[[float, float, str], object] | None,
-) -> None:
-    """Sleep in short slices so Cancel and the countdown stay alive."""
-    deadline = time.monotonic() + seconds
-    while (remaining := deadline - time.monotonic()) > 0:
-        if cancelled():
-            raise TranslationCancelled()
-        if on_wait is not None and seconds >= 2:
-            on_wait(remaining, seconds, reason)
-        time.sleep(min(0.5, remaining))
+    Asked here because Python knows where every system keeps it, and that a
+    service on this machine is not reached through one.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if urllib.request.proxy_bypass(parts.netloc):
+        return ""
+    return urllib.request.getproxies().get(parts.scheme, "")
 
 
 class RequestPacer:
     """Interval between requests that reacts to what the service answers."""
 
-    def __init__(self) -> None:
-        self.multiplier = 1.0
-        self.clean_run = 0
-        self.rate_limited = 0
+    def __init__(
+        self, multiplier: float = 1.0, clean_run: int = 0, rate_limited: int = 0
+    ) -> None:
+        self.multiplier = multiplier
+        self.clean_run = clean_run
+        self.rate_limited = rate_limited
 
     def record_rate_limited(self) -> None:
         self._record(refused=True)
@@ -186,99 +157,57 @@ class _ServiceTranslator:
 
     name: str
     batch_chars: int
-    key = ""
 
     def __init__(
         self,
         source: str,
         target: str,
         *,
+        key: str = "",
         log: Callable[[str], object] = print,
         cancelled: Callable[[], bool] = lambda: False,
         on_wait: Callable[[float, float, str], object] | None = None,
     ) -> None:
         self.source = source
         self.target = target
+        self.key = key.strip()
+        self.url = _service_url(self.name, self.key)
         self.log = log
         self.cancelled = cancelled
         self.on_wait = on_wait
-        self.pacer = RequestPacer()
-        self.requests = 0
-        #: 429s since the last answer, and the seconds all of them have cost.
-        self.cooldowns = 0
-        self.cooldown_used = 0.0
+        self._native = _core.Translator(
+            self.name,
+            url=self.url,
+            source=source,
+            target=target,
+            key=self.key,
+            proxy=_proxy_for(self.url),
+            service_error=TranslationServiceError,
+            cancelled_error=TranslationCancelled,
+        )
 
     def __call__(self, text: str) -> str:
-        attempts = 0
-        while True:
-            if self.cancelled():
-                raise TranslationCancelled()
-            self._pace()
-            self.requests += 1
-            status: int | None = None
-            try:
-                answer = self._post(text)
-            except urllib.error.HTTPError as exc:
-                status = exc.code
-                failure = {"status": status, "retry_after": exc.headers.get("Retry-After")}
-                cause: Exception = exc
-            except NETWORK_ERRORS as exc:
-                failure, cause = {"network": str(exc)}, exc
-            except MALFORMED_ANSWER as exc:
-                failure, cause = {"malformed": str(exc)}, exc
-            else:
-                self.pacer.record_success()
-                self.cooldowns = 0
-                return answer
-            if status == 429:
-                self.pacer.record_rate_limited()
-                self.cooldowns += 1
-            else:
-                attempts += 1
-            self._recover(failure, cause, attempts, status)
+        return self._native.translate(text, self.log, self.cancelled, self.on_wait)
 
-    def _recover(
-        self, failure: dict[str, Any], cause: Exception, attempts: int, status: int | None
-    ) -> None:
-        """Wait until the request may be made again, or raise if it may not."""
-        plan = call(
-            "translate.after_failure",
-            {
-                "service": self.name,
-                **failure,
-                "attempts": attempts,
-                "cooldowns": self.cooldowns,
-                "rate_limited": self.pacer.rate_limited,
-                "cooldown_used": self.cooldown_used,
-            },
-        )
-        if plan["log"]:
-            self.log(f"  - {plan['log']}")
-        if plan["error"]:
-            raise TranslationServiceError(plan["error"]) from cause
-        reason = f"HTTP {status}" if status else "rede"
-        if plan["cooldown"] is None:
-            self._sleep(retry_delay(attempts, status), reason)
-        else:
-            self._sleep(plan["cooldown"], reason)
-            self.cooldown_used += plan["cooldown"]
+    @property
+    def requests(self) -> int:
+        return self._native.tally()["requests"]
 
-    def _pace(self) -> None:
-        """Wait before a request, for a service that asks for it."""
+    @property
+    def cooldowns(self) -> int:
+        """429s since the last answer."""
+        return self._native.tally()["cooldowns"]
 
-    def _sleep(self, seconds: float, reason: str = "") -> None:
-        _wait(seconds, reason, self.cancelled, self.on_wait)
+    @property
+    def cooldown_used(self) -> float:
+        """The seconds all the 429s have cost."""
+        return self._native.tally()["cooldown_used"]
 
-    def _post(self, text: str) -> str:
-        request = _request(
-            "request",
-            service=self.name,
-            text=text,
-            source=self.source,
-            target=self.target,
-            key=self.key,
-        )
-        return _read(self.name, _fetch_json(request, REQUEST_TIMEOUT))
+    @property
+    def pacer(self) -> RequestPacer:
+        """The pace the next request will be made at."""
+        tally = self._native.tally()
+        return RequestPacer(tally["multiplier"], tally["clean_run"], tally["rate_limited"])
 
 
 class GoogleTranslator(_ServiceTranslator):
@@ -295,9 +224,6 @@ class GoogleTranslator(_ServiceTranslator):
 
     def __init__(self, source: str, target: str, **options: Any) -> None:
         super().__init__(source or "auto", target, **options)
-
-    def _pace(self) -> None:
-        self._sleep(self.pacer.next_delay())
 
 
 # --------------------------------------------------------------------------
@@ -348,73 +274,48 @@ class OllamaTranslator:
         self.source = source
         self.target = target
         self.url = url.rstrip("/")
-        self.models = [model] + ([fallback_model] if fallback_model and fallback_model != model else [])
+        self.models = [model]
+        if fallback_model and fallback_model != model:
+            self.models.append(fallback_model)
         self.log = log
         self.cancelled = cancelled
         self.on_wait = on_wait
         self.timeout = timeout
-        self.requests = 0
-        self.retries = 0
         self.pacer = RequestPacer()  # unused, kept so the plugins can read .rate_limited
         self.cooldown_used = 0.0
-        self.system_prompt = call("translate.system_prompt", {"source": source, "target": target})
+        self._native = _core.Model(
+            self.url,
+            self.models,
+            source=source,
+            target=target,
+            proxy=_proxy_for(self.url),
+            timeout=timeout,
+            service_error=TranslationServiceError,
+            cancelled_error=TranslationCancelled,
+        )
 
     def __call__(self, text: str) -> str:
-        if self.cancelled():
-            raise TranslationCancelled()
-        prompt_text, expected = call("translate.to_model_placeholders", {"text": text})
-        answer = ""
-        for model in self.models:
-            for attempt in (1, 2):
-                answer = call(
-                    "translate.from_model_placeholders",
-                    {"text": self._chat(model, prompt_text, attempt)},
-                )
-                if call("translate.sentinels_intact", {"text": answer, "expected": expected}):
-                    return answer
-                self.retries += 1
-                self.log(f"  - {model} alterou os marcadores do bloco; tentativa {attempt + 1}")
-                if self.cancelled():
-                    raise TranslationCancelled()
-        return answer  # the pipeline's own check fails this block with a reason
+        return self._native.translate(text, self.log, self.cancelled)
 
-    def _chat(self, model: str, text: str, attempt: int) -> str:
-        self.requests += 1
-        request = _request(
-            "chat_request",
-            url=self.url,
-            model=model,
-            system=self.system_prompt,
-            text=text,
-            attempt=attempt,
-        )
-        try:
-            payload = _fetch_json(request, self.timeout)
-            answer = _read(self.name, payload)
-        except urllib.error.HTTPError as exc:
-            detail = ""
-            with contextlib.suppress(Exception):  # the body is only for the message
-                detail = json.loads(exc.read().decode("utf-8")).get("error", "")
-            raise TranslationServiceError(
-                f"Ollama respondeu HTTP {exc.code} para o modelo {model}: {detail or 'sem detalhe'}"
-            ) from exc
-        except NETWORK_ERRORS as exc:
-            raise TranslationServiceError(f"Ollama não respondeu em {self.url}: {exc}") from exc
-        except MALFORMED_ANSWER as exc:
-            raise TranslationServiceError(f"resposta inesperada do Ollama: {exc}") from exc
-        if payload.get("done_reason") == "length":
-            raise TranslationServiceError(
-                f"resposta cortada: o parágrafo passou do limite do modelo {model}"
-            )
-        return answer
+    @property
+    def requests(self) -> int:
+        return self._native.requests
+
+    @property
+    def retries(self) -> int:
+        """Answers that came back with damaged placeholders."""
+        return self._native.retries
+
+    @property
+    def system_prompt(self) -> str:
+        return self._native.system_prompt
 
 
 class _KeyedTranslator(_ServiceTranslator):
     """What the official APIs share: a key, and a 429 that is a quota."""
 
     def __init__(self, source: str, target: str, *, key: str, **options: Any) -> None:
-        super().__init__(source, target, **options)
-        self.key = key.strip()
+        super().__init__(source, target, key=key, **options)
 
 
 class DeepLTranslator(_KeyedTranslator):
@@ -427,10 +328,6 @@ class DeepLTranslator(_KeyedTranslator):
 
     name = "deepl"
     batch_chars = 0
-
-    @property
-    def url(self) -> str:
-        return call("translate.deepl_url", {"key": self.key})
 
     @staticmethod
     def _deepl_language(code: str, *, target: bool) -> str:
@@ -473,12 +370,7 @@ def load_provider_config(log: Callable[[str], object] = print) -> dict[str, Any]
 
 def ollama_models(url: str, timeout: float = 2.0) -> list[str] | None:
     """The models a local Ollama serves, or ``None`` when it is not running."""
-    try:
-        with urllib.request.urlopen(url.rstrip("/") + "/api/tags", timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except Exception:  # any failure means "not available"
-        return None
-    return [str(model.get("name", "")) for model in payload.get("models", []) if model.get("name")]
+    return _core.ollama_models(url, _proxy_for(url), timeout)
 
 
 def available_providers(config: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -543,58 +435,28 @@ class TranslationMemory(MutableMapping):
     def __init__(self, path: Path, source: str, target: str, *, provider: str = "google") -> None:
         self.source = source
         self.target = target if provider in ("", "google") else f"{target}@{provider}"
-        # Autocommit: a run spends its time waiting for the network, and a
-        # transaction left open meanwhile locks every other plugin out.
-        self.connection = sqlite3.connect(path, isolation_level=None, timeout=30)
-        self.connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS translations (
-                original TEXT NOT NULL,
-                source TEXT NOT NULL,
-                target TEXT NOT NULL,
-                translated TEXT NOT NULL,
-                PRIMARY KEY (original, source, target)
-            )
-            """
-        )
+        self._native = _core.Memory(path, source, self.target)
 
     def __getitem__(self, original: str) -> str:
-        row = self.connection.execute(
-            "SELECT translated FROM translations WHERE original=? AND source=? AND target=?",
-            (original, self.source, self.target),
-        ).fetchone()
-        if row is None:
+        translated = self._native.get(original)
+        if translated is None:
             raise KeyError(original)
-        return row[0]
+        return translated
 
     def __setitem__(self, original: str, translated: str) -> None:
-        self.connection.execute(
-            "INSERT OR REPLACE INTO translations(original, source, target, translated) "
-            "VALUES (?, ?, ?, ?)",
-            (original, self.source, self.target, translated),
-        )
+        self._native.set(original, translated)
 
     def __delitem__(self, original: str) -> None:
-        self.connection.execute(
-            "DELETE FROM translations WHERE original=? AND source=? AND target=?",
-            (original, self.source, self.target),
-        )
+        self._native.delete(original)
 
     def __iter__(self) -> Iterator[str]:
-        rows = self.connection.execute(
-            "SELECT original FROM translations WHERE source=? AND target=?",
-            (self.source, self.target),
-        )
-        return (row[0] for row in rows)
+        return iter(self._native.originals())
 
     def __len__(self) -> int:
-        return self.connection.execute(
-            "SELECT COUNT(*) FROM translations WHERE source=? AND target=?",
-            (self.source, self.target),
-        ).fetchone()[0]
+        return self._native.count()
 
     def close(self) -> None:
-        self.connection.close()
+        self._native.close()
 
 
 GLOSSARY_TEMPLATE = """# -*- coding: utf-8 -*-
