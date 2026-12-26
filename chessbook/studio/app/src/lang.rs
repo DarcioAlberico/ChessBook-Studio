@@ -52,6 +52,54 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
     ("End of search", "Fim da busca"),
     ("The search began again.", "A busca recomeçou da outra ponta."),
     ("Go", "Ir"),
+    ("Book", "Livro"),
+    ("New EPUB 3", "Novo EPUB 3"),
+    ("New EPUB 2", "Novo EPUB 2"),
+    ("untitled.epub", "sem título.epub"),
+    ("Add Blank Javascript", "Adicionar Javascript em branco"),
+    ("Add Copy", "Adicionar cópia"),
+    ("Rename...", "Renomear..."),
+    ("Move...", "Mover..."),
+    ("Move Up", "Mover para cima"),
+    ("Move Down", "Mover para baixo"),
+    ("Font Obfuscation", "Ocultação da fonte"),
+    ("Selected HTML Files", "Arquivos HTML selecionados"),
+    ("Selected CSS Files", "Arquivos CSS selecionados"),
+    ("Name", "Nome"),
+    ("Name of the first, which numbers the others", "Nome do primeiro, que numera os outros"),
+    ("(top of the book)", "(raiz do livro)"),
+    (
+        "Some readers cannot open files with letters like these.",
+        "Alguns leitores não abrem arquivos com letras como estas.",
+    ),
+    ("Don't Replace", "Não substituir"),
+    ("Files added: %1", "Arquivos adicionados: %1"),
+    (
+        "The book already has these files. Do you want to replace them?",
+        "O livro já tem estes arquivos. Você quer substituí-los?",
+    ),
+    (
+        "Are you sure you want to delete the files listed below?\nThis action cannot be reversed.",
+        "Você tem certeza de que quer excluir os arquivos listados abaixo?\n\
+         Esta ação não pode ser desfeita.",
+    ),
+    ("These files still have links to them:", "Estes arquivos ainda têm links para eles:"),
+    (
+        "A filename cannot contains the character \"%1\".",
+        "O nome de um arquivo não pode ter o caractere \"%1\".",
+    ),
+    ("The filename \"%1\" is already in use.", "Já há um arquivo com o nome \"%1\"."),
+    ("The folder \"%1\" is not valid.", "A pasta \"%1\" não é válida."),
+    ("The file %1 has to stay where it is.", "O arquivo %1 tem de ficar onde está."),
+    (
+        "Correct the package document (OPF) first: %1",
+        "Corrija antes o documento do pacote (OPF): %1",
+    ),
+    (
+        "The book has no identifier to hide its fonts with.",
+        "O livro não tem um identificador com que ocultar as fontes.",
+    ),
+    ("The file cannot be added: %1", "O arquivo não pode ser adicionado: %1"),
 ];
 
 /// Translates the English words the code uses, which are Sigil's without the

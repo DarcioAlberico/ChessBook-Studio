@@ -3,6 +3,7 @@
 //! Copyright (C) 2026 ChessBook Studio contributors.
 //! Licensed under the GNU General Public License v3 or later.
 
+mod browser;
 mod editor;
 mod find;
 mod highlight;
@@ -17,14 +18,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::{
-    Align, Button, CentralPanel, CollapsingHeader, Context, FullOutput, Id, Key, KeyboardShortcut,
-    Layout, MenuBar, Modal, Modifiers, Panel, Popup, ScrollArea, TextEdit, Ui, ViewportCommand,
+    Align, Button, CentralPanel, Context, FullOutput, Id, Key, KeyboardShortcut, Layout, MenuBar,
+    Modal, Modifiers, Panel, Popup, ScrollArea, TextEdit, Ui, ViewportCommand,
     containers::menu::MenuButton,
 };
-use studio_book::{Book, Kind, OpenError, markup};
+use studio_book::{Blank, Book, OpenError, SaveError, markup};
 
+use browser::{BOOK, Naming};
 use editor::Cursor;
-use find::{Act, Find, Message};
+use find::{Act, Find, Message, select_all_of};
 use lang::Words;
 use open::{Open, Outcome};
 use pages::Link;
@@ -40,7 +42,7 @@ const FIND: &str = "find";
 
 pub struct Studio {
     pub words: Words,
-    /// Asks for the file to open or, given the present one, to save as.
+    /// Asks for the file to open or to save as, or for the ones to add.
     pub ask: Box<Asking>,
     open: Option<Open>,
     /// How many books were opened so far.
@@ -50,6 +52,8 @@ pub struct Studio {
     preview: Preview,
     question: Option<Question>,
     find: Find,
+    /// The new name of some files, while the user is asked for it.
+    naming: Option<Naming>,
     /// The line to go to, while the user is asked for it.
     line: Option<String>,
     /// Whether the editor gets the keyboard once no question is in front.
@@ -60,12 +64,14 @@ pub struct Studio {
     leaving: bool,
 }
 
-/// Shows a file dialog and gives what the user picked.
-pub type Asking = dyn Fn(&Words, Ask) -> Option<PathBuf>;
+/// Shows a file dialog and gives what the user picked, if anything.
+pub type Asking = dyn Fn(&Words, Ask) -> Vec<PathBuf>;
 
 pub enum Ask<'a> {
     Open,
     SaveAs(&'a Path),
+    /// One or more files to add to the book.
+    Add,
 }
 
 enum Question {
@@ -73,16 +79,29 @@ enum Question {
     Notice(String),
     /// Whether to save before doing something.
     Unsaved(Next),
+    Delete {
+        files: Vec<String>,
+        text: String,
+    },
+    /// Whether files on disk replace the ones of the book.
+    Replace {
+        sources: Vec<PathBuf>,
+        text: String,
+    },
+    /// Whether to have the chapters in this order.
+    Sort(Vec<String>),
 }
 
 #[derive(Clone)]
 enum Next {
+    New { is_epub3: bool },
     Open(PathBuf),
     Exit,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
+    New { is_epub3: bool },
     Open,
     Save,
     SaveAs,
@@ -97,6 +116,7 @@ enum Command {
     DeleteLine,
     Find,
     Search(Act),
+    Files(browser::Act),
     Mark,
     GoToLine,
 }
@@ -112,17 +132,23 @@ const fn entry(label: &'static str, command: Command, modifiers: Modifiers, key:
     Entry { label, command, keys: Some(KeyboardShortcut::new(modifiers, key)) }
 }
 
+const fn plain(label: &'static str, command: Command) -> Entry {
+    Entry { label, command, keys: None }
+}
+
 const CTRL: Modifiers = Modifiers::COMMAND;
 const CTRL_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
 const CTRL_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
 
 /// The keys are Sigil's.
-const FILE: [Entry; 5] = [
+const FILE: [Entry; 7] = [
+    entry("New EPUB 3", Command::New { is_epub3: true }, CTRL, Key::N),
+    plain("New EPUB 2", Command::New { is_epub3: false }),
     entry("Open...", Command::Open, CTRL, Key::O),
     entry("Save", Command::Save, CTRL, Key::S),
     entry("Save As...", Command::SaveAs, CTRL_SHIFT, Key::S),
     entry("Close Tab", Command::CloseTab, CTRL, Key::W),
-    Entry { label: "Exit", command: Command::Exit, keys: None },
+    plain("Exit", Command::Exit),
 ];
 const EDIT: [Entry; 7] = [
     entry("Undo", Command::Undo, CTRL, Key::Z),
@@ -151,6 +177,7 @@ impl Command {
     fn is_of_the_field(self) -> bool {
         use Command::{Copy, Cut, Paste, Redo, SelectAll, Undo};
         matches!(self, Undo | Redo | Cut | Copy | Paste | SelectAll)
+            || self == Command::Files(browser::Act::Delete)
     }
 }
 
@@ -166,6 +193,7 @@ impl Default for Studio {
             preview: Preview::default(),
             question: None,
             find: Find::default(),
+            naming: None,
             line: None,
             back_to_text: false,
             status: String::new(),
@@ -175,15 +203,21 @@ impl Default for Studio {
     }
 }
 
-fn ask(words: &Words, ask: Ask) -> Option<PathBuf> {
-    let dialog = rfd::FileDialog::new().add_filter("EPUB", &["epub"]);
+fn ask(words: &Words, ask: Ask) -> Vec<PathBuf> {
+    let dialog = rfd::FileDialog::new();
+    let books = || rfd::FileDialog::new().add_filter("EPUB", &["epub"]);
     match ask {
-        Ask::Open => dialog.set_title(words.get("Open File")).pick_file(),
-        Ask::SaveAs(present) => dialog
+        Ask::Open => books().set_title(words.get("Open File")).pick_file().into_iter().collect(),
+        Ask::SaveAs(present) => books()
             .set_title(words.get("Save As"))
             .set_directory(present.parent().unwrap_or(Path::new("")))
             .set_file_name(present.file_name().unwrap_or_default().to_string_lossy())
-            .save_file(),
+            .save_file()
+            .into_iter()
+            .collect(),
+        Ask::Add => {
+            dialog.set_title(words.get("Add Existing Files...")).pick_files().unwrap_or_default()
+        }
     }
 }
 
@@ -222,10 +256,7 @@ impl Studio {
         let notice = match Book::open(path) {
             Ok(book) => {
                 let notice = book.problem().map(str::to_string);
-                self.shelf += 1;
-                self.preview = Preview::default();
-                self.status.clear();
-                self.open = Some(Open::new(book, path.to_path_buf(), self.shelf));
+                self.put(book, Some(path.to_path_buf()));
                 notice
             }
             Err(OpenError::Protected) => Some(
@@ -244,17 +275,58 @@ impl Studio {
         self.question = notice.map(Question::Notice);
     }
 
-    /// Whether the book is now on disk as it is here.
+    /// Has `book` be the open one.
+    fn put(&mut self, book: Book, path: Option<PathBuf>) {
+        self.shelf += 1;
+        self.preview = Preview::default();
+        self.status.clear();
+        self.open = Some(Open::new(book, path, self.shelf));
+    }
+
+    /// Begins a book in place of the present one, whose changes are lost.
+    fn begin(&mut self, ctx: &Context, is_epub3: bool) {
+        let book = Book::create(&Blank {
+            is_epub3,
+            language: &sys_locale::get_locale().unwrap_or("en".into()),
+            title: self.words.get("[Title here]"),
+            contents: self.words.get("Table of Contents"),
+            landmarks: self.words.get("Landmarks"),
+            start: self.words.get("Start"),
+        });
+        let first = book.package().spine.first().cloned();
+        self.put(book, None);
+        if let (Some(open), Some(first)) = (&mut self.open, first) {
+            open.show_file(ctx, &first);
+        }
+    }
+
+    /// The path the book is saved under, or would be if it had one.
+    fn present_path(&self) -> PathBuf {
+        let path = self.open.as_ref().and_then(|open| open.path.clone());
+        path.unwrap_or_else(|| self.words.get("untitled.epub").into())
+    }
+
+    fn save_as(&mut self) -> bool {
+        let path = (self.ask)(&self.words, Ask::SaveAs(&self.present_path())).pop();
+        path.is_some_and(|path| self.save_book(Some(path)))
+    }
+
+    /// Whether the book is now on disk as it is here. One that has no path yet
+    /// is asked for it.
     fn save_book(&mut self, path: Option<PathBuf>) -> bool {
         let Some(open) = &mut self.open else { return true };
-        let path = path.unwrap_or_else(|| open.path.clone());
+        let Some(path) = path.or_else(|| open.path.clone()) else { return self.save_as() };
         match open.book.save(&path) {
             Ok(()) => {
                 self.status = self.words.with("Saved: %1", &path.display().to_string());
-                open.path = path;
+                open.path = Some(path);
                 true
             }
-            Err(reason) => {
+            Err(error) => {
+                let reason = match error {
+                    SaveError::Refused(refusal) => self.refused(&refusal),
+                    SaveError::Unwritten(reason) => reason,
+                };
                 let reason = self.words.with("Cannot save EPUB: %1", &reason);
                 self.question = Some(Question::Notice(reason));
                 false
@@ -264,8 +336,9 @@ impl Studio {
 
     fn run(&mut self, ctx: &Context, command: Command) {
         match command {
+            Command::New { is_epub3 } => self.go_on(ctx, Next::New { is_epub3 }),
             Command::Open => {
-                if let Some(path) = (self.ask)(&self.words, Ask::Open) {
+                if let Some(path) = (self.ask)(&self.words, Ask::Open).pop() {
                     self.go_on(ctx, Next::Open(path));
                 }
             }
@@ -273,9 +346,8 @@ impl Studio {
                 self.save_book(None);
             }
             Command::SaveAs => {
-                let Some(open) = &self.open else { return };
-                if let Some(path) = (self.ask)(&self.words, Ask::SaveAs(&open.path)) {
-                    self.save_book(Some(path));
+                if self.open.is_some() {
+                    self.save_as();
                 }
             }
             Command::CloseTab => {
@@ -286,6 +358,7 @@ impl Studio {
             Command::Exit => self.go_on(ctx, Next::Exit),
             Command::Find => self.open_find(),
             Command::Search(act) => self.search(ctx, act),
+            Command::Files(act) => self.manage(ctx, act),
             _ => self.edit(ctx, command),
         }
         self.settle(ctx);
@@ -385,6 +458,7 @@ impl Studio {
 
     fn go(&mut self, ctx: &Context, next: Next) {
         match next {
+            Next::New { is_epub3 } => self.begin(ctx, is_epub3),
             Next::Open(path) => self.open(&path),
             Next::Exit => {
                 self.leaving = true;
@@ -414,7 +488,7 @@ impl Studio {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let mut command = None;
-        if self.question.is_none() && self.line.is_none() {
+        if self.question.is_none() && self.line.is_none() && self.naming.is_none() {
             command = pressed(&ctx);
             if self.find.shown
                 && !Popup::is_any_open(&ctx)
@@ -425,11 +499,18 @@ impl Studio {
                     ctx.memory_mut(|memory| memory.request_focus(editor.id()));
                 }
             }
-            let dropped = ctx.input(|input| {
-                input.raw.dropped_files.first().map(|file| file.path().to_path_buf())
+            let dropped: Vec<PathBuf> = ctx.input(|input| {
+                input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect()
             });
-            if let Some(path) = dropped {
-                self.go_on(&ctx, Next::Open(path));
+            let is_book = |path: &&PathBuf| {
+                path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("epub"))
+            };
+            if let Some(book) = dropped.iter().find(is_book).or(dropped.first())
+                && (self.open.is_none() || is_book(&book))
+            {
+                self.go_on(&ctx, Next::Open(book.clone()));
+            } else if !dropped.is_empty() {
+                self.add_existing(&ctx, dropped);
             }
         }
         for event in self.preview.events() {
@@ -446,8 +527,13 @@ impl Studio {
 
         Panel::top("menu").show(ui, |ui| command = self.menu(ui).or(command));
         Panel::bottom("status").show(ui, |ui| self.status_line(ui));
+        if let Some(open) = &mut self.open {
+            open.select_active();
+        }
         if !self.hidden_files && self.open.is_some() {
-            Panel::left("files").default_size(260.0).show(ui, |ui| self.files(ui));
+            Panel::left("files")
+                .default_size(260.0)
+                .show(ui, |ui| command = self.files(ui).or(command));
         }
         if !self.hidden_page && self.open.is_some() {
             let half = ui.available_width() / 2.0;
@@ -469,6 +555,7 @@ impl Studio {
         self.settle(&ctx);
         self.ask_question(&ctx);
         self.ask_line(&ctx);
+        self.ask_name(&ctx);
 
         if let Some(command) = command {
             self.run(&ctx, command);
@@ -484,7 +571,8 @@ impl Studio {
 
     fn present_title(&self) -> String {
         let Some(open) = &self.open else { return NAME.into() };
-        let name = open.path.file_name().unwrap_or_default().to_string_lossy();
+        let path = self.present_path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
         let mark = if open.book.is_modified() { "*" } else { "" };
         format!("{name}{mark} - {NAME}")
     }
@@ -492,6 +580,7 @@ impl Studio {
     fn menu(&mut self, ui: &mut Ui) -> Option<Command> {
         let mut chosen = None;
         let has_book = self.open.is_some();
+        let has_tab = self.open.as_ref().is_some_and(|open| open.active_path().is_some());
         let editor = self.open.as_mut().and_then(Open::editor);
         let (has_text, undo, redo) =
             editor.map_or((false, false, false), |it| (true, it.can_undo(), it.can_redo()));
@@ -500,14 +589,20 @@ impl Studio {
             for (title, entries) in [("File", &FILE[..]), ("Edit", &EDIT), ("Search", &SEARCH)] {
                 MenuButton::new(words.get(title)).ui(ui, |ui| {
                     let enabled = |command| match command {
-                        Command::Open | Command::Exit => true,
-                        Command::Save | Command::SaveAs | Command::CloseTab => has_book,
+                        Command::New { .. } | Command::Open | Command::Exit => true,
+                        Command::Save | Command::SaveAs => has_book,
+                        Command::CloseTab => has_tab,
                         Command::Find | Command::Search(_) => has_book,
                         Command::Undo => undo,
                         Command::Redo => redo,
                         _ => has_text,
                     };
                     chosen = show_entries(ui, words, entries, enabled).or(chosen);
+                });
+            }
+            if let Some(open) = &self.open {
+                MenuButton::new(words.get("Book")).ui(ui, |ui| {
+                    chosen = browser::menu(ui, words, open).or(chosen);
                 });
             }
             MenuButton::new(words.get("View")).ui(ui, |ui| {
@@ -539,43 +634,6 @@ impl Studio {
                 });
             }
         });
-    }
-
-    fn files(&mut self, ui: &mut Ui) {
-        let Some(open) = &mut self.open else { return };
-        ui.strong(self.words.get("Book Browser"));
-        ui.separator();
-        let active = open.tabs.get(open.active).map(|tab| tab.path.clone());
-        let mut chosen = None;
-        ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            let listing = open.book.listing();
-            for (title, kinds) in GROUPS {
-                let files: Vec<&str> = listing
-                    .iter()
-                    .filter(|(kind, _)| kinds.contains(kind))
-                    .flat_map(|(_, files)| files.iter().copied())
-                    .collect();
-                if files.is_empty() {
-                    continue;
-                }
-                let heading = format!("{} ({})", self.words.get(title), files.len());
-                let group = CollapsingHeader::new(heading)
-                    .id_salt(title)
-                    .default_open(kinds.contains(&Kind::Chapter));
-                group.show(ui, |ui| {
-                    for path in files {
-                        let is_active = active.as_deref() == Some(path);
-                        let name = studio_book::path::name(path);
-                        if ui.selectable_label(is_active, name).on_hover_text(path).clicked() {
-                            chosen = Some(path.to_string());
-                        }
-                    }
-                });
-            }
-        });
-        if let Some(path) = chosen {
-            open.show_file(ui.ctx(), &path);
-        }
     }
 
     fn source(&mut self, ui: &mut Ui) -> Option<Command> {
@@ -731,7 +789,12 @@ impl Studio {
     fn ask_question(&mut self, ctx: &Context) {
         let Some(question) = &self.question else { return };
         let text = match question {
-            Question::Notice(text) => text.as_str(),
+            Question::Notice(text)
+            | Question::Delete { text, .. }
+            | Question::Replace { text, .. } => text.as_str(),
+            Question::Sort(_) => {
+                self.words.get("Are you sure you want to sort the selected files alphanumerically?")
+            }
             Question::Unsaved(_) => {
                 self.words.get("The document has been modified.\nDo you want to save your changes?")
             }
@@ -739,6 +802,9 @@ impl Studio {
         let buttons: &[&str] = match question {
             Question::Notice(_) => &["Close"],
             Question::Unsaved(_) => &["Save", "Don't Save", "Cancel"],
+            Question::Delete { .. } => &["Delete", "Cancel"],
+            Question::Replace { .. } => &["Replace", "Don't Replace", "Cancel"],
+            Question::Sort(_) => &["Sort", "Cancel"],
         };
         let mut pressed = None;
         let modal = Modal::new(Id::unique("question")).show(ctx, |ui| {
@@ -756,17 +822,28 @@ impl Studio {
         if pressed.is_none() && !modal.should_close() {
             return;
         }
-        if let Some(Question::Unsaved(next)) = self.question.take()
-            && (pressed == Some("Don't Save") || pressed == Some("Save") && self.save_book(None))
-        {
-            self.go(ctx, next);
+        let Some(question) = self.question.take() else { return };
+        match (question, pressed) {
+            (Question::Unsaved(next), Some("Don't Save")) => self.go(ctx, next),
+            (Question::Unsaved(next), Some("Save")) => {
+                if self.save_book(None) {
+                    self.go(ctx, next);
+                }
+            }
+            (Question::Delete { files, .. }, Some("Delete")) => self.delete(ctx, &files),
+            (Question::Replace { sources, .. }, Some(answer @ ("Replace" | "Don't Replace"))) => {
+                self.import(ctx, &sources, answer == "Replace");
+            }
+            (Question::Sort(order), Some("Sort")) => self.reorder(ctx, &order),
+            _ => {}
         }
+        ctx.request_repaint();
     }
 }
 
 /// The command whose keys were just pressed.
 fn pressed(ctx: &Context) -> Option<Command> {
-    let entries = || FILE.iter().chain(&EDIT).chain(&SEARCH);
+    let entries = || FILE.iter().chain(&EDIT).chain(&SEARCH).chain(&BOOK);
     let find = |longer: bool| {
         entries().filter(|entry| !entry.command.is_of_the_field()).find(|entry| {
             entry.keys.is_some_and(|keys| {
@@ -792,8 +869,11 @@ fn show_entries(
             let key = keys.logical_key;
             ui.ctx().format_shortcut(&keys).replace(key.name(), key.symbol_or_name())
         });
-        let keys = keys.unwrap_or_default();
-        let button = Button::new(words.get(label)).shortcut_text(keys);
+        let mut button = Button::new(words.get(label));
+        // An empty one would leave a space at the end of the name of the button.
+        if let Some(keys) = keys {
+            button = button.shortcut_text(keys);
+        }
         if ui.add_enabled(enabled(*command), button).clicked() {
             chosen = Some(*command);
             // egui does it only for the mouse.
@@ -802,15 +882,3 @@ fn show_entries(
     }
     chosen
 }
-
-/// The headings of the files, as in Sigil.
-const GROUPS: [(&str, &[Kind]); 8] = [
-    ("Text", &[Kind::Chapter]),
-    ("Styles", &[Kind::Style]),
-    ("Images", &[Kind::Image, Kind::Drawing]),
-    ("Fonts", &[Kind::Font]),
-    ("Audio", &[Kind::Audio]),
-    ("Video", &[Kind::Video]),
-    ("Scripts", &[Kind::Script]),
-    ("Misc", &[Kind::Other, Kind::Package, Kind::Contents]),
-];

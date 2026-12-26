@@ -18,7 +18,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub(crate) fn of(path: &str, declared: Option<&str>) -> Kind {
+    pub fn of(path: &str, declared: Option<&str>) -> Kind {
         // The extension answers when the declared type says nothing known.
         let types = [declared.unwrap_or(""), media_type(path)];
         types.into_iter().find_map(Kind::from_media_type).unwrap_or(Kind::Other)
@@ -43,7 +43,7 @@ impl Kind {
 }
 
 /// The type of a file nobody declared.
-pub(crate) fn media_type(path: &str) -> &'static str {
+pub fn media_type(path: &str) -> &'static str {
     let name = path.rsplit('/').next().unwrap_or(path);
     let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
     match extension.to_ascii_lowercase().as_str() {
@@ -51,7 +51,10 @@ pub(crate) fn media_type(path: &str) -> &'static str {
         "css" => "text/css",
         "ncx" => "application/x-dtbncx+xml",
         "opf" => "application/oebps-package+xml",
-        "xml" | "xpgt" | "smil" => "application/xml",
+        "xml" => "application/xml",
+        "smil" => "application/smil+xml",
+        "pls" => "application/pls+xml",
+        "xpgt" => "application/vnd.adobe-page-template+xml",
         "js" => "text/javascript",
         "svg" => "image/svg+xml",
         "png" => "image/png",
@@ -59,16 +62,30 @@ pub(crate) fn media_type(path: &str) -> &'static str {
         "gif" => "image/gif",
         "webp" => "image/webp",
         "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        "avif" => "image/avif",
+        "jxl" => "image/jxl",
         "ttf" => "font/ttf",
         "otf" => "font/otf",
+        "ttc" => "font/collection",
         "woff" => "font/woff",
         "woff2" => "font/woff2",
         "mp3" => "audio/mpeg",
         "m4a" => "audio/mp4",
         "ogg" | "oga" => "audio/ogg",
+        "opus" => "audio/opus",
+        "aac" => "audio/aac",
         "mp4" | "m4v" => "video/mp4",
         "webm" => "video/webm",
-        "txt" | "pgn" => "text/plain",
+        "ogv" => "video/ogg",
+        "mov" => "video/quicktime",
+        "vtt" => "text/vtt",
+        "ttml" => "application/ttml+xml",
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        "pgn" => "application/x-chess-pgn",
+        "fen" => "text/x-fen",
+        "epd" => "text/x-epd",
         "json" => "application/json",
         _ => "application/octet-stream",
     }

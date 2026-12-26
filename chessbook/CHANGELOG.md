@@ -24,7 +24,7 @@
 - O `.epub` gravado não leva mais a data de gravação dentro dele: o mesmo livro
   gera sempre o mesmo arquivo.
 
-### Interface nova em Rust (duas primeiras etapas)
+### Interface nova em Rust (três primeiras etapas)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
@@ -35,6 +35,14 @@
   no NCX ou só no trecho marcado, com expressões regulares e as mesmas teclas do
   Sigil. Uma substituição em vários arquivos pode ser desfeita em cada um.
 - A página acompanha o cursor, e um clique na página leva o cursor à letra clicada.
+- Adicionar, copiar, renomear, mover e excluir arquivos, um ou vários de uma vez.
+  Os links dos capítulos, das folhas de estilo, do sumário e do OPF acompanham a
+  mudança; o resto de cada arquivo fica como estava.
+- Um capítulo que vem do disco traz as imagens, os estilos e as fontes que usa.
+- A ordem de leitura muda arrastando os capítulos ou pelo menu *Livro*.
+- Livro novo em EPUB 3 ou EPUB 2.
+- Fontes ocultadas aparecem na página, e dá para ocultar uma fonte pelo método da
+  Adobe ou do IDPF.
 
 ### Travadas ao abrir e ao fechar
 

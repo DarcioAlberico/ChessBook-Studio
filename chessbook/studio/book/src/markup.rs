@@ -233,31 +233,41 @@ pub fn mark(text: &str, mark: &str) -> Option<usize> {
 
 /// The value of an attribute of a tag, as it is written.
 pub fn attribute<'a>(tag: &'a str, key: &str) -> Option<&'a str> {
-    let mut rest = tag;
-    loop {
-        // To what follows the next space outside a value.
-        rest = &rest[rest.find(|letter: char| letter.is_whitespace())?..];
-        rest = rest.trim_start();
-        let end = rest.find(|letter: char| letter.is_whitespace() || "=>/".contains(letter))?;
-        let (name, after) = rest.split_at(end);
-        let Some(value) = after.trim_start().strip_prefix('=') else {
-            if after.trim_start().starts_with(['>', '/']) {
-                return None;
-            }
-            continue;
-        };
-        let value = value.trim_start();
-        let quote = value.chars().next().filter(|quote| "\"'".contains(*quote))?;
-        let length = value[1..].find(quote)?;
-        if name == key {
-            return Some(&value[1..1 + length]);
+    attributes(tag).find(|(name, _)| *name == key).map(|(_, value)| &tag[value])
+}
+
+/// The attributes of a tag that have a value, and where in the tag it is.
+pub fn attributes(tag: &str) -> impl Iterator<Item = (&str, Range<usize>)> {
+    let is_end = |letter: char| letter.is_whitespace() || "=>/".contains(letter);
+    // To what follows the name.
+    let mut at = tag.find(char::is_whitespace).unwrap_or(tag.len());
+    std::iter::from_fn(move || {
+        loop {
+            at += tag[at..].find(|letter: char| !letter.is_whitespace() && letter != '/')?;
+            let start = at;
+            at += tag[at..].find(is_end).unwrap_or(tag.len() - at);
+            let name = &tag[start..at];
+            let after = tag[at..].trim_start();
+            let Some(value) = after.strip_prefix('=') else {
+                if after.starts_with('>') {
+                    return None;
+                }
+                continue;
+            };
+            let value = value.trim_start();
+            at = tag.len() - value.len();
+            let quote = value.chars().next().filter(|quote| "\"'".contains(*quote));
+            let (start, length) = match quote {
+                Some(quote) => (at + 1, value[1..].find(quote)?),
+                None => {
+                    let ends = |letter: char| letter.is_whitespace() || letter == '>';
+                    (at, value.find(ends).unwrap_or(value.len()))
+                }
+            };
+            at = start + length + usize::from(quote.is_some());
+            return Some((name, start..start + length));
         }
-        // From the closing quote, for the search above to go past it.
-        rest = &value[1 + length + 1..];
-        if !rest.starts_with(char::is_whitespace) {
-            return None;
-        }
-    }
+    })
 }
 
 /// The tag at `at` and the one that opens or closes the same element.

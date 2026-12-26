@@ -2,12 +2,12 @@
 //! and the searches that go through them.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 
-use eframe::egui::{Context, Id};
-use studio_book::{Book, Kind, markup};
+use eframe::egui::{Context, Id, Modifiers};
+use studio_book::{Book, Kind, Refusal, markup};
 
 use crate::editor::{Cursor, Editor, Place};
 use crate::find::Scope;
@@ -17,7 +17,8 @@ use crate::tab::Tab;
 
 pub struct Open {
     pub book: Book,
-    pub path: PathBuf,
+    /// Nothing for a book that was never saved.
+    pub path: Option<PathBuf>,
     pub tabs: Vec<Tab>,
     pub active: usize,
     /// The chapter or drawing last looked at, which the page keeps while a
@@ -27,11 +28,21 @@ pub struct Open {
     pub mark: String,
     /// When the text last changed, in the clock of the interface.
     pub changed_at: f64,
+    /// The files selected in the Book Browser, in no order.
+    pub selected: Vec<String>,
+    /// Whether the Book Browser is to bring them into sight.
+    pub reveals: bool,
+    /// Where a selection with Shift begins.
+    anchor: Option<String>,
+    /// The active file when it was last seen to change.
+    seen: Option<String>,
     /// Every file that was opened or changed, with what there is to undo. They
     /// outlive their tabs.
     editors: HashMap<String, Editor>,
     /// Tells this book from the ones opened before it.
     shelf: u64,
+    /// How many editors there were, for each to have an id of its own.
+    made: u64,
     spot: Option<Spot>,
 }
 
@@ -59,7 +70,7 @@ pub enum Outcome {
 }
 
 impl Open {
-    pub fn new(book: Book, path: PathBuf, shelf: u64) -> Open {
+    pub fn new(book: Book, path: Option<PathBuf>, shelf: u64) -> Open {
         Open {
             book,
             path,
@@ -68,10 +79,139 @@ impl Open {
             page: None,
             mark: String::new(),
             changed_at: 0.0,
+            selected: Vec::new(),
+            reveals: false,
+            anchor: None,
+            seen: None,
             editors: HashMap::new(),
             shelf,
+            made: 0,
             spot: None,
         }
+    }
+
+    /// Does something to the files of the book and has what is open follow.
+    /// `moves` has the new path of each file that goes to another.
+    pub fn change<T>(
+        &mut self,
+        ctx: &Context,
+        moves: &BTreeMap<String, String>,
+        act: impl FnOnce(&mut Book) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        self.settle(ctx.input(|input| input.time));
+        let done = act(&mut self.book)?;
+        self.follow(ctx, moves);
+        // Nobody is typing: the page need not wait.
+        self.changed_at = f64::NEG_INFINITY;
+        Ok(done)
+    }
+
+    fn follow(&mut self, ctx: &Context, moves: &BTreeMap<String, String>) {
+        let book = &self.book;
+        let now = |path: String| {
+            Some(moves.get(&path).cloned().unwrap_or(path)).filter(|path| book.contains(path))
+        };
+        let editors = std::mem::take(&mut self.editors).into_iter();
+        self.editors = editors.filter_map(|(path, editor)| Some((now(path)?, editor))).collect();
+        for (path, editor) in &mut self.editors {
+            if let Some(text) = book.text(path) {
+                editor.renew(&text);
+            }
+        }
+        self.selected = std::mem::take(&mut self.selected).into_iter().filter_map(now).collect();
+        self.anchor = self.anchor.take().and_then(now);
+        self.seen = self.seen.take().and_then(now);
+        self.page = self.page.take().and_then(now);
+        self.spot = None;
+        let paths: Vec<_> =
+            self.tabs.iter_mut().map(|tab| now(std::mem::take(&mut tab.path))).collect();
+        for (index, path) in paths.into_iter().enumerate().rev() {
+            match path {
+                // What it shows may be another.
+                Some(path) if !self.tabs[index].is_source() => {
+                    self.tabs[index] = Tab::new(ctx, &self.book, &path);
+                }
+                Some(path) => self.tabs[index].path = path,
+                None => self.close(index),
+            }
+        }
+        if let Some(path) = self.active_path().map(str::to_string) {
+            self.show_file(ctx, &path);
+        }
+    }
+
+    /// Selects a file as a click with these keys does.
+    pub fn select(&mut self, path: &str, modifiers: Modifiers) {
+        let from = self.anchor.clone().filter(|_| modifiers.shift);
+        if let Some(from) = from {
+            let files = self.listed();
+            let place = |path: &str| files.iter().position(|file| file == path);
+            if let (Some(from), Some(to)) = (place(&from), place(path)) {
+                self.selected = files[from.min(to)..=from.max(to)].to_vec();
+                return;
+            }
+        }
+        if modifiers.command && self.selected.iter().any(|selected| selected == path) {
+            self.selected.retain(|selected| selected != path);
+        } else {
+            if !modifiers.command {
+                self.selected.clear();
+            }
+            self.selected.push(path.to_string());
+        }
+        self.anchor = Some(path.to_string());
+    }
+
+    /// Has the selection go to the active file when that is another, unless it
+    /// is selected already.
+    pub fn select_active(&mut self) {
+        let active = self.active_path().map(str::to_string);
+        if active != self.seen {
+            if let Some(active) = active.as_ref().filter(|path| !self.selected.contains(path)) {
+                self.select(active, Modifiers::NONE);
+            }
+            self.seen = active;
+        }
+    }
+
+    /// Selects every file of the kinds that are selected.
+    pub fn select_alike(&mut self) {
+        let kinds: Vec<Kind> = self.selected.iter().map(|path| self.book.kind(path)).collect();
+        self.selected = self.listed();
+        self.selected.retain(|path| kinds.contains(&self.book.kind(path)));
+    }
+
+    /// Selects files and has them seen.
+    pub fn reveal(&mut self, paths: Vec<String>) {
+        self.anchor = paths.first().cloned();
+        (self.selected, self.reveals) = (paths, true);
+    }
+
+    /// The selected files in the order they are listed.
+    pub fn selection(&self) -> Vec<String> {
+        let mut files = self.listed();
+        files.retain(|path| self.selected.contains(path));
+        files
+    }
+
+    fn listed(&self) -> Vec<String> {
+        let listing = self.book.listing().into_iter();
+        listing.flat_map(|(_, files)| files).map(str::to_string).collect()
+    }
+
+    /// The file listed after `files`, or before when they are the last.
+    pub fn next_to(&self, files: &[String]) -> Option<String> {
+        let listed = self.listed();
+        let last = listed.iter().rposition(|path| files.contains(path))?;
+        let mut others = listed[last + 1..].iter().chain(listed[..last].iter().rev());
+        others.find(|path| !files.contains(path)).cloned()
+    }
+
+    /// The chapter a new one goes after.
+    pub fn present_chapter(&self) -> Option<String> {
+        let selection = self.selection();
+        let is_chapter = |path: &&String| self.book.kind(path) == Kind::Chapter;
+        selection.iter().rev().find(is_chapter).or(self.page.as_ref()).cloned()
     }
 
     pub fn show_file(&mut self, ctx: &Context, path: &str) {
@@ -117,7 +257,9 @@ impl Open {
                 _ if text.trim_start().starts_with('<') => Language::Xml,
                 _ => Language::None,
             };
-            let id = Id::unique(("editor", self.shelf, path));
+            // Not by its path, which may become that of another.
+            self.made += 1;
+            let id = Id::unique(("editor", self.shelf, self.made));
             self.editors.insert(path.to_string(), Editor::new(id, text, language));
         }
         self.editors.get_mut(path)
@@ -180,18 +322,23 @@ impl Open {
                 let tab = self.tabs.get(self.active).filter(|tab| tab.is_source());
                 return tab.map(|tab| tab.path.clone()).into_iter().collect();
             }
-            Scope::Chapters | Scope::TabbedChapters => Kind::Chapter,
-            Scope::Styles | Scope::TabbedStyles => Kind::Style,
+            Scope::Chapters | Scope::TabbedChapters | Scope::SelectedChapters => Kind::Chapter,
+            Scope::Styles | Scope::TabbedStyles | Scope::SelectedStyles => Kind::Style,
             Scope::Package => Kind::Package,
             Scope::Contents => Kind::Contents,
         };
-        let tabbed = matches!(scope, Scope::TabbedChapters | Scope::TabbedStyles);
+        let is_wanted = |path: &str| match scope {
+            Scope::TabbedChapters | Scope::TabbedStyles => {
+                self.tabs.iter().any(|tab| tab.path == path)
+            }
+            Scope::SelectedChapters | Scope::SelectedStyles => {
+                self.selected.iter().any(|selected| selected == path)
+            }
+            _ => true,
+        };
         let listing = self.book.listing();
         let files = listing.iter().filter(|(found, _)| *found == kind).flat_map(|(_, files)| files);
-        files
-            .filter(|path| !tabbed || self.tabs.iter().any(|tab| tab.path == **path))
-            .map(|path| path.to_string())
-            .collect()
+        files.filter(|path| is_wanted(path)).map(|path| path.to_string()).collect()
     }
 
     /// Where a search from the cursor goes, each stretch after the other.

@@ -7,10 +7,11 @@ use std::rc::Rc;
 use chessbook_studio::{Studio, lang::Words};
 use eframe::egui::{
     Event, Key, Modifiers, PointerButton, Pos2, ViewportCommand, ViewportEvent, ViewportId,
-    accesskit::Role, vec2,
+    accesskit::{Action, ActionRequest, Role},
+    vec2,
 };
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use sigil_chess_io::archive::write_epub;
 use studio_book::Book;
 
@@ -101,6 +102,7 @@ fn assert_at(window: &Window, line: usize, column: usize) {
 const NONE: Modifiers = Modifiers::NONE;
 const SHIFT: Modifiers = Modifiers::SHIFT;
 const CTRL: Modifiers = Modifiers::COMMAND;
+const CTRL_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
 
 /// Looks for `find` to put `replacement` in its place.
 fn look_for(window: &mut Window, find: &str, replacement: &str) {
@@ -132,7 +134,7 @@ fn choose(window: &mut Window, present: &str, choice: &str) {
 /// Has the file dialogs answer `path`.
 fn answer(window: &mut Window, path: &Path) {
     let path = path.to_path_buf();
-    window.state_mut().ask = Box::new(move |_, _| Some(path.clone()));
+    window.state_mut().ask = Box::new(move |_, _| vec![path.clone()]);
 }
 
 fn is_modified(window: &Window) -> bool {
@@ -252,7 +254,7 @@ fn the_dialog_is_asked_only_where_there_is_a_book_to_save() {
     let count = asked.clone();
     window.state_mut().ask = Box::new(move |_, _| {
         *count.borrow_mut() += 1;
-        None
+        Vec::new()
     });
     press(&mut window, Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
     press(&mut window, Modifiers::COMMAND, Key::S);
@@ -523,4 +525,251 @@ fn a_menu_closes_when_the_keyboard_chooses_in_it() {
     press(&mut window, NONE, Key::Enter);
     window.get_by_role_and_label(Role::TextInput, "Find");
     assert!(window.query_by_label_contains("Find and Replace...").is_none());
+}
+
+/// Clicks a file of the Book Browser, not its tab, with some keys down.
+fn pick(window: &mut Window, name: &str, modifiers: Modifiers) {
+    let left = |node: &egui_kittest::Node| node.rect().left();
+    let files = window.get_all_by_label(name);
+    files
+        .min_by(|one, other| left(one).total_cmp(&left(other)))
+        .unwrap()
+        .click_modifiers(modifiers);
+    window.run();
+}
+
+/// Writes the answer to the question of a name, and accepts it.
+fn name(window: &mut Window, label: &str, text: &str) {
+    window.get_by_role_and_label(Role::TextInput, label).focus();
+    window.run();
+    press(window, CTRL, Key::A);
+    window.event(Event::Text(text.into()));
+    window.run();
+    press(window, NONE, Key::Enter);
+}
+
+/// Chooses in the menu of the files.
+fn command(window: &mut Window, label: &str) {
+    click(window, "Book");
+    let entries: Vec<_> = window.get_all_by_role(Role::Button).collect();
+    let starts = |node: &&egui_kittest::Node| {
+        node.accesskit_node().label().is_some_and(|name| name.starts_with(label))
+    };
+    entries.iter().rfind(starts).unwrap().click();
+    window.run();
+}
+
+fn spine(window: &Window) -> Vec<String> {
+    window.state().book().unwrap().package().spine.clone()
+}
+
+#[test]
+fn a_renamed_chapter_is_followed_by_links_tabs_and_what_was_typed() {
+    let sample = Sample::with("renomear", "<a href='b.xhtml#x'>b</a>", "<a href='a.xhtml'>a</a>");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    write(&mut window, "novo");
+    pick(&mut window, "b.xhtml", NONE);
+    write(&mut window, "outro");
+    press(&mut window, CTRL_ALT, Key::R);
+    // The extension is not selected: only the name changes.
+    window.event(Event::Text("fim".into()));
+    window.run();
+    press(&mut window, NONE, Key::Enter);
+    assert!(window.query_by_label("b.xhtml").is_none());
+    assert_eq!(text(&window, "a.xhtml"), "novo<a href='fim.xhtml#x'>b</a>");
+    assert_eq!(text(&window, "fim.xhtml"), "outro<a href='a.xhtml'>a</a>");
+    // Its tab is still the active one, with its text and what there is to undo.
+    press(&mut window, CTRL, Key::Z);
+    assert_eq!(text(&window, "fim.xhtml"), "<a href='a.xhtml'>a</a>");
+    // The other was changed by the renaming, which is not to be undone.
+    pick(&mut window, "a.xhtml", NONE);
+    window.get_by_role(Role::MultilineTextInput).focus();
+    window.run();
+    press(&mut window, CTRL, Key::Z);
+    assert_eq!(text(&window, "a.xhtml"), "novo<a href='fim.xhtml#x'>b</a>");
+    press(&mut window, CTRL, Key::S);
+    assert_eq!(sample.text("a.xhtml"), "novo<a href='fim.xhtml#x'>b</a>");
+    assert_eq!(Book::open(&sample.0).unwrap().package().spine, ["fim.xhtml", "a.xhtml"]);
+}
+
+#[test]
+fn a_name_that_is_taken_is_explained_and_asked_again() {
+    let sample = Sample::new("recusado");
+    let mut window = window(Some(&sample.0));
+    pick(&mut window, "a.xhtml", NONE);
+    command(&mut window, "Rename");
+    name(&mut window, "Name", "B");
+    window.get_by_label_contains("already in use");
+    assert!(!is_modified(&window));
+    name(&mut window, "Name", "c");
+    assert!(window.query_by_role_and_label(Role::TextInput, "Name").is_none());
+    assert_eq!(spine(&window), ["b.xhtml", "c.xhtml"]);
+}
+
+#[test]
+fn several_files_are_selected_named_and_moved_together() {
+    let sample = Sample::with("varios", "<a href='b.xhtml'/>", "<link href='estilo.css'/>");
+    let mut window = window(Some(&sample.0));
+    pick(&mut window, "b.xhtml", NONE);
+    pick(&mut window, "a.xhtml", SHIFT);
+    // Only the first was opened.
+    assert_eq!(
+        window.get_by_role(Role::MultilineTextInput).value().unwrap(),
+        "<link href='estilo.css'/>"
+    );
+    command(&mut window, "Rename");
+    name(&mut window, "Name of the first, which numbers the others", "Parte01");
+    assert_eq!(spine(&window), ["Parte01.xhtml", "Parte02.xhtml"]);
+    command(&mut window, "Move...");
+    name(&mut window, "Folder", "Texto");
+    assert_eq!(spine(&window), ["Texto/Parte01.xhtml", "Texto/Parte02.xhtml"]);
+    assert_eq!(text(&window, "Texto/Parte01.xhtml"), "<link href='../estilo.css'/>");
+    assert_eq!(text(&window, "Texto/Parte02.xhtml"), "<a href='Parte01.xhtml'/>");
+}
+
+#[test]
+fn a_file_is_deleted_only_once_that_is_confirmed() {
+    let sample = Sample::with("excluir", "<a href='b.xhtml'/>", "<p>b</p>");
+    let mut window = window(Some(&sample.0));
+    pick(&mut window, "b.xhtml", NONE);
+    press(&mut window, NONE, Key::Delete);
+    // Who would be left with a link that leads nowhere is named.
+    window.get_by_label_contains("still have links to them:\n    a.xhtml");
+    button(&mut window, "Cancel");
+    assert!(!is_modified(&window));
+    pick(&mut window, "b.xhtml", NONE);
+    press(&mut window, NONE, Key::Delete);
+    button(&mut window, "Delete");
+    assert_eq!(spine(&window), ["a.xhtml"]);
+    assert!(window.query_by_role(Role::MultilineTextInput).is_none());
+    // Now a.xhtml is selected, and it is the last.
+    command(&mut window, "Delete");
+    window.get_by_label_contains("You cannot remove all html files.");
+}
+
+#[test]
+fn delete_in_the_editor_deletes_a_letter() {
+    let sample = Sample::new("letra");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    write(&mut window, "");
+    press(&mut window, NONE, Key::Delete);
+    assert_eq!(text(&window, "a.xhtml"), "p>a</p>");
+}
+
+#[test]
+fn the_reading_order_is_changed_by_the_mouse_and_by_the_menu() {
+    let sample = Sample::new("ordem");
+    let mut window = window(Some(&sample.0));
+    let (from, to) = {
+        let (from, to) = (window.get_by_label("b.xhtml"), window.get_by_label("a.xhtml"));
+        (from.rect().center(), to.rect().center_bottom() - vec2(0.0, 2.0))
+    };
+    point(&mut window, from, to, 1);
+    assert_eq!(spine(&window), ["a.xhtml", "b.xhtml"]);
+    pick(&mut window, "b.xhtml", NONE);
+    command(&mut window, "Move Up");
+    assert_eq!(spine(&window), ["b.xhtml", "a.xhtml"]);
+    pick(&mut window, "a.xhtml", CTRL);
+    command(&mut window, "Sort");
+    button(&mut window, "Sort");
+    assert_eq!(spine(&window), ["a.xhtml", "b.xhtml"]);
+    press(&mut window, CTRL, Key::S);
+    assert_eq!(Book::open(&sample.0).unwrap().package().spine, ["a.xhtml", "b.xhtml"]);
+}
+
+#[test]
+fn files_are_added_from_disk_and_blank() {
+    let sample = Sample::new("adicionar");
+    let folder = std::env::temp_dir().join(format!("studio-{}-disco", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("c.xhtml"), "<img src='f.png'/>").unwrap();
+    std::fs::write(folder.join("f.png"), "1").unwrap();
+    let mut window = window(Some(&sample.0));
+    pick(&mut window, "b.xhtml", NONE);
+    answer(&mut window, &folder.join("c.xhtml"));
+    command(&mut window, "Add Existing Files...");
+    assert_eq!(spine(&window), ["b.xhtml", "c.xhtml", "a.xhtml"]);
+    assert_eq!(window.get_by_role(Role::MultilineTextInput).value().unwrap(), "<img src='f.png'/>");
+    // The image came along. Another in its place is asked about.
+    std::fs::write(folder.join("f.png"), "2").unwrap();
+    answer(&mut window, &folder.join("f.png"));
+    command(&mut window, "Add Existing Files...");
+    button(&mut window, "Don't Replace");
+    let image = |window: &Window| window.state().book().unwrap().bytes("f.png").unwrap();
+    assert_eq!(*image(&window), *b"1");
+    command(&mut window, "Add Existing Files...");
+    button(&mut window, "Replace");
+    assert_eq!(*image(&window), *b"2");
+    std::fs::remove_dir_all(&folder).unwrap();
+    pick(&mut window, "b.xhtml", NONE);
+    command(&mut window, "Add Blank HTML File");
+    assert_eq!(spine(&window)[1], "Section0001.xhtml");
+    press(&mut window, CTRL | SHIFT, Key::Y);
+    assert_eq!(spine(&window)[2], "Section0002.xhtml");
+}
+
+#[test]
+fn a_group_opens_for_the_mouse_and_for_a_screen_reader() {
+    let sample = Sample::new("grupo");
+    let mut window = window(Some(&sample.0));
+    let ask = |window: &mut Window, action| {
+        let (target_node, target_tree) =
+            window.get_by_label("Styles (1)").accesskit_node().locate();
+        let request = ActionRequest { action, target_tree, target_node, data: None };
+        window.event(Event::AccessKitActionRequest(request));
+        window.run();
+    };
+    assert!(window.query_by_label("estilo.css").is_none());
+    ask(&mut window, Action::Expand);
+    window.get_by_label("estilo.css");
+    ask(&mut window, Action::Collapse);
+    assert!(window.query_by_label("estilo.css").is_none());
+    click(&mut window, "Styles (1)");
+    click(&mut window, "estilo.css");
+    click(&mut window, "Book");
+    window.get_by_role_and_label(Role::Button, "Move...");
+    press(&mut window, NONE, Key::Escape);
+    assert_eq!(window.get_by_role(Role::MultilineTextInput).value().unwrap(), "p{}");
+}
+
+#[test]
+fn a_new_book_is_asked_for_its_path_when_saved() {
+    let sample = Sample::new("novo");
+    let target = sample.0.with_extension("outro.epub");
+    let mut window = window(None);
+    press(&mut window, CTRL, Key::N);
+    assert_eq!(spine(&window)[0], "OEBPS/Text/Section0001.xhtml");
+    write(&mut window, " ");
+    window.state_mut().ask = Box::new(|_, _| Vec::new());
+    press(&mut window, CTRL, Key::S);
+    assert!(is_modified(&window));
+    answer(&mut window, &target);
+    press(&mut window, CTRL, Key::S);
+    assert!(!is_modified(&window));
+    let saved = Book::open(&target).unwrap();
+    std::fs::remove_file(&target).unwrap();
+    assert_eq!((saved.problem(), saved.package().is_epub3()), (None, true));
+}
+
+#[test]
+fn a_search_keeps_to_the_selected_files() {
+    let sample = Sample::with("escolhidos", "um um", "um");
+    let mut window = window(Some(&sample.0));
+    pick(&mut window, "b.xhtml", NONE);
+    pick(&mut window, "a.xhtml", NONE);
+    look_for(&mut window, "um", "dois");
+    choose(&mut window, "Current File", "Selected HTML Files");
+    button(&mut window, "Count All");
+    window.get_by_label("Matches found: 2");
+    pick(&mut window, "b.xhtml", CTRL);
+    button(&mut window, "Count All");
+    window.get_by_label("Matches found: 3");
+    // Going from one to the other does not change what is selected.
+    button(&mut window, "Find Next");
+    button(&mut window, "Find Next");
+    button(&mut window, "Find Next");
+    button(&mut window, "Count All");
+    window.get_by_label("Matches found: 3");
 }

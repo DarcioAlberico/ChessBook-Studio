@@ -31,6 +31,17 @@ pub fn resolve(folder: &str, link: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// The way from a folder to a file, not yet as an address.
+pub fn relative(folder: &str, path: &str) -> String {
+    let mut from = folder.split_inclusive('/').peekable();
+    let mut rest = path;
+    while let Some(after) = from.peek().and_then(|part| rest.strip_prefix(part)) {
+        rest = after;
+        from.next();
+    }
+    "../".repeat(from.count()) + rest
+}
+
 /// `path` as the path of an address.
 pub fn encode(path: &str) -> String {
     let mut encoded = String::with_capacity(path.len());
@@ -74,6 +85,21 @@ mod tests {
         assert_eq!(to("/raiz.css").unwrap(), "raiz.css");
         for outside in ["#nota", "http://a/b", "mailto:x", "//a/b", "../../../a"] {
             assert_eq!(to(outside), None, "{outside}");
+        }
+    }
+
+    #[test]
+    fn the_way_to_a_file_leads_to_it() {
+        for (folder, path, way) in [
+            ("O/Texto/", "O/Fig/a.png", "../Fig/a.png"),
+            ("O/Texto/", "O/Texto/a.xhtml", "a.xhtml"),
+            ("O/", "O/Texto/a.xhtml", "Texto/a.xhtml"),
+            ("O/T/", "O/Texto/T/a", "../Texto/T/a"),
+            ("a/b/", "c", "../../c"),
+            ("", "a/b", "a/b"),
+        ] {
+            assert_eq!(relative(folder, path), way);
+            assert_eq!(resolve(folder, way).unwrap(), path);
         }
     }
 

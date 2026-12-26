@@ -6,18 +6,15 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::Path;
-use std::sync::Arc;
 
 use zip::ZipArchive;
 
+use crate::files::Packed;
+use crate::fonts::Hiding;
 use crate::{package, text};
 
 pub(crate) const MIMETYPE: &str = "mimetype";
-const ENCRYPTION: &str = "META-INF/encryption.xml";
-
-/// What only hides a font from being copied out, which every reader undoes.
-const FONT_ALGORITHMS: [&str; 2] =
-    ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
+pub(crate) const ENCRYPTION: &str = "META-INF/encryption.xml";
 
 #[derive(Debug)]
 pub enum OpenError {
@@ -67,10 +64,11 @@ fn is_protected(files: &BTreeMap<String, Vec<u8>>) -> bool {
     let Ok(document) = package::parse(&source) else { return false };
     package::elements(document.root_element(), "EncryptionMethod")
         .filter_map(|method| method.attribute("Algorithm"))
-        .any(|algorithm| !FONT_ALGORITHMS.contains(&algorithm))
+        // A hidden font is only that: every reader brings it back.
+        .any(|algorithm| Hiding::named(algorithm).is_none())
 }
 
-pub(crate) fn write(target: &Path, files: &[(String, Arc<[u8]>)]) -> Result<(), String> {
+pub(crate) fn write(target: &Path, files: &[Packed]) -> Result<(), String> {
     let mut entries: Vec<(String, &[u8])> =
         files.iter().map(|(path, data)| (path.clone(), &**data)).collect();
     if !files.iter().any(|(path, _)| path == MIMETYPE) {
@@ -104,7 +102,7 @@ mod tests {
 
     #[test]
     fn hidden_fonts_are_no_protection() {
-        assert!(!is_protected(&with_encryption(FONT_ALGORITHMS[0])));
+        assert!(!is_protected(&with_encryption(Hiding::Idpf.algorithm())));
         assert!(is_protected(&with_encryption("http://www.w3.org/2001/04/xmlenc#aes256-cbc")));
         assert!(!is_protected(&BTreeMap::new()));
     }

@@ -8,8 +8,14 @@
 //! Licensed under the GNU General Public License v3 or later.
 
 mod archive;
+mod create;
+mod files;
+mod fonts;
+mod import;
 mod kind;
+mod links;
 pub mod markup;
+mod opf;
 mod package;
 pub mod path;
 pub mod text;
@@ -19,11 +25,16 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use archive::OpenError;
-pub use kind::Kind;
+pub use create::Blank;
+pub use files::{Refusal, check_folder, check_name, renamed};
+pub use fonts::Hiding;
+pub use kind::{Kind, media_type};
 pub use package::{Item, Package};
 
 pub struct Book {
     files: BTreeMap<String, File>,
+    /// The fonts to be hidden on disk. Here nothing is.
+    hidden: BTreeMap<String, Hiding>,
     opf: Option<String>,
     package: Package,
     problem: Option<String>,
@@ -37,6 +48,13 @@ struct File {
     edited: Option<String>,
 }
 
+#[derive(Debug)]
+pub enum SaveError {
+    Refused(Refusal),
+    /// The file cannot be written, and why.
+    Unwritten(String),
+}
+
 impl Book {
     pub fn open(source: &Path) -> Result<Book, OpenError> {
         Ok(Book::new(archive::read(source)?))
@@ -48,21 +66,28 @@ impl Book {
             .into_iter()
             .map(|(path, data)| (path, File { data: data.into(), edited: None }))
             .collect();
-        let mut book =
-            Book { files, opf, package: Package::default(), problem: None, revision: 0, saved: 0 };
+        let mut book = Book {
+            files,
+            hidden: BTreeMap::new(),
+            opf,
+            package: Package::default(),
+            problem: None,
+            revision: 0,
+            saved: 0,
+        };
         book.read_package();
+        book.reveal();
         book
     }
 
     /// Writes the book beside `target` and only then puts it in its place, so
     /// that a failure leaves the earlier file whole.
-    pub fn save(&mut self, target: &Path) -> Result<(), String> {
-        let files: Vec<(String, Arc<[u8]>)> =
-            self.files.iter().map(|(path, file)| (path.clone(), file.bytes())).collect();
-        archive::write(target, &files)?;
-        for (path, data) in files {
-            if let Some(file) = self.files.get_mut(&path) {
-                (file.data, file.edited) = (data, None);
+    pub fn save(&mut self, target: &Path) -> Result<(), SaveError> {
+        let files = self.packed().map_err(SaveError::Refused)?;
+        archive::write(target, &files).map_err(SaveError::Unwritten)?;
+        for file in self.files.values_mut() {
+            if file.edited.is_some() {
+                (file.data, file.edited) = (file.bytes(), None);
             }
         }
         self.saved = self.revision;
@@ -101,7 +126,7 @@ impl Book {
         self.files.contains_key(path)
     }
 
-    /// The file as it would be saved now.
+    /// The file as it is now, and not hidden if it is a font that will be.
     pub fn bytes(&self, path: &str) -> Option<Arc<[u8]>> {
         self.files.get(path).map(File::bytes)
     }
@@ -127,12 +152,12 @@ impl Book {
         if self.opf.as_deref() == Some(path) {
             return Kind::Package;
         }
-        let declared = self.package.items.iter().find(|item| item.path == path);
+        let declared = self.package.item(path);
         Kind::of(path, declared.map(|item| item.media_type.as_str()))
     }
 
     pub fn media_type(&self, path: &str) -> &str {
-        match self.package.items.iter().find(|item| item.path == path) {
+        match self.package.item(path) {
             Some(item) if !item.media_type.is_empty() => &item.media_type,
             _ => kind::media_type(path),
         }

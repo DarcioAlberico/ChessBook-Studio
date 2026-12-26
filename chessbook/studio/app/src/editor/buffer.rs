@@ -139,6 +139,13 @@ impl Buffer {
         self.act = Some(act);
     }
 
+    /// Has nothing before now undone.
+    pub fn forget(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.act = None;
+    }
+
     /// Has the next change undone apart from the last.
     pub fn finish(&mut self) {
         self.act = None;

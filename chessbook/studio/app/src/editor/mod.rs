@@ -128,6 +128,39 @@ impl Editor {
         self.mark.clone()
     }
 
+    /// Puts another text in place of this one, as something that happened to the
+    /// file: it is not a change of the user's, and none can be undone past it.
+    pub fn renew(&mut self, text: &str) {
+        let old = self.buffer.text();
+        if text == old {
+            return;
+        }
+        let same = |(one, other): &(char, char)| one == other;
+        let length = |pairs: usize, letters: &mut dyn Iterator<Item = char>| -> usize {
+            letters.take(pairs).map(char::len_utf8).sum()
+        };
+        let start =
+            length(old.chars().zip(text.chars()).take_while(same).count(), &mut old.chars());
+        let (left, right) = (&old[start..], &text[start..]);
+        let end = length(
+            left.chars().rev().zip(right.chars().rev()).take_while(same).count(),
+            &mut left.chars().rev(),
+        );
+        let (range, new) = (start..old.len() - end, &right[..right.len() - end]);
+        let to = |at: usize| match at {
+            at if at <= range.start => at,
+            at if at >= range.end => at - range.end + range.start + new.len(),
+            // Of what is no longer there.
+            _ => range.start,
+        };
+        let Cursor { anchor, head } = self.buffer.cursor();
+        let cursor = Cursor { anchor: to(anchor), head: to(head) };
+        (self.composing, self.mark, self.column) = (None, None, None);
+        self.buffer.replace_and_select(range, new, Act::Other, cursor);
+        self.buffer.forget();
+        self.told = self.buffer.revision();
+    }
+
     /// The text, if the user changed it since this was last asked.
     pub fn take_change(&mut self) -> Option<&str> {
         let revision = self.buffer.revision();

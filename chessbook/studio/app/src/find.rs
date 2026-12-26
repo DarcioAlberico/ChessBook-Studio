@@ -24,13 +24,17 @@ pub enum Scope {
     TabbedStyles,
     Package,
     Contents,
+    SelectedChapters,
+    SelectedStyles,
 }
 
-const SCOPES: [(Scope, &str); 7] = [
+const SCOPES: [(Scope, &str); 9] = [
     (Scope::File, "Current File"),
     (Scope::Chapters, "All HTML Files"),
+    (Scope::SelectedChapters, "Selected HTML Files"),
     (Scope::TabbedChapters, "Tabbed HTML Files"),
     (Scope::Styles, "All CSS Files"),
+    (Scope::SelectedStyles, "Selected CSS Files"),
     (Scope::TabbedStyles, "Tabbed CSS Files"),
     (Scope::Package, "OPF File"),
     (Scope::Contents, "NCX File"),
@@ -128,7 +132,7 @@ impl Find {
         let field = Field { name: "Find", acts: (Act::Next, Act::Previous), is_wrong };
         chosen = field.show(ui, words, &mut self.query.text, &self.finds).or(chosen);
         if std::mem::take(&mut self.focus) {
-            take_focus(ui.ctx(), field.id(), self.query.text.chars().count());
+            select_all_of(ui.ctx(), field.id(), self.query.text.chars().count());
         }
         let field = Field {
             name: "Replace",
@@ -249,11 +253,15 @@ fn choose<T: Copy + PartialEq>(
     list.response.accessible_name(words.get(name));
 }
 
-fn take_focus(ctx: &Context, id: Id, length: usize) {
+/// Gives a field the keyboard, with all its text selected.
+pub fn select_all_of(ctx: &Context, id: Id, length: usize) {
+    select_in(ctx, id, CCursorRange::two(CCursor::new(0), CCursor::new(length)));
+}
+
+pub fn select_in(ctx: &Context, id: Id, range: CCursorRange) {
     ctx.memory_mut(|memory| memory.request_focus(id));
     let mut state = TextEditState::load(ctx, id).unwrap_or_default();
-    let all = CCursorRange::two(CCursor::new(0), CCursor::new(length));
-    state.cursor.set_char_range(Some(all));
+    state.cursor.set_char_range(Some(range));
     state.store(ctx, id);
 }
 

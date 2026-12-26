@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use roxmltree::{Document, Node, ParsingOptions};
 
-use crate::{path, text};
+use crate::{fonts, path, text};
 
-const CONTAINER: &str = "META-INF/container.xml";
+pub(crate) const CONTAINER: &str = "META-INF/container.xml";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Package {
@@ -16,6 +16,12 @@ pub struct Package {
     pub items: Vec<Item>,
     /// The files in reading order.
     pub spine: Vec<String>,
+    /// The identifier the package says is the one of the book.
+    pub(crate) identifier: String,
+    /// The digits of the first identifier that is a UUID.
+    pub(crate) uuid: Option<String>,
+    /// Where in `items` each file is.
+    pub(crate) places: HashMap<String, usize>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -27,6 +33,21 @@ pub struct Item {
 }
 
 impl Package {
+    /// What the package says of a file.
+    pub fn item(&self, path: &str) -> Option<&Item> {
+        self.places.get(path).map(|place| &self.items[*place])
+    }
+
+    /// The navigation document of an EPUB 3.
+    pub fn nav(&self) -> Option<&str> {
+        let is_nav = |item: &&Item| item.properties.split_whitespace().any(|it| it == "nav");
+        self.items.iter().find(is_nav).map(|item| item.path.as_str())
+    }
+
+    pub fn is_epub3(&self) -> bool {
+        self.version.starts_with('3')
+    }
+
     /// Reads the package document in `folder`. `exists` says whether the book
     /// has a file.
     pub(crate) fn read(
@@ -57,7 +78,19 @@ impl Package {
             .map(|path| (*path).to_string())
             .collect();
         let title = elements(root, "title").find_map(|title| title.text()).unwrap_or_default();
+        let named = root.attribute("unique-identifier");
+        let text = |node: Node| node.text().unwrap_or_default().trim().to_string();
+        let identifiers = || elements(root, "identifier");
+        let identifier =
+            identifiers().find(|node| node.attribute("id") == named && named.is_some());
+        let mut places = HashMap::new();
+        for (place, item) in items.iter().enumerate() {
+            places.entry(item.path.clone()).or_insert(place);
+        }
         Ok(Package {
+            identifier: identifier.map(text).unwrap_or_default(),
+            uuid: identifiers().find_map(|node| fonts::uuid(node.text()?)),
+            places,
             version: root.attribute("version").unwrap_or_default().to_string(),
             title: title.trim().to_string(),
             spine,
