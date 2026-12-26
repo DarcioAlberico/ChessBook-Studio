@@ -1,0 +1,480 @@
+//! Games and diagrams, as the user works with them.
+
+use std::io::{BufRead, Write};
+use std::time::{Duration, Instant};
+
+use sigil_chess::board::Board;
+
+use super::*;
+
+const TWO: &str = "[Event \"Copa\"]\n[White \"Ana\"]\n[Black \"Bia\"]\n[Result \"1-0\"]\n\n\
+                   1. e4 e5 (1... c5 2. Nf3) 2. Nf3 Nc6 1-0\n\n\
+                   [Event \"Copa\"]\n[White \"Caio\"]\n[Black \"Davi\"]\n[Result \"*\"]\n\n\
+                   1. d4 d5 *\n";
+
+/// A file that goes away with the test.
+struct Scrap(PathBuf);
+
+impl Scrap {
+    fn new(name: &str, data: &[u8]) -> Scrap {
+        let path = std::env::temp_dir().join(format!("studio-{}-{name}", std::process::id()));
+        std::fs::write(&path, data).unwrap();
+        Scrap(path)
+    }
+}
+
+impl Drop for Scrap {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Goes on until something is there: work beside the window takes its time, and
+/// a window that shows so never comes to rest.
+fn wait(window: &mut Window, what: &str, is_there: impl Fn(&Window) -> bool) {
+    let start = Instant::now();
+    while !is_there(window) {
+        assert!(start.elapsed() < Duration::from_secs(60), "never came: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+        window.step();
+    }
+    settle(window);
+}
+
+/// Lets what moves come to rest, but for what goes on as long as some work does.
+fn settle(window: &mut Window) {
+    for _ in 0..8 {
+        if window.run_ok().is_some() {
+            return;
+        }
+    }
+}
+
+/// Until the book is built again.
+fn wait_for_book(window: &mut Window) {
+    wait(window, "the book", |window| !has(window, "Building the book..."));
+    assert!(has(window, "Built 2 game(s) into"));
+}
+
+fn has(window: &Window, label: &str) -> bool {
+    window.query_all_by_label_contains(label).next().is_some()
+}
+
+/// Clicks a button after which the window may not come to rest.
+fn tap(window: &mut Window, label: &str) {
+    window.get_all_by_role_and_label(Role::Button, label).last().unwrap().click();
+    settle(window);
+}
+
+fn chess(window: &mut Window, label: &str) {
+    window.get_by_role_and_label(Role::Button, "Chess").click();
+    settle(window);
+    window.get_by_label_contains(label).click();
+    settle(window);
+}
+
+fn put_cursor(window: &mut Window, after: &str) {
+    let editor = window.get_by_role(Role::MultilineTextInput);
+    editor.focus();
+    let text = editor.value().unwrap();
+    settle(window);
+    press_on(window, CTRL, Key::Home);
+    let at = text.find(after).unwrap_or_else(|| panic!("no {after} in {text}")) + after.len();
+    for _ in text[..at].chars() {
+        window.key_press_modifiers(NONE, Key::ArrowRight);
+    }
+    settle(window);
+}
+
+fn press_on(window: &mut Window, modifiers: Modifiers, key: Key) {
+    window.key_press_modifiers(modifiers, key);
+    settle(window);
+}
+
+/// A book of both games.
+fn imported() -> Window {
+    let pgn = Scrap::new(&format!("{:?}.pgn", std::thread::current().id()), TWO.as_bytes());
+    let mut window = window(None);
+    answer(&mut window, &pgn.0);
+    chess(&mut window, "Import PGN...");
+    wait(&mut window, "the list of games", |window| has(window, "2 of 2 shown"));
+    tap(&mut window, "Import");
+    wait(&mut window, "the book", |window| window.state().book().is_some());
+    window
+}
+
+fn paths(window: &Window, part: &str) -> Vec<String> {
+    let book = window.state().book().unwrap();
+    book.paths().filter(|path| path.contains(part)).map(str::to_string).collect()
+}
+
+fn game(window: &Window, number: usize) -> String {
+    let path = paths(window, &format!("game_{number:04}.pgn")).pop().unwrap();
+    text(window, &path)
+}
+
+fn open_game(window: &mut Window, number: usize) {
+    let path = paths(window, &format!("game_{number:04}.pgn")).pop().unwrap();
+    let name = path.rsplit('/').next().unwrap().to_string();
+    if window.query_by_label(&name).is_none() {
+        window.get_by_label_contains("Misc").click();
+        settle(window);
+    }
+    window.get_all_by_label(&name).last().unwrap().click_accesskit();
+    settle(window);
+}
+
+#[test]
+fn the_ticked_games_of_a_file_are_made_into_a_book() {
+    let pgn = Scrap::new("importar.pgn", TWO.as_bytes());
+    let mut window = window(None);
+    answer(&mut window, &pgn.0);
+    chess(&mut window, "Import PGN...");
+    wait(&mut window, "the list of games", |window| has(window, "2 of 2 shown"));
+    let ticks = window.get_all_by_role(Role::CheckBox);
+    let mut ticks = ticks
+        .filter(|node| node.accesskit_node().label().is_some_and(|label| label.contains("Ana")));
+    ticks.next().unwrap().click();
+    drop(ticks);
+    settle(&mut window);
+    window.get_by_label("2 of 2 shown · 1 will be imported");
+    tap(&mut window, "Import");
+    wait(&mut window, "the book", |window| window.state().book().is_some());
+    let book = window.state().book().unwrap();
+    assert_eq!((book.problem(), book.package().title.as_str()), (None, "Chess Games"));
+    assert!(book.is_modified());
+    assert!(game(&window, 1).contains("[White \"Caio\"]"));
+    assert_eq!(paths(&window, ".pgn").len(), 1);
+    window.get_by_label_contains("Built 1 game(s) into");
+}
+
+#[test]
+fn a_file_of_games_the_program_was_started_with_is_imported() {
+    let pgn = Scrap::new("inicio.pgn", TWO.as_bytes());
+    let mut window = window(None);
+    window.state_mut().start(&pgn.0);
+    wait(&mut window, "the list of games", |window| has(window, "2 of 2 shown"));
+}
+
+#[test]
+fn a_file_without_games_is_no_book() {
+    let pgn = Scrap::new("vazio.pgn", b"\n");
+    let mut window = window(None);
+    answer(&mut window, &pgn.0);
+    chess(&mut window, "Import PGN...");
+    wait(&mut window, "the refusal", |window| has(window, "No games were found in"));
+    tap(&mut window, "Cancel");
+    assert!(window.state().book().is_none());
+}
+
+#[test]
+fn the_board_goes_with_the_cursor_through_a_game() {
+    let mut window = imported();
+    open_game(&mut window, 1);
+    window.get_by_label("Chess board");
+    let source = window.get_by_role(Role::MultilineTextInput).rect();
+    assert!(source.width() > 250.0, "there is room for the source: {source:?}");
+    // The tab of the game is in sight, however many there are.
+    let tabs = window.get_all_by_label("game_0001.pgn");
+    assert!(tabs.map(|tab| tab.rect()).any(|tab| source.x_range().contains(tab.center().x)));
+    put_cursor(&mut window, "1.e4");
+    window.get_by_label("e4, White pawn");
+    window.get_by_label("Black to move");
+    put_cursor(&mut window, "c5 2.Nf3");
+    window.get_by_label_contains("(variation)");
+    window.get_by_label("c5, Black pawn");
+    tap(&mut window, "Go to the end of the game");
+    window.get_by_label("c6, Black knight");
+    tap(&mut window, "Previous move");
+    window.get_by_label("c6, empty");
+    tap(&mut window, "Go to the start of the game");
+    window.get_by_label("e2, White pawn");
+}
+
+#[test]
+fn a_variation_is_promoted_from_the_list_and_undone_in_the_text() {
+    let mut window = imported();
+    open_game(&mut window, 1);
+    let before = game(&window, 1);
+    window.get_by_role_and_label(Role::Button, "1… c5").click_secondary();
+    settle(&mut window);
+    tap(&mut window, "Promote to main line");
+    let after = game(&window, 1);
+    assert!(after.contains("1.e4 c5 (1...e5 2.Nf3 Nc6 ) 2.Nf3"), "{after}");
+    window.get_by_label("c5, Black pawn");
+    window.get_by_role(Role::MultilineTextInput).focus();
+    settle(&mut window);
+    press_on(&mut window, CTRL, Key::Z);
+    assert_eq!(game(&window, 1), before);
+}
+
+#[test]
+fn a_move_is_played_on_the_board_by_the_mouse_and_by_the_keys() {
+    let mut window = window(None);
+    chess(&mut window, "Show Chess Pane");
+    window.get_by_label("e2, White pawn").click();
+    settle(&mut window);
+    window.get_by_label("e4, empty").click();
+    settle(&mut window);
+    window.get_by_label("e4, White pawn");
+    // From e4 up three to the pawn, and two down.
+    for (key, times) in [(Key::ArrowUp, 3), (Key::Space, 1), (Key::ArrowDown, 2), (Key::Space, 1)] {
+        (0..times).for_each(|_| press_on(&mut window, NONE, key));
+    }
+    window.get_by_label("e5, Black pawn");
+    window.get_by_label("White to move");
+}
+
+#[test]
+fn a_diagram_is_inserted_after_the_paragraph_of_the_cursor() {
+    let sample = Sample::with("diagrama", "<html><body><p>um</p><p>dois</p></body></html>", "");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    put_cursor(&mut window, "<p>u");
+    for _ in 0..2 {
+        press_on(&mut window, CTRL | SHIFT, Key::D);
+        window.get_by_label_contains("× ");
+        tap(&mut window, "Insert");
+    }
+    let text = text(&window, "a.xhtml");
+    let (before, after) = text.split_once("<p>um</p>").unwrap();
+    assert_eq!(before, "<html><body>");
+    assert_eq!(after.matches("<figure class=\"cb-diagram\"").count(), 2);
+    assert!(after.ends_with("<p>dois</p></body></html>"));
+    // They are the same, and need one file.
+    let drawings = paths(&window, "dg_");
+    assert_eq!(drawings.len(), 1);
+    assert!(text.contains(&drawings[0]));
+    window.get_by_label("Diagram inserted.");
+}
+
+#[test]
+fn a_selected_position_is_made_into_a_diagram() {
+    let fen = "8/8/8/4k3/8/8/4P3/4K3 w - - 0 1";
+    let body = format!("<html><body>{fen}</body></html>");
+    let sample = Sample::with("fen", &body, "");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    put_cursor(&mut window, "<body>");
+    fen.chars().for_each(|_| window.key_press_modifiers(SHIFT, Key::ArrowRight));
+    settle(&mut window);
+    chess(&mut window, "Convert Selection to Diagram");
+    window.get_all_by_label("e5, Black king").last().unwrap();
+    tap(&mut window, "Insert");
+    assert!(text(&window, "a.xhtml").contains(&format!("data-fen=\"{fen}\"")));
+}
+
+#[test]
+fn a_book_is_built_again_out_of_its_games_and_keeps_what_the_author_wrote() {
+    let mut window = imported();
+    command(&mut window, "Add Blank HTML File");
+    let mine = spine(&window).into_iter().find(|path| !path.contains("chapter_")).unwrap();
+    open_game(&mut window, 1);
+    window.get_by_role(Role::MultilineTextInput).focus();
+    settle(&mut window);
+    let game = game(&window, 1).replace("1.e4", "1.e4 {Comentario novo}");
+    press_on(&mut window, CTRL, Key::A);
+    window.event(Event::Text(game));
+    settle(&mut window);
+    chess(&mut window, "Rebuild Book from PGN");
+    wait_for_book(&mut window);
+    let chapters: String =
+        paths(&window, "chapter_").iter().map(|path| text(&window, path)).collect();
+    assert!(chapters.contains("Comentario novo"), "{chapters}");
+    assert!(spine(&window).contains(&mine));
+    assert_eq!(window.state().book().unwrap().problem(), None);
+}
+
+#[test]
+fn the_style_of_the_book_is_kept_with_it() {
+    let mut window = imported();
+    chess(&mut window, "Book Style...");
+    let field = window.get_by_role_and_label(Role::TextInput, "Author:");
+    field.focus();
+    settle(&mut window);
+    window.event(Event::Text("Autora".into()));
+    settle(&mut window);
+    let field = window.get_by_role_and_label(Role::TextInput, "Author:");
+    assert_eq!(field.value().as_deref(), Some("Autora"));
+    tap(&mut window, "Apply and rebuild");
+    wait_for_book(&mut window);
+    let project = paths(&window, "project.json").pop().unwrap();
+    let project = text(&window, &project);
+    assert!(project.contains("\"author\": \"Autora\""), "{project}");
+    chess(&mut window, "Book Style...");
+    let field = window.get_by_role_and_label(Role::TextInput, "Author:");
+    assert_eq!(field.value().as_deref(), Some("Autora"));
+}
+
+#[test]
+fn a_book_gives_away_its_games_and_itself_as_a_page() {
+    let mut window = imported();
+    let page = Scrap::new("pagina.html", b"");
+    let games = Scrap::new("saida.pgn", b"");
+    answer(&mut window, &games.0);
+    chess(&mut window, "Export PGN...");
+    let games = std::fs::read_to_string(&games.0).unwrap();
+    assert_eq!(games.matches("[White ").count(), 2);
+    answer(&mut window, &page.0);
+    window.get_by_role_and_label(Role::Button, "Chess").click();
+    settle(&mut window);
+    window.get_by_label_contains("Save Book As").click();
+    settle(&mut window);
+    window.get_by_label_contains("Single HTML File...").click();
+    settle(&mut window);
+    let page = std::fs::read_to_string(&page.0).unwrap();
+    assert!(page.contains("Caio") && page.contains("data:image/svg+xml") | !page.contains("<img"));
+}
+
+/// A diagram seen from Black's side, as a book may have one.
+const PICTURE: &[u8] = include_bytes!("../../../../tests/corpus/diagrams/midgame_black.png");
+const MIDDLE: &str = "r1bq1rk1/pp2ppbp/3p1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R";
+
+fn book_with_pictures(name: &str) -> Sample {
+    let sample = Sample::with(
+        name,
+        "<html><body><p><img src=\"um.png\"/></p></body></html>",
+        "<html><body><p>x <img src=\"branco.png\" alt=\"\"/> y</p></body></html>",
+    );
+    let mut book = Book::open(&sample.0).unwrap();
+    let white = resvg::tiny_skia::Pixmap::new(64, 64).unwrap().encode_png().unwrap();
+    let files = vec![("um.png".to_string(), PICTURE.to_vec()), ("branco.png".to_string(), white)];
+    book.add_built(files).unwrap();
+    book.save(&sample.0).unwrap();
+    sample
+}
+
+#[test]
+fn a_picture_of_the_book_gives_way_to_the_diagram_it_shows() {
+    let sample = book_with_pictures("ler");
+    let mut window = window(Some(&sample.0));
+    window.get_by_label_contains("Images").click();
+    settle(&mut window);
+    window.get_by_label("um.png").click();
+    settle(&mut window);
+    chess(&mut window, "Read Diagram from Image...");
+    wait(&mut window, "the reading", |window| has(window, "per cent confident"));
+    window.get_all_by_label("f1, White bishop").last().unwrap();
+    tap(&mut window, "Insert Diagram");
+    let text = text(&window, "a.xhtml");
+    assert!(text.contains(&format!("data-fen=\"{MIDDLE} ")), "{text}");
+    assert!(!text.contains("um.png"));
+    assert!(window.state().book().unwrap().contains("um.png"), "the picture stays");
+}
+
+#[test]
+fn every_picture_is_read_and_only_what_was_read_gives_way() {
+    let sample = book_with_pictures("todos");
+    let mut window = window(Some(&sample.0));
+    chess(&mut window, "Read All Diagrams in Book...");
+    tap(&mut window, "Read Diagrams");
+    wait(&mut window, "the readings", |window| has(window, "1 of 2 images read"));
+    wait(&mut window, "the end", |window| window.query_by_label("Stop").is_none());
+    let ticks: Vec<_> = window
+        .get_all_by_role(Role::CheckBox)
+        .filter_map(|node| node.accesskit_node().label())
+        .filter(|label| label.contains(".png"))
+        .collect();
+    assert_eq!(ticks.len(), 1, "what was not read has nothing to tick: {ticks:?}");
+    let is_ticked = window.query_by_label_contains(" 1 ticked for replacement").is_some();
+    if !is_ticked {
+        window.get_by_role_and_label(Role::CheckBox, &ticks[0]).click();
+        settle(&mut window);
+    }
+    tap(&mut window, "Replace Ticked");
+    wait(&mut window, "the end", |window| has(window, "1 diagram(s) replaced across 1 file(s)."));
+    assert!(text(&window, "a.xhtml").contains("cb-diagram"));
+    assert!(text(&window, "b.xhtml").contains("branco.png"));
+}
+
+#[test]
+fn the_chess_of_a_book_is_checked_and_the_problem_gone_to() {
+    let body = "<html><body>\n<figure class=\"cb-diagram\" data-fen=\"8/8/8 w - - 0 1\" \
+                data-mode=\"svg\"><img src=\"nada.svg\" alt=\"\"/></figure>\n</body></html>";
+    let sample = Sample::with("validar", body, "<html><body/></html>");
+    let mut window = window(Some(&sample.0));
+    chess(&mut window, "Validate Chess");
+    wait(&mut window, "the issues", |window| has(window, "error(s)"));
+    let row = window.get_all_by_label_contains("a.xhtml, 2").next().expect("where it is");
+    row.click();
+    settle(&mut window);
+    tap(&mut window, "Go");
+    assert_at(&window, 2, 1);
+}
+
+/// Run by the test below as another program: an engine that knows one line for
+/// White and one for Black, and that White is better.
+#[test]
+#[ignore = "it is the engine of another test"]
+fn an_engine() {
+    let mut board = Board::starting();
+    let mut out = std::io::stdout();
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let said = match words.as_slice() {
+            ["uci", ..] => "id name Motor de teste\nid author testes\n\
+                 option name MultiPV type spin default 1 min 1 max 8\nuciok\n"
+                .to_string(),
+            ["isready", ..] => "readyok\n".into(),
+            ["position", "startpos", rest @ ..] => {
+                board = Board::starting();
+                play(&mut board, rest);
+                continue;
+            }
+            ["position", "fen", rest @ ..] => {
+                board = Board::from_fen(&rest[..6].join(" ")).unwrap();
+                play(&mut board, &rest[6..]);
+                continue;
+            }
+            ["go", ..] => {
+                let best = board.legal_moves().into_iter().map(|it| it.uci()).min().unwrap();
+                // Black has just thrown a queen's worth away.
+                let score = if board.turn.is_white() { 900 } else { -30 };
+                format!("info depth 9 multipv 1 score cp {score} pv {best}\nbestmove {best}\n")
+            }
+            ["quit"] => return,
+            _ => continue,
+        };
+        write!(out, "{said}").unwrap();
+        out.flush().unwrap();
+    }
+}
+
+fn play(board: &mut Board, words: &[&str]) {
+    for word in words.iter().filter(|word| **word != "moves") {
+        board.push_uci(word).unwrap();
+    }
+}
+
+/// Has the engine be the function above. This is the one test that starts it,
+/// for the program has one engine at a time.
+#[test]
+fn an_engine_is_chosen_follows_the_board_and_judges_a_game() {
+    let mut window = imported();
+    open_game(&mut window, 2);
+    window.state_mut().set_engine(
+        &std::env::current_exe().unwrap().display().to_string(),
+        &["chess::an_engine", "--exact", "--ignored", "--nocapture"],
+    );
+    chess(&mut window, "Analyse Position");
+    wait(&mut window, "the evaluation", |window| has(window, "depth 9"));
+    window.get_by_label("+9.00");
+    chess(&mut window, "Analyse Position");
+    assert!(!has(&window, "depth 9"));
+
+    let before = game(&window, 2);
+    chess(&mut window, "Analyse Game...");
+    wait(&mut window, "the plan", |window| has(window, "position(s) to look at"));
+    tap(&mut window, "Analyse");
+    wait(&mut window, "the judgement", |window| has(window, "Black: 1 blunders"));
+    assert_eq!(game(&window, 2), before, "nothing is written unless it is ticked");
+    let row = window.get_all_by_role(Role::CheckBox).find(|node| {
+        node.accesskit_node().label().is_some_and(|label| label.starts_with("1... d5"))
+    });
+    row.expect("a move to tick").click();
+    settle(&mut window);
+    tap(&mut window, "Apply Ticked");
+    let after = game(&window, 2);
+    assert!(after.contains("d5 $4"), "{after}");
+    window.get_by_label("1 annotation(s) applied, 0 diagram(s) inserted.");
+}

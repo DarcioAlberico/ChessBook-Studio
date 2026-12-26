@@ -27,7 +27,7 @@
   também quando a fonte delas não está instalada, e no Linux, onde o programa não
   achava as fontes. Antes, o lado que fica embaixo era deduzido pelas peças.
 
-### Interface nova em Rust (quatro primeiras etapas)
+### Interface nova em Rust (cinco primeiras etapas)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
@@ -53,6 +53,18 @@
   que cada capítulo é (semântica) e escolher a imagem de capa.
 - Salvar atualiza a data de modificação do livro, e excluir um capítulo o tira
   também do sumário.
+- Menu *Xadrez*: importar um PGN e escolher as partidas, estilo do livro, remontar o
+  livro a partir do PGN, e exportar o PGN, uma página HTML ou o site em uma pasta.
+- O painel de xadrez mostra a posição do lance em que o cursor está. Na lista de
+  lances dá para promover, rebaixar ou excluir uma variante; é uma mudança no texto
+  e pode ser desfeita.
+- Inserir um diagrama com o tabuleiro montado pelo mouse, pelo teclado ou por um FEN
+  selecionado. Ele entra depois do parágrafo do cursor, nunca dentro dele.
+- Motor UCI: análise da posição enquanto o cursor anda e análise da partida inteira.
+  Só entra no livro o que o autor marcar.
+- Ler o diagrama de uma imagem, ou de todas as imagens do livro, conferir as casas
+  incertas e trocar as imagens pelos diagramas.
+- Validar o xadrez do livro e ir direto ao problema.
 
 ### Travadas ao abrir e ao fechar
 

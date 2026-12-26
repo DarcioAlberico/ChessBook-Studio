@@ -4,6 +4,7 @@
 //! Licensed under the GNU General Public License v3 or later.
 
 mod browser;
+mod chess;
 mod dialogs;
 mod editor;
 mod find;
@@ -28,6 +29,7 @@ use eframe::egui::{
 use studio_book::{Blank, Book, OpenError, Page, SaveError, Word, markup};
 
 use browser::{BOOK, Naming};
+use chess::{Chess, is_pgn};
 use dialogs::Opened;
 use editor::Cursor;
 use find::{Act, Find, Message, select_all_of};
@@ -46,6 +48,8 @@ const PAUSE: Duration = Duration::from_millis(400);
 const FIND: &str = "find";
 /// And the words of the index.
 const INDEX: &str = "index";
+/// And what is set of chess.
+const CHESS: &str = "chess";
 
 pub struct Studio {
     pub words: Words,
@@ -65,6 +69,7 @@ pub struct Studio {
     dialog: Option<Opened>,
     /// What the index looks for.
     index: Vec<Word>,
+    chess: Chess,
     /// The line to go to, while the user is asked for it.
     line: Option<String>,
     /// Whether the editor gets the keyboard once no question is in front.
@@ -88,6 +93,16 @@ pub enum Ask<'a> {
     /// A file of words for the index.
     Words,
     SaveWords,
+    /// A file of games to make a book of.
+    Pgn,
+    /// Where to write something else than a book, whose extension says what.
+    Export(&'a Path),
+    /// Where to write a book as a folder.
+    Folder,
+    /// A picture of a diagram.
+    Picture,
+    /// The program of a chess engine.
+    Engine,
 }
 
 enum Question {
@@ -116,12 +131,21 @@ enum Question {
         page: Page,
         text: String,
     },
+    /// Whether to write in a folder that has files.
+    Fill {
+        folder: PathBuf,
+        text: String,
+    },
 }
 
 #[derive(Clone)]
 enum Next {
-    New { is_epub3: bool },
+    New {
+        is_epub3: bool,
+    },
     Open(PathBuf),
+    /// To choose the games of a file for a new book.
+    Import(PathBuf),
     Exit,
 }
 
@@ -144,6 +168,7 @@ enum Command {
     Search(Act),
     Files(browser::Act),
     Tool(Tool),
+    Chess(chess::Act),
     Mark,
     GoToLine,
 }
@@ -223,6 +248,7 @@ impl Default for Studio {
             naming: None,
             dialog: None,
             index: Vec::new(),
+            chess: Chess::default(),
             line: None,
             back_to_text: false,
             status: String::new(),
@@ -266,6 +292,39 @@ fn ask(words: &Words, ask: Ask) -> Vec<PathBuf> {
             .save_file()
             .into_iter()
             .collect(),
+        Ask::Pgn => dialog
+            .set_title(words.get("Import PGN"))
+            .add_filter("PGN", &["pgn"])
+            .pick_file()
+            .into_iter()
+            .collect(),
+        Ask::Export(present) => {
+            let extension = present.extension().unwrap_or_default().to_string_lossy();
+            dialog
+                .set_title(words.get("Save As"))
+                .add_filter(extension.to_uppercase(), &[extension])
+                .set_directory(present.parent().unwrap_or(Path::new("")))
+                .set_file_name(present.file_name().unwrap_or_default().to_string_lossy())
+                .save_file()
+                .into_iter()
+                .collect()
+        }
+        Ask::Folder => dialog
+            .set_title(words.get("Choose an empty folder for the book"))
+            .pick_folder()
+            .into_iter()
+            .collect(),
+        Ask::Picture => dialog
+            .set_title(words.get("Read Diagram from Image"))
+            .add_filter(words.get("Images"), &["png", "jpg", "jpeg", "gif", "webp"])
+            .pick_file()
+            .into_iter()
+            .collect(),
+        Ask::Engine => {
+            let dialog = dialog.set_title(words.get("Choose a UCI engine"));
+            let dialog = if cfg!(windows) { dialog.add_filter("EXE", &["exe"]) } else { dialog };
+            dialog.pick_file().into_iter().collect()
+        }
     }
 }
 
@@ -284,6 +343,11 @@ impl eframe::App for Studio {
         eframe::set_value(storage, FIND, &self.find);
         let words = self.index.iter().map(|word| (&word.pattern, &word.entry));
         eframe::set_value(storage, INDEX, &words.collect::<Vec<_>>());
+        eframe::set_value(storage, CHESS, &self.chess.kept());
+    }
+
+    fn on_exit(&mut self) {
+        self.chess.end();
     }
 
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
@@ -297,10 +361,21 @@ impl Studio {
         self.find = eframe::get_value(storage, FIND).unwrap_or_default();
         let words: Vec<(String, String)> = eframe::get_value(storage, INDEX).unwrap_or_default();
         self.index = words.into_iter().map(|(pattern, entry)| Word { pattern, entry }).collect();
+        self.chess.restore(eframe::get_value(storage, CHESS).unwrap_or_default());
     }
 
     pub fn book(&self) -> Option<&Book> {
         self.open.as_ref().map(|open| &open.book)
+    }
+
+    /// Begins with what the program was asked to open: a book, or games to make
+    /// one of.
+    pub fn start(&mut self, path: &Path) {
+        if is_pgn(&path.to_string_lossy()) {
+            self.import_games(path.to_path_buf());
+        } else {
+            self.open(path);
+        }
     }
 
     /// Opens a book in place of the present one, whose changes are lost.
@@ -332,6 +407,7 @@ impl Studio {
         self.shelf += 1;
         self.preview = Preview::default();
         self.status.clear();
+        self.chess.pane.leave();
         self.open = Some(Open::new(book, path, self.shelf));
     }
 
@@ -416,6 +492,7 @@ impl Studio {
             Command::Search(act) => self.search(ctx, act),
             Command::Files(act) => self.manage(ctx, act),
             Command::Tool(tool) => self.use_tool(ctx, tool),
+            Command::Chess(act) => self.do_chess(ctx, act),
             _ => self.edit(ctx, command),
         }
         self.settle(ctx);
@@ -517,6 +594,7 @@ impl Studio {
         match next {
             Next::New { is_epub3 } => self.begin(ctx, is_epub3),
             Next::Open(path) => self.open(&path),
+            Next::Import(path) => self.import_games(path),
             Next::Exit => {
                 self.leaving = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -566,7 +644,10 @@ impl Studio {
             let is_book = |path: &&PathBuf| {
                 path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("epub"))
             };
-            if let Some(book) = dropped.iter().find(is_book).or(dropped.first())
+            let games = dropped.iter().find(|path| is_pgn(&path.to_string_lossy()));
+            if let Some(games) = games.filter(|_| self.open.is_none()) {
+                self.go_on(&ctx, Next::Import(games.clone()));
+            } else if let Some(book) = dropped.iter().find(is_book).or(dropped.first())
                 && (self.open.is_none() || is_book(&book))
             {
                 self.go_on(&ctx, Next::Open(book.clone()));
@@ -596,9 +677,18 @@ impl Studio {
                 .default_size(260.0)
                 .show(ui, |ui| command = self.files(ui).or(command));
         }
+        if let Some(open) = &self.open {
+            self.chess.mind(open);
+        }
+        if self.chess.is_shown {
+            Panel::right("chess").default_size(330.0).show(ui, |ui| self.chess_pane(ui));
+        }
         if !self.hidden_page && self.open.is_some() {
             let half = ui.available_width() / 2.0;
-            Panel::right("page").default_size(half).show(ui, |ui| self.page(ui));
+            // Beside the chess it has a width of its own, or it would leave no
+            // room for the source.
+            let name = if self.chess.is_shown { "page beside chess" } else { "page" };
+            Panel::right(name).default_size(half).show(ui, |ui| self.page(ui));
         }
         if self.find.shown && self.open.is_some() {
             Panel::bottom("find").show(ui, |ui| {
@@ -646,8 +736,8 @@ impl Studio {
         let editor = self.open.as_mut().and_then(Open::editor);
         let (has_text, undo, redo) =
             editor.map_or((false, false, false), |it| (true, it.can_undo(), it.can_redo()));
-        let words = &self.words;
         MenuBar::new().ui(ui, |ui| {
+            let words = &self.words;
             for (title, entries) in [("File", &FILE[..]), ("Edit", &EDIT), ("Search", &SEARCH)] {
                 MenuButton::new(words.get(title)).ui(ui, |ui| {
                     let enabled = |command| match command {
@@ -683,6 +773,10 @@ impl Studio {
                     chosen = show_entries(ui, words, &TOOLS, is_usable).or(chosen);
                 });
             }
+            MenuButton::new(self.words.get("Chess")).ui(ui, |ui| {
+                chosen = self.chess_menu(ui).or(chosen);
+            });
+            let words = &self.words;
             MenuButton::new(words.get("View")).ui(ui, |ui| {
                 for (label, hidden) in
                     [("Book Browser", &mut self.hidden_files), ("Preview", &mut self.hidden_page)]
@@ -722,12 +816,19 @@ impl Studio {
             return None;
         };
         let (mut chosen, mut closed) = (None, None);
+        let seen = Id::unique("tab in sight");
+        let active = open.active_path().map(str::to_string);
+        let is_new = ui.data(|data| data.get_temp::<Option<String>>(seen)) != Some(active.clone());
+        ui.data_mut(|data| data.insert_temp(seen, active));
         ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (index, tab) in open.tabs.iter().enumerate() {
                     let name = studio_book::path::name(&tab.path);
                     let label =
                         ui.selectable_label(index == open.active, name).on_hover_text(&tab.path);
+                    if is_new && index == open.active {
+                        label.scroll_to_me(None);
+                    }
                     if label.clicked() {
                         chosen = Some(index);
                     }
@@ -871,7 +972,8 @@ impl Studio {
             | Question::Delete { text, .. }
             | Question::Replace { text, .. }
             | Question::Merge { text, .. }
-            | Question::Remake { text, .. } => text.as_str(),
+            | Question::Remake { text, .. }
+            | Question::Fill { text, .. } => text.as_str(),
             Question::Sort(_) => {
                 self.words.get("Are you sure you want to sort the selected files alphanumerically?")
             }
@@ -887,6 +989,7 @@ impl Studio {
             Question::Sort(_) => &["Sort", "Cancel"],
             Question::Merge { .. } => &["Merge", "Cancel"],
             Question::Remake { .. } => &["Replace", "Cancel"],
+            Question::Fill { .. } => &["Continue", "Cancel"],
         };
         let mut pressed = None;
         let modal = Modal::new(Id::unique("question")).show(ctx, |ui| {
@@ -925,6 +1028,7 @@ impl Studio {
                 let done = self.make_page(ctx, page);
                 self.question = done.err().map(Question::Notice);
             }
+            (Question::Fill { folder, .. }, Some("Continue")) => self.write_folder(&folder),
             _ => {}
         }
         ctx.request_repaint();
@@ -933,7 +1037,9 @@ impl Studio {
 
 /// The command whose keys were just pressed.
 fn pressed(ctx: &Context) -> Option<Command> {
-    let entries = || FILE.iter().chain(&EDIT).chain(&SEARCH).chain(&BOOK).chain(&TOOLS);
+    let entries = || {
+        FILE.iter().chain(&EDIT).chain(&SEARCH).chain(&BOOK).chain(&TOOLS).chain(&chess::DIAGRAMS)
+    };
     let find = |longer: bool| {
         entries().filter(|entry| !entry.command.is_of_the_field()).find(|entry| {
             entry.keys.is_some_and(|keys| {

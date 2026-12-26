@@ -1,6 +1,7 @@
 //! The C++ layer's calls about diagrams in pictures.
 
 use super::api;
+use super::array::Grey;
 use super::batch::{read_file, scan_images};
 use super::decode;
 use super::detect::{FenDetection, Hints, detect_fen};
@@ -27,15 +28,16 @@ fn read_diagram(request: &Value) -> Result<Value> {
     let caption = request.some_text("caption").unwrap_or_default();
     let hints = Hints { orientation: api::orientation(request), caption: &caption };
     let detection = if request.flag("region") {
-        read_region(&path, request.field("region"), hints)?
+        read_region(&decode::open(&path)?, request.field("region"), hints)?
     } else {
         read_file(&path, hints)
     };
     Ok(json!({"detection": detection.to_value()}))
 }
 
-fn read_region(path: &str, region: &Value, hints: Hints) -> Result<FenDetection> {
-    let grey = decode::open(path)?;
+/// Reads the part of a picture that `region` says, or the whole of it when that
+/// is too small to hold a board.
+pub fn read_region(grey: &Grey, region: &Value, hints: Hints) -> Result<FenDetection> {
     let left = side(region, "left", 0)?.max(0);
     let top = side(region, "top", 0)?.max(0);
     let far = |start: i64, size: i64, limit: usize| start.saturating_add(size).min(limit as i64);

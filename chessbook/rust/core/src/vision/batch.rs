@@ -7,11 +7,13 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use super::array::Grey;
 use super::decode;
 use super::detect::{FenDetection, Hints, detect_fen};
 use super::orient::{Source, facing};
 use super::templates::load_sets;
 use crate::board::Color;
+use crate::error::Result;
 use crate::json::{Value, json};
 use crate::pystr::round;
 
@@ -41,6 +43,11 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn new(bookpath: &str, bytes: i64, detection: FenDetection) -> Entry {
+        let confidence = confidence(&detection);
+        Entry { bookpath: bookpath.into(), bytes, confidence, detection }
+    }
+
     /// Ascending, the likeliest to be wrong first. A failed reading comes
     /// before every other: it has to be done by hand or dropped.
     pub fn review_rank(&self) -> f64 {
@@ -79,7 +86,7 @@ impl Entry {
 
     /// The shape dialogs read. The rank travels with it, so that nobody has to
     /// work the order out again and get it subtly wrong.
-    fn to_value(&self) -> Value {
+    pub fn to_value(&self) -> Value {
         let mut value = self.to_fields();
         value["confidence"] = json!(round(self.confidence, 4));
         value["needs_review"] = json!(self.needs_review());
@@ -156,18 +163,17 @@ pub fn scan_images(items: &[Item], orientation: Option<Color>) -> BatchResult {
 
 fn read_item(item: &Item, orientation: Option<Color>) -> Entry {
     let hints = Hints { orientation, caption: &item.caption };
-    let detection = read_file(&item.path, hints);
-    Entry {
-        bookpath: item.bookpath.clone(),
-        bytes: item.bytes,
-        confidence: confidence(&detection),
-        detection,
-    }
+    Entry::new(&item.bookpath, item.bytes, read_file(&item.path, hints))
 }
 
 /// Reads the diagram in a file. A bad file is data, not a failure.
 pub fn read_file(path: &str, hints: Hints) -> FenDetection {
-    match decode::open(path) {
+    read_picture(decode::open(path), hints)
+}
+
+/// Reads the diagram in a picture, if there is one.
+pub fn read_picture(picture: Result<Grey>, hints: Hints) -> FenDetection {
+    match picture {
         Ok(grey) => detect_fen(grey.view(), hints, load_sets(), true),
         Err(error) => FenDetection::nothing(Some(format!("the image could not be read: {error}"))),
     }

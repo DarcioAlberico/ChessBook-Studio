@@ -8,6 +8,7 @@
 //! Licensed under the GNU General Public License v3 or later.
 
 mod archive;
+mod built;
 pub mod contents;
 mod create;
 mod escape;
@@ -33,6 +34,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use archive::OpenError;
+pub use built::Built;
 pub use create::{Blank, now};
 pub use files::{Refusal, check_folder, check_name, renamed};
 pub use fonts::Hiding;

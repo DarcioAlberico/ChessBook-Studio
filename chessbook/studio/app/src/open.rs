@@ -256,6 +256,7 @@ impl Open {
             let text = self.book.text(path)?;
             let language = match self.book.kind(path) {
                 Kind::Style => Language::Css,
+                _ if crate::chess::is_pgn(path) => Language::Pgn,
                 _ if text.trim_start().starts_with('<') => Language::Xml,
                 _ => Language::None,
             };

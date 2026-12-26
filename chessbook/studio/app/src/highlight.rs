@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+use sigil_chess::core::pgn_source::{self, Kind};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Token {
     Plain,
@@ -19,6 +21,7 @@ pub enum Token {
 pub enum Language {
     Xml,
     Css,
+    Pgn,
     None,
 }
 
@@ -30,6 +33,7 @@ pub fn spans(text: &str, language: Language) -> Vec<Span> {
     match language {
         Language::Xml => xml(text, &mut spans),
         Language::Css => css(text, &mut spans),
+        Language::Pgn => pgn(text, &mut spans),
         Language::None => spans.push(0..text.len(), Token::Plain),
     }
     spans.found
@@ -52,6 +56,45 @@ impl Spans<'_> {
             }
             _ => self.found.push((range, token)),
         }
+    }
+}
+
+/// The core reads a line at a time, in UTF-16, and says what stands out in it.
+fn pgn(text: &str, spans: &mut Spans) {
+    let (mut start, mut in_comment) = (0, false);
+    for line in text.split_inclusive('\n') {
+        let content = line.trim_end_matches(['\n', '\r']);
+        let units: Vec<u16> = content.encode_utf16().collect();
+        // Where each unit is. Only the first of a pair begins a letter, and no
+        // stretch ends inside one.
+        let mut places: Vec<usize> = Vec::with_capacity(units.len() + 1);
+        for (at, letter) in content.char_indices() {
+            places.extend(std::iter::repeat_n(at, letter.len_utf16()));
+        }
+        places.push(content.len());
+        let mut done = 0;
+        in_comment = pgn_source::highlight(&units, in_comment, |at, length, kind| {
+            let (from, to) = (places[at].max(done), places[(at + length).min(units.len())]);
+            if to <= from {
+                return;
+            }
+            spans.push(start + done..start + from, Token::Plain);
+            spans.push(start + from..start + to, token_of(kind));
+            done = to;
+        });
+        spans.push(start + done..start + line.len(), Token::Plain);
+        start += line.len();
+    }
+}
+
+fn token_of(kind: Kind) -> Token {
+    match kind {
+        Kind::Comment => Token::Comment,
+        Kind::TagName => Token::Key,
+        Kind::TagValue => Token::Value,
+        Kind::Move => Token::Name,
+        Kind::MoveNumber => Token::Plain,
+        Kind::Structure | Kind::Nag => Token::Special,
     }
 }
 

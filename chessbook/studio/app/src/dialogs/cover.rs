@@ -60,7 +60,8 @@ impl Dialog for Cover {
         "Add Cover"
     }
 
-    fn show(&mut self, ui: &mut Ui, words: &Words, book: &Book) {
+    fn show(&mut self, ui: &mut Ui, words: &Words, book: Option<&Book>) {
+        let Some(book) = book else { return };
         ui.columns(2, |columns| {
             let ui = &mut columns[0];
             list(ui, "covers", self.images.len(), |ui, place| {

@@ -151,7 +151,8 @@ impl Dialog for Contents {
         "Edit Table Of Contents"
     }
 
-    fn show(&mut self, ui: &mut Ui, words: &Words, book: &Book) {
+    fn show(&mut self, ui: &mut Ui, words: &Words, book: Option<&Book>) {
+        let Some(book) = book else { return };
         let mut acted = None;
         ui.horizontal_wrapped(|ui| {
             for (label, act) in ACTS {

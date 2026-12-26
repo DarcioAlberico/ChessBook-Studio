@@ -13,7 +13,7 @@ sai do C++ quando a etapa 10 fecha.
 | 2. Editor de código | Editor próprio, que só desenha as linhas visíveis; números de linha; localizar e substituir; cursor e página sincronizados | parte de `CodeViewEditor`, `FindReplace`, `SearchOperations` | feita |
 | 3. Arquivos do livro | Adicionar, renomear, mover e excluir com os links corrigidos; ordem de leitura; criar livro novo; fontes ocultadas | `BookBrowser`, `OPFModel`, `SourceUpdates`, `ResourceObjects`, `FontObfuscation` | feita |
 | 4. Livro | Metadados, sumário, semântica, índice, capa, dividir e juntar capítulos | `MetaEditor`, `EditTOC`, `HeadingSelector`, `AddSemantics`, `IndexEditor` | feita |
-| 5. Xadrez | Tabuleiro, lista de lances, assistente de importação de PGN, inserir diagrama, motor, análise, reconhecimento | `src/Chess` | |
+| 5. Xadrez | Tabuleiro, lista de lances, assistente de importação de PGN, inserir diagrama, motor, análise, reconhecimento | `src/Chess` | feita |
 | 6. Correção | Verificação do código, reparo de XHTML, validação, ortografia | `Parsers`, `CleanSource`, `SpellcheckEditor`, `ValidationResultsView` | |
 | 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | |
 | 8. Relatórios e histórico | Relatórios, pontos de restauração, comparação | `Reports`, `ManageRepos`, `ChgViewer` | |
@@ -70,3 +70,17 @@ sai do C++ quando a etapa 10 fecha.
 - As entradas do editor de índice são guardadas entre um uso e outro, mas ainda não
   são as mesmas do Sigil. O Sigil lê o arquivo que o programa novo salva, mas o
   contrário não vale: ele grava em `.ini`.
+
+## Limites da etapa 5
+
+- Faltam a exportação para PDF e a página de amostra em *Estilo do livro*.
+- Traduzir o livro, e recuperar as partidas de um livro traduzido, dependem dos
+  plugins e chegam com a etapa 9.
+- Remontar o livro muda os capítulos das partidas e não pode ser desfeito. O sumário
+  do livro não é gerado de novo: isso é um comando à parte, em *Ferramentas*.
+- Depois de trocar imagens por diagramas, as originais ficam no livro. Ainda não há o
+  comando do Sigil que apaga as imagens sem uso.
+- Uma fonte de xadrez que não está instalada aparece na lista sem amostra.
+- Cada programa aberto usa um motor de cada vez.
+- A leitura de diagramas é a do núcleo, com os mesmos limites: tabuleiros de casas
+  hachuradas ainda não são lidos, e os avisos dela continuam em inglês.

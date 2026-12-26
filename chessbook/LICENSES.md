@@ -88,9 +88,12 @@ estão travadas em [studio/Cargo.lock](studio/Cargo.lock).
 | Biblioteca | Versão | Licença |
 |---|---|---|
 | `eframe`, `egui` | 0.38.1 | MIT ou Apache-2.0 |
-| `epaint_default_fonts` | 0.38.1 | MIT ou Apache-2.0; as fontes, OFL-1.1 e Ubuntu Font Licence 1.0 |
+| `epaint_default_fonts` | 0.38.1 | MIT ou Apache-2.0; as fontes, OFL-1.1, MIT e Ubuntu Font Licence 1.0 |
 | `wry` | 0.58.2 | Apache-2.0 ou MIT |
 | `rfd` | 0.18.0 | MIT |
+| `resvg`, `usvg` | 0.50.0 | Apache-2.0 ou MIT |
+| `tiny-skia` | 0.12.0 | BSD-3-Clause |
+| `fontdb` | 0.24.0 | MIT |
 | `encoding_rs` | 0.8.44 | (Apache-2.0 ou MIT) e BSD-3-Clause |
 | `roxmltree` | 0.21.3 | MIT ou Apache-2.0 |
 | `sys-locale` | 0.3.2 | MIT ou Apache-2.0 |

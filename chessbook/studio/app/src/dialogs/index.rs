@@ -31,7 +31,7 @@ impl Dialog for Index {
         "Index Editor"
     }
 
-    fn show(&mut self, ui: &mut Ui, words: &Words, _: &Book) {
+    fn show(&mut self, ui: &mut Ui, words: &Words, _: Option<&Book>) {
         ui.label(words.get(HELP));
         ui.add_space(4.0);
         let mut gone = None;
@@ -145,7 +145,7 @@ impl Dialog for Mark {
         "Mark For Index"
     }
 
-    fn show(&mut self, ui: &mut Ui, words: &Words, _: &Book) {
+    fn show(&mut self, ui: &mut Ui, words: &Words, _: Option<&Book>) {
         ui.label(words.get("Enter the index entry to create for the selected text."));
         ui.weak(words.get("Leave it empty to use the text itself."));
         let width = ui.available_width() - 8.0;

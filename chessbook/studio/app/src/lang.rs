@@ -5,6 +5,9 @@ use std::collections::HashMap;
 /// Sigil's own translation, which most of the words come from.
 const PORTUGUESE: &str = include_str!("../../../../src/Resource_Files/ts/sigil_pt_BR.ts");
 
+/// The translation of what this project adds to it.
+const CHESS_PORTUGUESE: &str = include_str!("../../../../src/Resource_Files/ts/chessbook_pt_BR.ts");
+
 /// What Sigil has no words for, or none in Portuguese, or only half of them.
 const MORE_PORTUGUESE: &[(&str, &str)] = &[
     (
@@ -166,6 +169,67 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
          separa os níveis. Sem entrada, vale a própria expressão.",
     ),
     ("The file cannot be added: %1", "O arquivo não pode ser adicionado: %1"),
+    ("Info", "Informação"),
+    ("Continue", "Continuar"),
+    ("Site", "Local"),
+    ("Round", "Rodada"),
+    (
+        "The engine's opinion, offered rather than applied. Tick what you want to keep.",
+        "A opinião do motor, oferecida e não aplicada. Marque o que quer manter.",
+    ),
+    ("This game carries no positions to analyse.", "Esta partida não tem posições para analisar."),
+    (
+        "%1 position(s) to look at. Press Analyse to start.",
+        "Posições a examinar: %1. Pressione Analisar para começar.",
+    ),
+    ("The book has no games to be built from.", "O livro não tem partidas com que ser montado."),
+    (
+        "%1 was not read in full; the original is kept as %2.",
+        "%1 não foi lido por inteiro; o original fica guardado como %2.",
+    ),
+    (
+        "The settings of the book could not be read (%1); the usual ones were used.",
+        "Não foi possível ler as configurações do livro (%1); foram usadas as de costume.",
+    ),
+    ("Building the book...", "Montando o livro..."),
+    ("Engines available: %1", "Motores disponíveis: %1"),
+    (
+        "The font is not on this machine, so there is no sample of it.",
+        "A fonte não está nesta máquina, portanto não há amostra dela.",
+    ),
+    ("White castles kingside", "Brancas rocam no lado do rei"),
+    ("White castles queenside", "Brancas rocam no lado da dama"),
+    ("Black castles kingside", "Pretas rocam no lado do rei"),
+    ("Black castles queenside", "Pretas rocam no lado da dama"),
+    (
+        "Draw a rectangle around the board to read it.",
+        "Desenhe um retângulo em volta do tabuleiro para lê-lo.",
+    ),
+    ("The picture", "A imagem"),
+    (
+        "%1 square(s) marked in amber were not certain.",
+        "Casas de leitura incerta, marcadas em âmbar: %1.",
+    ),
+    (
+        "Image replaced by the diagram in %1 file(s).",
+        "Imagem substituída pelo diagrama em %1 arquivo(s).",
+    ),
+    ("%1 uncertain square(s)", "casas incertas: %1"),
+    ("The position is right", "A posição está certa"),
+    ("Back to the list", "Voltar à lista"),
+    ("Review...", "Conferir..."),
+    (
+        "%1 diagram(s) replaced across %2 file(s).\n\nThe original images are still in the book.",
+        "Diagramas substituídos: %1, em %2 arquivo(s).\n\nAs imagens originais continuam no livro.",
+    ),
+    // Sigil says "Move" of files, and has these two languages wrong.
+    ("Move played", "Lance"),
+    ("Spanish", "Espanhol"),
+    ("Dutch", "Holandês"),
+    ("checkmate", "xeque-mate"),
+    ("stalemate", "afogamento"),
+    ("insufficient_material", "material insuficiente"),
+    ("seventyfive_moves", "setenta e cinco lances"),
 ];
 
 /// Translates the English words the code uses, which are Sigil's without the
@@ -183,7 +247,8 @@ impl Words {
             .iter()
             .map(|(source, translation)| (source.to_string(), translation.to_string()))
             .collect();
-        for (source, translation) in messages(PORTUGUESE) {
+        let sigil = messages(PORTUGUESE).into_iter().chain(messages(CHESS_PORTUGUESE));
+        for (source, translation) in sigil {
             words.entry(source).or_insert(translation);
         }
         Words(words)

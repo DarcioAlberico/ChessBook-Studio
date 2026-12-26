@@ -32,7 +32,7 @@ impl Dialog for Headings {
         "Generate Table Of Contents"
     }
 
-    fn show(&mut self, ui: &mut Ui, words: &Words, _: &Book) {
+    fn show(&mut self, ui: &mut Ui, words: &Words, _: Option<&Book>) {
         if self.headings.is_empty() {
             ui.label(words.get("The chapters have no headings (h1 to h6)."));
             return;

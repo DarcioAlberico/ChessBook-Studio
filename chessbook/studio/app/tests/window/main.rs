@@ -1,5 +1,7 @@
 //! The window as its user works it, without a real one.
 
+mod chess;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -58,7 +60,7 @@ fn window(book: Option<&Path>) -> Window {
     let mut studio = Studio::default();
     studio.words = Words::default();
     if let Some(book) = book {
-        studio.open(book);
+        studio.start(book);
     }
     let mut window = Harness::builder().with_size([1200.0, 700.0]).build_ui_state(
         |ui, studio: &mut Studio| {

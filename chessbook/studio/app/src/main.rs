@@ -43,8 +43,8 @@ fn main() -> eframe::Result {
             if let Some(storage) = creation.storage {
                 studio.restore(storage);
             }
-            if let Some(book) = std::env::args_os().nth(1) {
-                studio.open(&PathBuf::from(book));
+            if let Some(path) = std::env::args_os().nth(1) {
+                studio.start(&PathBuf::from(path));
             }
             Ok(Box::new(studio))
         }),

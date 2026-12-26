@@ -8,7 +8,7 @@ mod index;
 mod meaning;
 mod metadata;
 
-use eframe::egui::{Context, Id, Modal, Response, ScrollArea, TextEdit, Ui};
+use eframe::egui::{Button, Context, Id, Modal, Response, ScrollArea, TextEdit, Ui};
 use studio_book::Book;
 
 use crate::Studio;
@@ -26,14 +26,40 @@ pub trait Dialog {
     /// In English.
     fn title(&self) -> &'static str;
 
-    fn show(&mut self, ui: &mut Ui, words: &Words, book: &Book);
+    /// What the button that accepts it says, in English. One without it is
+    /// only to be read.
+    fn accept_label(&self) -> Option<&'static str> {
+        Some("OK")
+    }
 
-    /// Does what can only be done once it is drawn, such as to ask for a file.
+    fn can_accept(&self) -> bool {
+        true
+    }
+
+    /// Whether it is accepted without the button, as by a double click.
+    fn wants_to_be_accepted(&mut self) -> bool {
+        false
+    }
+
+    /// Whether what was accepted is still being done.
+    fn goes_on(&self) -> bool {
+        false
+    }
+
+    fn width(&self) -> f32 {
+        760.0
+    }
+
+    /// `book` is the open one, if there is one.
+    fn show(&mut self, ui: &mut Ui, words: &Words, book: Option<&Book>);
+
+    /// Does what can only be done once it is drawn, such as to ask for a file
+    /// or to take what was being done beside it.
     fn follow_up(&mut self, _: &mut Studio, _: &Context) -> Result<(), String> {
         Ok(())
     }
 
-    /// Does what was asked, or says why not. It then stays open.
+    /// Does what was asked, or begins to, or says why not. It then stays open.
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String>;
 }
 
@@ -41,41 +67,63 @@ pub trait Dialog {
 pub struct Opened {
     dialog: Box<dyn Dialog>,
     refusal: Option<String>,
+    /// Whether it was accepted and only waits for what that takes.
+    is_busy: bool,
 }
 
 impl Opened {
     pub fn new(dialog: impl Dialog + 'static) -> Opened {
-        Opened { dialog: Box::new(dialog), refusal: None }
+        Opened { dialog: Box::new(dialog), refusal: None, is_busy: false }
     }
 }
 
 impl Studio {
     pub(crate) fn show_dialog(&mut self, ctx: &Context) {
         let Some(mut opened) = self.dialog.take() else { return };
-        let Some(open) = &self.open else { return };
         let words = &self.words;
+        let dialog = &mut opened.dialog;
         let (mut accepted, mut cancelled) = (false, false);
         let modal = Modal::new(Id::unique("dialog")).show(ctx, |ui| {
-            ui.set_width(WIDTH.min(ctx.content_rect().width() - 80.0));
-            ui.strong(words.get(opened.dialog.title()));
+            ui.set_width(dialog.width().min(ctx.content_rect().width() - 80.0));
+            ui.strong(words.get(dialog.title()));
             ui.separator();
-            opened.dialog.show(ui, words, &open.book);
+            dialog.show(ui, words, self.open.as_ref().map(|open| &open.book));
             ui.add_space(8.0);
             if let Some(refusal) = &opened.refusal {
                 ui.colored_label(ui.visuals().error_fg_color, refusal);
             }
             ui.horizontal(|ui| {
-                accepted = ui.button(words.get("OK")).clicked();
-                cancelled = ui.button(words.get("Cancel")).clicked();
+                let label = dialog.accept_label();
+                if let Some(label) = label {
+                    let can_accept = dialog.can_accept() && !opened.is_busy;
+                    let button = Button::new(words.get(label));
+                    accepted = ui.add_enabled(can_accept, button).clicked();
+                }
+                let label = if label.is_some() { "Cancel" } else { "Close" };
+                cancelled = ui.button(words.get(label)).clicked();
             });
         });
-        let done = opened.dialog.follow_up(self, ctx);
-        let done = if accepted { done.and(opened.dialog.accept(self, ctx)) } else { done };
-        let is_done = accepted && done.is_ok();
-        if accepted || done.is_err() {
+        let mut done = opened.dialog.follow_up(self, ctx);
+        let was_busy = std::mem::take(&mut opened.is_busy);
+        accepted |= opened.dialog.wants_to_be_accepted();
+        if accepted && done.is_ok() {
+            done = opened.dialog.accept(self, ctx);
+        }
+        let is_settled = accepted || was_busy;
+        if is_settled || done.is_err() {
+            opened.is_busy = opened.dialog.goes_on();
+        }
+        let is_done = is_settled && !opened.is_busy && done.is_ok();
+        if is_settled || done.is_err() {
             opened.refusal = done.err();
         }
-        if is_done || cancelled || modal.should_close() {
+        // A click beside it is no answer: there may be much to lose.
+        let escaped = modal.should_close() && !modal.backdrop_response.clicked();
+        // One dialog may have opened another.
+        if self.dialog.is_some() {
+            return;
+        }
+        if is_done || cancelled || escaped {
             self.back_to_text = true;
             ctx.request_repaint();
         } else {
@@ -83,8 +131,6 @@ impl Studio {
         }
     }
 }
-
-const WIDTH: f32 = 760.0;
 
 /// A list with as much height as the window has to spare, of rows of one line.
 fn list(ui: &mut Ui, name: &str, count: usize, mut row: impl FnMut(&mut Ui, usize)) {
@@ -99,7 +145,7 @@ fn list(ui: &mut Ui, name: &str, count: usize, mut row: impl FnMut(&mut Ui, usiz
 }
 
 /// A field on one line, whose name is for screen readers.
-fn field(
+pub fn field(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     name: &str,

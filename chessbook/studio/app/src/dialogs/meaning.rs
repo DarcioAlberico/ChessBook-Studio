@@ -36,7 +36,8 @@ impl Dialog for Meaning {
         "Semantics"
     }
 
-    fn show(&mut self, ui: &mut Ui, words: &Words, book: &Book) {
+    fn show(&mut self, ui: &mut Ui, words: &Words, book: Option<&Book>) {
+        let Some(book) = book else { return };
         ui.horizontal(|ui| {
             let names: Vec<&str> = self.files.iter().map(|path| path::name(path)).collect();
             ui.label(names.join(", "));

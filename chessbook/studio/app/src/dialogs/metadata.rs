@@ -367,7 +367,7 @@ impl Dialog for Metadata {
         "Metadata"
     }
 
-    fn show(&mut self, ui: &mut Ui, words: &Words, _: &Book) {
+    fn show(&mut self, ui: &mut Ui, words: &Words, _: Option<&Book>) {
         self.commands(ui, words);
         ui.add_space(4.0);
         let (elements, details) = (self.elements(), self.details());
@@ -377,7 +377,10 @@ impl Dialog for Metadata {
             let button = ui.small_button("×").on_hover_text(words.get("Remove"));
             button.accessible_name(words.get("Remove")).clicked()
         };
-        let area = ScrollArea::vertical().max_height(height).auto_shrink([false, true]);
+        let area = ScrollArea::vertical()
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, true]);
         area.show(ui, |ui| {
             for (place, entry) in self.entries.iter_mut().enumerate() {
                 let label = called(words, [elements, &OTHERS], &entry.name);
