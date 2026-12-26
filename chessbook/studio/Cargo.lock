@@ -736,12 +736,15 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui_kittest",
+ "fancy-regex",
  "image",
  "rfd",
  "roxmltree",
+ "serde",
  "sigil-chess-io",
  "studio-book",
  "sys-locale",
+ "unicode-segmentation",
  "wry",
 ]
 

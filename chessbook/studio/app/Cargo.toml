@@ -8,11 +8,14 @@ rust-version.workspace = true
 
 [dependencies]
 eframe = { version = "0.38.0", features = ["persistence"] }
+fancy-regex = "0.22.0"
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 rfd = "0.18.0"
 roxmltree = "0.21.2"
+serde = { version = "1.0.228", features = ["derive"] }
 studio-book = { path = "../book" }
 sys-locale = "0.3.2"
+unicode-segmentation = "1.12.0"
 
 # The page preview is the system's web view. On Linux it would need GTK, whose
 # event loop is not the one the window runs on.

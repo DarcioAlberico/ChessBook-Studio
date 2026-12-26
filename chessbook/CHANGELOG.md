@@ -24,11 +24,17 @@
 - O `.epub` gravado não leva mais a data de gravação dentro dele: o mesmo livro
   gera sempre o mesmo arquivo.
 
-### Interface nova em Rust (primeira etapa)
+### Interface nova em Rust (duas primeiras etapas)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
   [studio/ROADMAP.md](studio/ROADMAP.md).
+- O editor de código tem números de linha, destaca a tag em que o cursor está e o
+  par dela, e continua rápido em capítulos grandes.
+- Localizar e substituir no arquivo, nos capítulos, nas folhas de estilo, no OPF,
+  no NCX ou só no trecho marcado, com expressões regulares e as mesmas teclas do
+  Sigil. Uma substituição em vários arquivos pode ser desfeita em cada um.
+- A página acompanha o cursor, e um clique na página leva o cursor à letra clicada.
 
 ### Travadas ao abrir e ao fechar
 

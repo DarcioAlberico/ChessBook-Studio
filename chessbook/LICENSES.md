@@ -94,6 +94,7 @@ estão travadas em [studio/Cargo.lock](studio/Cargo.lock).
 | `encoding_rs` | 0.8.44 | (Apache-2.0 ou MIT) e BSD-3-Clause |
 | `roxmltree` | 0.21.3 | MIT ou Apache-2.0 |
 | `sys-locale` | 0.3.2 | MIT ou Apache-2.0 |
+| `unicode-segmentation` | 1.14.0 | MIT ou Apache-2.0 |
 
 As dependências delas, na compilação para Windows, usam licenças permissivas
 compatíveis com a GPLv3 (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0).

@@ -1,0 +1,764 @@
+//! The source of one file: a text field that lays out only what is in sight.
+
+mod buffer;
+mod colour;
+mod rows;
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use eframe::egui::text::{CCursor, LayoutJob};
+use eframe::egui::text_selection::{CCursorRange, accesskit_text, visuals};
+use eframe::egui::{
+    Align, Color32, Context, CursorIcon, Event, EventFilter, Galley, IMEPurpose, Id, ImeEvent, Key,
+    Modifiers, Painter, PointerButton, Pos2, Rect, Response, ScrollArea, Sense, TextStyle, Ui,
+    accesskit, emath::TSTransform, output::IMEOutput, pos2, vec2,
+};
+use eframe::epaint::text::ByteRangeExt;
+use studio_book::markup;
+
+pub use buffer::Cursor;
+
+use crate::highlight::Language;
+use buffer::{Act, Buffer};
+use colour::{Colouring, Look};
+use rows::{Rows, Widths};
+
+/// Around the numbers of the lines, and before the text.
+const MARGIN: f32 = 6.0;
+
+pub struct Editor {
+    id: Id,
+    buffer: Buffer,
+    language: Language,
+    colouring: Colouring,
+    layout: Option<Layout>,
+    /// Where going up and down heads for, whatever the length of the rows.
+    column: Option<f32>,
+    /// What an input method is still composing.
+    composing: Option<Range<usize>>,
+    /// Where searches are to stay.
+    mark: Option<Range<usize>>,
+    /// The tag the cursor is in and the one that goes with it.
+    pair: [Option<Range<usize>>; 2],
+    /// The first line taken by the numbers, while they are being dragged over.
+    numbers_from: Option<usize>,
+    reveal: Option<Reveal>,
+    /// The text and the cursor as last drawn, and when they became so.
+    drawn: (u64, Cursor),
+    moved_at: f64,
+    /// The revision the book was last told of.
+    told: u64,
+}
+
+struct Layout {
+    rows: Rows,
+    widths: Widths,
+    revision: u64,
+    width: f32,
+    look: Look,
+    pixels_per_point: f32,
+}
+
+/// How the cursor is brought into sight.
+#[derive(Clone, Copy, PartialEq)]
+enum Reveal {
+    /// With as little movement as will do.
+    Near,
+    /// In the middle, unless it is in sight already.
+    Centre,
+}
+
+/// Where the cursor is, counted from one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub line: usize,
+    pub column: usize,
+}
+
+impl Editor {
+    pub fn new(id: Id, text: String, language: Language) -> Editor {
+        Editor {
+            id,
+            colouring: Colouring::new(&text, language),
+            buffer: Buffer::new(text),
+            language,
+            layout: None,
+            column: None,
+            composing: None,
+            mark: None,
+            pair: [None, None],
+            numbers_from: None,
+            reveal: None,
+            drawn: Default::default(),
+            moved_at: 0.0,
+            told: 0,
+        }
+    }
+
+    pub fn id(&self) -> Id {
+        self.id
+    }
+
+    pub fn text(&self) -> &str {
+        self.buffer.text()
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.buffer.revision()
+    }
+
+    pub fn cursor(&self) -> Cursor {
+        self.buffer.cursor()
+    }
+
+    pub fn selected(&self) -> &str {
+        self.buffer.selected()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.buffer.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.buffer.can_redo()
+    }
+
+    pub fn mark(&self) -> Option<Range<usize>> {
+        self.mark.clone()
+    }
+
+    /// The text, if the user changed it since this was last asked.
+    pub fn take_change(&mut self) -> Option<&str> {
+        let revision = self.buffer.revision();
+        let changed = std::mem::replace(&mut self.told, revision) != revision;
+        changed.then(|| self.buffer.text())
+    }
+
+    pub fn place(&self) -> Place {
+        let head = self.buffer.cursor().head;
+        let line = self.buffer.line_at(head);
+        let before = &self.buffer.text()[self.buffer.line(line).start..head];
+        Place { line: line + 1, column: before.chars().count() + 1 }
+    }
+
+    /// Selects a stretch of the text and brings it into sight.
+    pub fn go(&mut self, cursor: Cursor) {
+        self.select(cursor);
+        self.reveal = Some(Reveal::Centre);
+    }
+
+    pub fn go_to_line(&mut self, line: usize) {
+        let line = line.clamp(1, self.buffer.line_count()) - 1;
+        self.go(Cursor::at(self.buffer.line(line).start));
+    }
+
+    pub fn undo(&mut self) {
+        self.forget();
+        self.buffer.undo();
+    }
+
+    pub fn redo(&mut self) {
+        self.forget();
+        self.buffer.redo();
+    }
+
+    pub fn select_all(&mut self) {
+        self.select(Cursor { anchor: 0, head: self.text().len() });
+        // Which does not take the reader to the end of the file.
+        self.drawn = (self.revision(), self.cursor());
+    }
+
+    /// Deletes the line the cursor is in.
+    pub fn delete_line(&mut self) {
+        let head = self.buffer.cursor().head;
+        let line = self.buffer.line(self.buffer.line_at(head));
+        self.edit(line.start..self.buffer.next_letter(line.end), "", Act::Other);
+    }
+
+    pub fn cut(&mut self, ctx: &Context) {
+        if !self.buffer.cursor().is_empty() {
+            ctx.copy_text(self.selected().to_string());
+            self.edit(self.buffer.cursor().range(), "", Act::Other);
+        }
+    }
+
+    pub fn copy(&self, ctx: &Context) {
+        if !self.buffer.cursor().is_empty() {
+            ctx.copy_text(self.selected().to_string());
+        }
+    }
+
+    /// Keeps searches to what is selected, or frees them when nothing is.
+    pub fn mark_selection(&mut self) {
+        let cursor = self.buffer.cursor();
+        self.mark = (!cursor.is_empty()).then(|| cursor.range());
+    }
+
+    /// Replaces something found and leaves `cursor` selected. The mark stays
+    /// around what it was around.
+    pub fn replace_found(&mut self, range: Range<usize>, new: &str, cursor: Cursor) {
+        let mark = self.mark.take();
+        let old = range.len();
+        self.composing = None;
+        self.buffer.replace_and_select(range.clone(), new, Act::Other, cursor);
+        self.mark = mark
+            .filter(|mark| mark.start <= range.start && range.end <= mark.end)
+            .map(|mark| mark.start..mark.end - old + new.len());
+    }
+
+    fn select(&mut self, cursor: Cursor) {
+        self.composing = None;
+        self.column = None;
+        self.buffer.select(cursor);
+    }
+
+    fn edit(&mut self, range: Range<usize>, new: &str, act: Act) {
+        self.forget();
+        self.buffer.replace(range, new, act);
+    }
+
+    /// What does not outlive a change of the text.
+    fn forget(&mut self) {
+        self.composing = None;
+        self.column = None;
+        self.mark = None;
+    }
+
+    /// Shows the file, for which a screen reader says `name`.
+    pub fn show(&mut self, ui: &mut Ui, name: &str) -> Response {
+        let font = TextStyle::Monospace.resolve(ui.style());
+        let (row_height, digit) = ui.fonts_mut(|fonts| {
+            (fonts.row_height(&font).round(), fonts.glyph_width(&font, '0').max(1.0))
+        });
+        let look = Look { font, row_height, dark: ui.visuals().dark_mode };
+        let digits = self.buffer.line_count().ilog10() + 1;
+        let gutter = (digit * digits as f32 + 2.0 * MARGIN).round();
+        ScrollArea::vertical()
+            .id_salt(self.id)
+            .auto_shrink(false)
+            .show_viewport(ui, |ui, sight| {
+                let origin = ui.max_rect().min;
+                let whole = Rect::from_min_size(origin + sight.min.to_vec2(), sight.size());
+                let text = pos2(origin.x + gutter + MARGIN, origin.y);
+                let place = Placed { text, whole, digit };
+                // A cell is left for the cursor at the end of a full row.
+                let width = ui.available_width() - gutter - MARGIN - digit;
+                let response = ui.interact(whole, self.id, Sense::click_and_drag());
+                self.fit(ui, width, &look);
+                self.take_keys(ui, width, &look, &place);
+                self.take_pointer(ui, &response, &place);
+                let now = (self.revision(), self.cursor());
+                if self.drawn != now {
+                    self.drawn = now;
+                    self.moved_at = ui.input(|input| input.time);
+                    self.reveal.get_or_insert(Reveal::Near);
+                    self.pair_tags();
+                }
+                let rows = self.layout().rows.len();
+                ui.set_height(rows as f32 * row_height);
+                self.scroll(ui, &place);
+                self.paint(ui, &place, name);
+                response
+            })
+            .inner
+    }
+
+    /// Breaks the text into rows again if anything it depends on changed.
+    fn fit(&mut self, ui: &Ui, width: f32, look: &Look) {
+        let (revision, pixels_per_point) = (self.buffer.revision(), ui.pixels_per_point());
+        let mut widths = Widths::default();
+        if let Some(layout) = self.layout.take() {
+            let same_letters = layout.look.font == look.font
+                && layout.pixels_per_point.to_bits() == pixels_per_point.to_bits();
+            if same_letters
+                && layout.width.to_bits() == width.to_bits()
+                && layout.revision == revision
+            {
+                self.layout = Some(Layout { look: look.clone(), ..layout });
+                return;
+            }
+            if layout.revision != revision {
+                self.colouring.update(self.buffer.text());
+            }
+            if same_letters {
+                widths = layout.widths;
+            }
+        }
+        let rows = ui.fonts_mut(|fonts| {
+            let measure = |letter| fonts.glyph_width(&look.font, letter);
+            Rows::new(self.buffer.text(), width, &mut widths, measure)
+        });
+        let look = look.clone();
+        self.layout = Some(Layout { rows, widths, revision, width, look, pixels_per_point });
+    }
+
+    fn layout(&self) -> &Layout {
+        self.layout.as_ref().expect("the text is fitted before it is shown")
+    }
+
+    /// What a row shows, which is all but its line end.
+    fn row(&self, row: usize) -> Range<usize> {
+        let range = self.layout().rows.range(row);
+        let end = range.end - usize::from(self.text()[range.clone()].ends_with('\n'));
+        range.start..end
+    }
+
+    fn galley(&self, ui: &Ui, row: usize) -> Arc<Galley> {
+        let job = self.colouring.row(self.text(), self.row(row), &self.layout().look);
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    }
+
+    /// How far into its row a place is.
+    fn reach(&self, galley: &Galley, row: usize, at: usize) -> f32 {
+        let letters = self.text()[self.row(row).start..at].chars().count();
+        galley.pos_from_cursor(CCursor::new(letters)).min.x
+    }
+
+    /// The place in a row nearest to `x`.
+    fn nearest(&self, ui: &Ui, row: usize, x: f32) -> usize {
+        let range = self.row(row);
+        let letters = self.galley(ui, row).cursor_from_pos(vec2(x, 0.0)).index;
+        let text = &self.text()[range.clone()];
+        let found = text.char_indices().nth(letters.into());
+        let at = range.start + found.map_or(text.len(), |(at, _)| at);
+        // The end of a row that goes on is the beginning of the next.
+        let goes_on =
+            range.end == self.layout().rows.range(row).end && range.end < self.text().len();
+        if goes_on && at == range.end && !range.is_empty() {
+            self.buffer.previous_letter(at)
+        } else {
+            at
+        }
+    }
+
+    /// The cursor, in the window.
+    fn caret(&self, ui: &Ui, place: &Placed) -> Rect {
+        let head = self.cursor().head;
+        let row = self.layout().rows.at(head);
+        let x = place.text.x + self.reach(&self.galley(ui, row), row, head);
+        let height = self.layout().look.row_height;
+        Rect::from_min_size(pos2(x, place.text.y + row as f32 * height), vec2(0.0, height))
+    }
+
+    fn take_keys(&mut self, ui: &Ui, width: f32, look: &Look, place: &Placed) {
+        let id = self.id;
+        if !ui.memory(|memory| memory.has_focus(id)) {
+            self.composing = None;
+            return;
+        }
+        let filter = EventFilter {
+            tab: true,
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: false,
+        };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
+        for event in ui.input(|input| input.filtered_events(&filter)) {
+            self.take_event(ui, &event, place);
+            self.fit(ui, width, look);
+        }
+    }
+
+    fn take_event(&mut self, ui: &Ui, event: &Event, place: &Placed) {
+        let selection = self.cursor().range();
+        match event {
+            Event::Copy => self.copy(ui.ctx()),
+            Event::Cut => self.cut(ui.ctx()),
+            Event::Paste(text) if !text.is_empty() => {
+                let text = text.replace("\r\n", "\n").replace('\r', "\n");
+                self.edit(selection, &text, Act::Other);
+            }
+            Event::Text(text) if !matches!(text.as_str(), "" | "\n" | "\r") => {
+                self.edit(selection, text, Act::Type);
+            }
+            Event::Ime(event) => self.compose(event),
+            Event::AccessKitActionRequest(request)
+                if request.target_node == self.id.accesskit_id() =>
+            {
+                let Some(accesskit::ActionData::Value(text)) = &request.data else { return };
+                let range = match request.action {
+                    accesskit::Action::SetValue => 0..self.text().len(),
+                    accesskit::Action::ReplaceSelectedText => selection,
+                    _ => return,
+                };
+                self.edit(range, text, Act::Other);
+            }
+            Event::Key { key, pressed: true, modifiers, .. } => {
+                self.press(ui, *key, *modifiers, place);
+            }
+            _ => {}
+        }
+    }
+
+    fn compose(&mut self, event: &ImeEvent) {
+        let range = self.composing.clone().unwrap_or(self.cursor().range());
+        match event {
+            ImeEvent::Preedit { text, .. } => {
+                if text.is_empty() && self.composing.is_none() {
+                    return;
+                }
+                self.edit(range.clone(), text, Act::Compose);
+                self.composing =
+                    (!text.is_empty()).then_some(range.start..range.start + text.len());
+            }
+            ImeEvent::Commit(text) if !text.is_empty() || self.composing.is_some() => {
+                self.edit(range, text, Act::Compose);
+                self.buffer.finish();
+            }
+            ImeEvent::DeleteSurrounding { before_chars, after_chars } => {
+                let head = self.cursor().head;
+                let (before, after) = self.text().split_at(head);
+                let start = before.char_indices().rev().take(*before_chars).last();
+                let end = after.char_indices().nth(*after_chars);
+                let range = start.map_or(head, |(at, _)| at)
+                    ..end.map_or(self.text().len(), |(at, _)| head + at);
+                self.edit(range, "", Act::Compose);
+            }
+            _ => {}
+        }
+    }
+
+    fn press(&mut self, ui: &Ui, key: Key, modifiers: Modifiers, place: &Placed) {
+        let cursor = self.cursor();
+        let head = cursor.head;
+        let mac = ui.ctx().os().is_mac();
+        let by_word = if mac { modifiers.alt } else { modifiers.ctrl };
+        // Which on a Mac takes the arrows to the ends of the row and the text.
+        let far = mac && modifiers.mac_cmd;
+        let last = self.text().len();
+        match key {
+            Key::Enter => return self.edit(cursor.range(), "\n", Act::Other),
+            Key::Tab if modifiers.is_none() => return self.edit(cursor.range(), "\t", Act::Other),
+            Key::Backspace | Key::Delete => {
+                let range = if !cursor.is_empty() {
+                    cursor.range()
+                } else if key == Key::Backspace {
+                    let to = if by_word { Buffer::previous_word } else { Buffer::previous_letter };
+                    to(&self.buffer, head)..head
+                } else {
+                    let to = if by_word { Buffer::next_word } else { Buffer::next_letter };
+                    head..to(&self.buffer, head)
+                };
+                return self.edit(range, "", Act::Erase);
+            }
+            Key::A if modifiers.command => return self.select_all(),
+            Key::Z if modifiers.command && modifiers.shift => return self.redo(),
+            Key::Z if modifiers.command => return self.undo(),
+            Key::Y if modifiers.command => return self.redo(),
+            _ => {}
+        }
+
+        let rows = &self.layout().rows;
+        let (row, bottom) = (rows.at(head), rows.len() - 1);
+        let page = (place.whole.height() / self.layout().look.row_height) as usize;
+        let page = page.saturating_sub(1).max(1);
+        let to_row = match key {
+            Key::ArrowUp if far => Some(0),
+            Key::ArrowDown if far => Some(bottom),
+            Key::ArrowUp | Key::ArrowDown if modifiers.command => {
+                let step = if key == Key::ArrowUp { 1.0 } else { -1.0 };
+                ui.scroll_with_delta(vec2(0.0, step * self.layout().look.row_height));
+                return;
+            }
+            Key::ArrowUp => Some(row.wrapping_sub(1)),
+            Key::ArrowDown => Some(row + 1),
+            Key::PageUp => Some(row.saturating_sub(page)),
+            Key::PageDown => Some((row + page).min(bottom)),
+            _ => None,
+        };
+        let (to, column) = if let Some(to_row) = to_row {
+            let x = self.column.unwrap_or_else(|| self.reach(&self.galley(ui, row), row, head));
+            let to = match to_row {
+                usize::MAX => 0,
+                to_row if to_row > bottom => last,
+                to_row => self.nearest(ui, to_row, x),
+            };
+            (to, Some(x))
+        } else {
+            let collapses = !modifiers.shift && !cursor.is_empty();
+            let to = match key {
+                Key::ArrowLeft if far => self.row(row).start,
+                Key::ArrowRight if far => self.nearest(ui, row, f32::INFINITY),
+                Key::ArrowLeft if by_word => self.buffer.previous_word(head),
+                Key::ArrowRight if by_word => self.buffer.next_word(head),
+                Key::ArrowLeft if collapses => cursor.range().start,
+                Key::ArrowRight if collapses => cursor.range().end,
+                Key::ArrowLeft => self.buffer.previous_letter(head),
+                Key::ArrowRight => self.buffer.next_letter(head),
+                Key::Home if modifiers.command => 0,
+                Key::End if modifiers.command => last,
+                Key::Home => self.row(row).start,
+                Key::End => self.nearest(ui, row, f32::INFINITY),
+                _ => return,
+            };
+            (to, None)
+        };
+        self.select(Cursor { anchor: if modifiers.shift { cursor.anchor } else { to }, head: to });
+        self.column = column;
+        // A key that leads nowhere still shows where the cursor is.
+        self.reveal = Some(Reveal::Near);
+    }
+
+    fn take_pointer(&mut self, ui: &Ui, response: &Response, place: &Placed) {
+        let hovered = response.hover_pos();
+        if hovered.is_some_and(|pointer| !place.is_over_numbers(pointer)) {
+            ui.set_cursor_icon(CursorIcon::Text);
+        }
+        let (pressed, menu, shift) = ui.input(|input| {
+            let pointer = &input.pointer;
+            let menu = pointer.button_pressed(PointerButton::Secondary);
+            (pointer.primary_pressed(), menu, input.modifiers.shift)
+        });
+        let Some(pointer) = response.interact_pointer_pos().or(hovered.filter(|_| menu)) else {
+            self.numbers_from = None;
+            return;
+        };
+        let rows = &self.layout().rows;
+        let height = self.layout().look.row_height;
+        let row = ((pointer.y - place.text.y) / height).max(0.0) as usize;
+        let row = row.min(rows.len() - 1);
+        let line = self.buffer.line_at(rows.range(row).start);
+        let at = self.nearest(ui, row, pointer.x - place.text.x);
+        let cursor = self.cursor();
+        if pressed || menu {
+            ui.memory_mut(|memory| {
+                memory.request_focus(self.id);
+                memory.interrupt_ime();
+            });
+        }
+        if menu {
+            // The menu is for what is selected, if it was asked for there.
+            if cursor.is_empty() || !(cursor.range().start..=cursor.range().end).contains(&at) {
+                self.select(Cursor::at(at));
+            }
+        } else if response.triple_clicked() {
+            self.select_lines(line, line);
+        // Before a press, for a slow frame has the whole click.
+        } else if response.double_clicked() && !place.is_over_numbers(pointer) {
+            let word = self.buffer.word(at);
+            self.select(Cursor { anchor: word.start, head: word.end });
+        } else if pressed && place.is_over_numbers(pointer) {
+            self.numbers_from = Some(line);
+            self.select_lines(line, line);
+        } else if pressed {
+            self.select(Cursor { anchor: if shift { cursor.anchor } else { at }, head: at });
+        } else if response.dragged_by(PointerButton::Primary)
+            || response.drag_stopped_by(PointerButton::Primary)
+        {
+            match self.numbers_from {
+                Some(from) => self.select_lines(from, line),
+                None => self.select(Cursor { anchor: cursor.anchor, head: at }),
+            }
+            if !place.whole.y_range().contains(pointer.y) {
+                self.reveal = Some(Reveal::Near);
+                ui.request_repaint();
+            }
+        } else if self.numbers_from.is_some() {
+            self.numbers_from = None;
+        }
+    }
+
+    fn select_lines(&mut self, from: usize, to: usize) {
+        let start = |line| self.buffer.line(line).start;
+        let after = |line| self.buffer.next_letter(self.buffer.line(line).end);
+        let cursor = if to < from {
+            Cursor { anchor: after(from), head: start(to) }
+        } else {
+            Cursor { anchor: start(from), head: after(to) }
+        };
+        self.select(cursor);
+    }
+
+    fn pair_tags(&mut self) {
+        let head = self.cursor().head;
+        self.pair = match self.language {
+            Language::Xml => markup::pair(self.text(), head)
+                .map_or([None, None], |(tag, other)| [Some(tag), other]),
+            _ => [None, None],
+        };
+    }
+
+    fn scroll(&mut self, ui: &Ui, place: &Placed) {
+        let Some(reveal) = self.reveal.take() else { return };
+        let caret = self.caret(ui, place);
+        match reveal {
+            Reveal::Near => ui.scroll_to_rect(caret, None),
+            Reveal::Centre if !place.whole.y_range().contains(caret.center().y) => {
+                ui.scroll_to_rect(caret, Some(Align::Center));
+            }
+            Reveal::Centre => {}
+        }
+    }
+
+    fn paint(&self, ui: &Ui, place: &Placed, name: &str) {
+        let layout = self.layout();
+        let height = layout.look.row_height;
+        let visuals = ui.visuals();
+        let painter = ui.painter();
+        let focused = ui.memory(|memory| memory.has_focus(self.id));
+
+        let numbers = place.whole.with_max_x(place.text.x - MARGIN);
+        painter.rect_filled(numbers, 0.0, visuals.faint_bg_color);
+        let cursor = self.cursor();
+        let head_row = layout.rows.at(cursor.head);
+        let first = ((place.whole.top() - place.text.y) / height).max(0.0) as usize;
+        let last = ((place.whole.bottom() - place.text.y) / height).max(0.0) as usize;
+        let mut shown = Vec::new();
+        for row in first..=last.min(layout.rows.len() - 1) {
+            let top = place.text.y + row as f32 * height;
+            let galley = self.galley(ui, row);
+            let band = Band { row, top, galley: &galley, place };
+            if row == head_row {
+                let line = Rect::from_x_y_ranges(place.whole.x_range(), top..=top + height);
+                painter.rect_filled(line, 0.0, visuals.faint_bg_color);
+            }
+            let soft = visuals.widgets.inactive.bg_fill;
+            for range in self.mark.iter().chain(self.pair.iter().flatten()) {
+                self.fill(painter, &band, range, soft);
+            }
+            let selection = visuals.selection.bg_fill;
+            let selection = if focused { selection } else { selection.gamma_multiply(0.6) };
+            self.fill(painter, &band, &cursor.range(), selection);
+            if let Some(composing) = &self.composing {
+                self.underline(painter, &band, composing, visuals.text_color());
+            }
+
+            let start = layout.rows.range(row).start;
+            let line = self.buffer.line_at(start);
+            if self.buffer.line(line).start == start {
+                let colour =
+                    if row == head_row { visuals.text_color() } else { visuals.weak_text_color() };
+                let number = painter.layout_no_wrap(
+                    (line + 1).to_string(),
+                    layout.look.font.clone(),
+                    colour,
+                );
+                let x = place.text.x - 2.0 * MARGIN - number.size().x;
+                painter.galley(pos2(x, top), number, colour);
+            }
+            painter.galley(pos2(place.text.x, top), galley.clone(), visuals.text_color());
+            shown.push(row);
+        }
+
+        if focused {
+            let caret = self.caret(ui, place);
+            // Only the window the user is typing in has a cursor to blink.
+            if ui.input(|input| input.focused) {
+                let since = ui.input(|input| input.time) - self.moved_at;
+                visuals::paint_text_cursor(ui, painter, caret, since);
+            }
+            let global = ui.ctx().layer_transform_to_global(ui.layer_id()).unwrap_or_default();
+            ui.output_mut(|output| {
+                output.ime = Some(IMEOutput {
+                    purpose: IMEPurpose::Normal,
+                    rect: global * place.whole,
+                    cursor_rect: global * caret,
+                    should_interrupt_composition: false,
+                });
+            });
+        }
+        self.describe(ui, place, name, &shown);
+    }
+
+    fn fill(&self, painter: &Painter, band: &Band, range: &Range<usize>, colour: Color32) {
+        if let Some(rect) = self.stretch(band, range) {
+            painter.rect_filled(rect, 0.0, colour);
+        }
+    }
+
+    fn underline(&self, painter: &Painter, band: &Band, range: &Range<usize>, colour: Color32) {
+        if let Some(rect) = self.stretch(band, range) {
+            painter.hline(rect.x_range(), rect.bottom() - 1.0, (1.0, colour));
+        }
+    }
+
+    /// Where the part of `range` that is in a row is.
+    fn stretch(&self, band: &Band, range: &Range<usize>) -> Option<Rect> {
+        let whole = self.layout().rows.range(band.row);
+        let shown = self.row(band.row);
+        let (start, end) = (range.start.max(whole.start), range.end.min(whole.end));
+        if start >= end {
+            return None;
+        }
+        let x =
+            |at: usize| band.place.text.x + self.reach(band.galley, band.row, at.min(shown.end));
+        // A line end that is selected shows as a space.
+        let more = if end > shown.end { band.place.digit } else { 0.0 };
+        let height = self.layout().look.row_height;
+        Some(Rect::from_x_y_ranges(x(start)..=x(end) + more, band.top..=band.top + height))
+    }
+
+    /// Tells a screen reader about the file and the rows in sight.
+    fn describe(&self, ui: &Ui, place: &Placed, name: &str, rows: &[usize]) {
+        let ctx = ui.ctx();
+        let listens = ctx.accesskit_node_builder(self.id, |node| {
+            node.set_role(accesskit::Role::MultilineTextInput);
+            node.set_label(name);
+            node.set_value(self.text());
+            node.add_action(accesskit::Action::SetValue);
+            node.add_action(accesskit::Action::ReplaceSelectedText);
+        });
+        let (Some(()), Some(first), Some(last)) = (listens, rows.first(), rows.last()) else {
+            return;
+        };
+        let mut job = LayoutJob::default();
+        let (start, end) = (self.row(*first).start, self.row(*last).end);
+        let mut letters = Vec::new();
+        for row in rows {
+            letters.push((job.text.chars().count(), self.row(*row)));
+            let mut part = self.colouring.row(self.text(), self.row(*row), &self.layout().look);
+            part.break_on_newline = true;
+            for section in &part.sections {
+                job.append(section.byte_range.slice(&part.text), 0.0, section.format.clone());
+            }
+            if row != last {
+                job.append("\n", 0.0, part.sections[0].format.clone());
+            }
+        }
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let count = |at: usize| {
+            let at = at.clamp(start, end);
+            let (before, row) = letters
+                .iter()
+                .rev()
+                .find(|(_, row)| row.start <= at)
+                .expect("a place in sight is in a row in sight");
+            CCursor::new(before + self.text()[row.start..at.min(row.end)].chars().count())
+        };
+        let cursor = self.cursor();
+        let range = CCursorRange::two(count(cursor.anchor), count(cursor.head));
+        let top = place.text.y + *first as f32 * self.layout().look.row_height;
+        let transform = TSTransform::from_translation(vec2(place.text.x, top));
+        accesskit_text::update_accesskit_for_text_widget(
+            ctx,
+            self.id,
+            Some(range),
+            transform,
+            &galley,
+        );
+    }
+}
+
+/// Where the editor is in the window.
+struct Placed {
+    /// Where the first row of the text begins, in sight or not.
+    text: Pos2,
+    whole: Rect,
+    /// How wide a letter is.
+    digit: f32,
+}
+
+impl Placed {
+    fn is_over_numbers(&self, pointer: Pos2) -> bool {
+        pointer.x < self.text.x - MARGIN
+    }
+}
+
+/// A row being painted.
+struct Band<'a> {
+    row: usize,
+    top: f32,
+    galley: &'a Galley,
+    place: &'a Placed,
+}

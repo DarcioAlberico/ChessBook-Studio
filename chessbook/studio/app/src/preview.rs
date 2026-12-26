@@ -2,19 +2,66 @@
 
 use eframe::egui::{Context, EmbeddedView, FullOutput, Id, Ui};
 
+use studio_book::markup::Place;
+
 use crate::pages::{Link, Pages};
 
 /// What the user did in the page.
+#[derive(Debug, PartialEq)]
 pub enum Event {
     Follow(Link),
-    /// Ctrl+S, which the web view receives when the page has the keyboard.
+    /// A link to a mark of the page itself, which it goes to alone.
+    Mark(String),
+    /// A click: the way to the element, and the child and the letter in it.
+    Spot {
+        path: Vec<usize>,
+        node: Option<(usize, usize)>,
+    },
+    /// Ctrl+S and Ctrl+F, which the web view receives when the page has the
+    /// keyboard.
     Save,
+    Find,
 }
+
+/// What the script of the page says.
+#[derive(Debug, PartialEq)]
+enum Message {
+    /// The page is there to be scrolled.
+    Ready,
+    Event(Event),
+}
+
+impl Message {
+    fn read(text: &str) -> Option<Message> {
+        let (name, rest) = text.split_once(' ').unwrap_or((text, ""));
+        Some(Message::Event(match name {
+            "ready" => return Some(Message::Ready),
+            "save" => Event::Save,
+            "find" => Event::Find,
+            "mark" => Event::Mark(rest.to_string()),
+            "spot" => {
+                let mut parts = rest.split(' ');
+                let way = parts.next()?.split('.').filter(|step| !step.is_empty());
+                let path = way.map(|step| step.parse().ok()).collect::<Option<_>>()?;
+                let mut number = || parts.next()?.parse().ok();
+                Event::Spot { path, node: number().zip(number()) }
+            }
+            _ => return None,
+        }))
+    }
+}
+
+/// Runs in every page whatever the policy says of the book's own scripts.
+const SCRIPT: &str = include_str!("preview.js");
 
 pub struct Preview {
     pub pages: Pages,
     id: Id,
     shown: Option<Shown>,
+    /// Whether the page came to be since it was last asked for.
+    ready: bool,
+    /// The element last brought into sight.
+    place: Option<Place>,
     #[cfg(any(windows, target_os = "macos"))]
     view: web::View,
 }
@@ -32,6 +79,8 @@ impl Default for Preview {
             pages: Pages::default(),
             id: Id::unique("preview"),
             shown: None,
+            ready: false,
+            place: None,
             #[cfg(any(windows, target_os = "macos"))]
             view: web::View::default(),
         }
@@ -46,6 +95,19 @@ impl Preview {
 
     pub fn shows(&self, path: &str) -> bool {
         self.shown.as_ref().is_some_and(|shown| shown.path == path)
+    }
+
+    /// Brings an element into sight, unless that was the last thing done.
+    pub fn show_place(&mut self, place: Place) {
+        if self.ready && self.place.as_ref() != Some(&place) {
+            self.run(&format!("showElement({:?}, {})", place.path, place.before));
+            self.place = Some(place);
+        }
+    }
+
+    /// Notes that an element is in sight already.
+    pub fn has_shown(&mut self, place: Place) {
+        self.place = Some(place);
     }
 
     /// Keeps the place in the window; [`Preview::arrange`] puts the page there.
@@ -68,11 +130,28 @@ impl Preview {
     ) -> Result<(), String> {
         let again = self.shows(path) && mark.is_empty();
         self.shown = Some(Shown { path: path.to_string(), revision });
+        (self.ready, self.place) = (false, None);
         self.view.load(ctx, window, &self.pages, path, mark, again)
     }
 
-    pub fn events(&self) -> Vec<Event> {
-        self.view.events()
+    pub fn events(&mut self) -> Vec<Event> {
+        let mut events = Vec::new();
+        for message in self.view.messages() {
+            match message {
+                Message::Ready => self.ready = true,
+                Message::Event(event) => events.push(event),
+            }
+        }
+        events
+    }
+
+    fn run(&self, script: &str) {
+        self.view.run(script);
+    }
+
+    /// Gives the keyboard back to the window.
+    pub fn leave(&self) {
+        self.view.leave();
     }
 
     /// Moves the page to where this pass kept its place, or hides it when it
@@ -105,6 +184,10 @@ impl Preview {
         Vec::new()
     }
 
+    fn run(&self, _: &str) {}
+
+    pub fn leave(&self) {}
+
     pub fn arrange(&self, _: &Context, _: &FullOutput) {}
 }
 
@@ -120,16 +203,8 @@ mod web {
     use wry::http::{Request, Response, StatusCode, header};
     use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
-    use super::Event;
+    use super::{Event, Message, SCRIPT};
     use crate::pages::{self, Link, Pages};
-
-    /// Runs whatever the policy says of the book's own scripts.
-    const FORWARD_KEYS: &str = "addEventListener('keydown', event => {
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-            event.preventDefault();
-            window.ipc.postMessage('save');
-        }
-    });";
 
     pub struct View {
         page: Option<WebView>,
@@ -139,8 +214,8 @@ mod web {
         /// the editor instead.
         current: Arc<Mutex<String>>,
         place: Cell<Option<Rect>>,
-        sender: Sender<Event>,
-        receiver: Receiver<Event>,
+        sender: Sender<Message>,
+        receiver: Receiver<Message>,
     }
 
     impl Default for View {
@@ -187,23 +262,23 @@ mod web {
             // Beside the program is where the web view would keep its cache.
             let folder = eframe::storage_dir(crate::NAME).map(|folder| folder.join("preview"));
             let context = self.context.insert(WebContext::new(folder));
-            let tell = |ctx: &Context, sender: &Sender<Event>| {
+            let tell = |ctx: &Context, sender: &Sender<Message>| {
                 let (ctx, sender) = (ctx.clone(), sender.clone());
-                move |event| {
+                move |message| {
                     // The window that would listen is gone when this fails.
-                    let _ = sender.send(event);
+                    let _ = sender.send(message);
                     ctx.request_repaint();
                 }
             };
-            let (follow, follow_new, key) =
+            let (follow, follow_new, script) =
                 (tell(ctx, &self.sender), tell(ctx, &self.sender), tell(ctx, &self.sender));
             let (pages, current) = (pages.clone(), self.current.clone());
             let page = WebViewBuilder::new_with_web_context(context)
                 .with_custom_protocol("book".into(), move |_, request| answer(&pages, &request))
-                .with_initialization_script(FORWARD_KEYS)
+                .with_initialization_script(SCRIPT)
                 .with_ipc_handler(move |request| {
-                    if request.body() == "save" {
-                        key(Event::Save);
+                    if let Some(message) = Message::read(request.body()) {
+                        script(message);
                     }
                 })
                 .with_navigation_handler(move |address| {
@@ -211,12 +286,12 @@ mod web {
                     let current = current.lock().unwrap_or_else(PoisonError::into_inner);
                     let stays = matches!(&link, Link::File(path, _) if *path == *current);
                     if !stays && address != "about:blank" {
-                        follow(Event::Follow(link));
+                        follow(Message::Event(Event::Follow(link)));
                     }
                     stays
                 })
                 .with_new_window_req_handler(move |address, _| {
-                    follow_new(Event::Follow(pages::link(&address)));
+                    follow_new(Message::Event(Event::Follow(pages::link(&address))));
                     NewWindowResponse::Deny
                 })
                 .with_download_started_handler(|_, _| false)
@@ -230,8 +305,17 @@ mod web {
             Ok(())
         }
 
-        pub fn events(&self) -> Vec<Event> {
+        pub fn messages(&self) -> Vec<Message> {
             self.receiver.try_iter().collect()
+        }
+
+        pub fn run(&self, script: &str) {
+            // A page that is not there has nothing to scroll.
+            let _ = self.page.as_ref().map(|page| page.evaluate_script(script));
+        }
+
+        pub fn leave(&self) {
+            let _ = self.page.as_ref().map(WebView::focus_parent);
         }
 
         pub fn arrange(&self, place: Option<Rect>) {
@@ -267,5 +351,23 @@ mod web {
             .header(header::CACHE_CONTROL, "no-store")
             .body(Cow::Owned(data))
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_page_says_is_understood() {
+        let spot =
+            |path: &[usize], node| Some(Message::Event(Event::Spot { path: path.to_vec(), node }));
+        assert_eq!(Message::read("spot 1.0.12 2 15"), spot(&[1, 0, 12], Some((2, 15))));
+        assert_eq!(Message::read("spot 1"), spot(&[1], None));
+        assert_eq!(Message::read("spot "), spot(&[], None));
+        assert_eq!(Message::read("spot x"), None);
+        assert_eq!(Message::read("mark a b"), Some(Message::Event(Event::Mark("a b".into()))));
+        assert_eq!(Message::read("ready"), Some(Message::Ready));
+        assert_eq!(Message::read("other"), None);
     }
 }

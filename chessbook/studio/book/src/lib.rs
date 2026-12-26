@@ -9,6 +9,7 @@
 
 mod archive;
 mod kind;
+pub mod markup;
 mod package;
 pub mod path;
 pub mod text;

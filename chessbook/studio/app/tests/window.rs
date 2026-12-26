@@ -6,7 +6,8 @@ use std::rc::Rc;
 
 use chessbook_studio::{Studio, lang::Words};
 use eframe::egui::{
-    Event, Key, Modifiers, ViewportCommand, ViewportEvent, ViewportId, accesskit::Role,
+    Event, Key, Modifiers, PointerButton, Pos2, ViewportCommand, ViewportEvent, ViewportId,
+    accesskit::Role, vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -23,12 +24,16 @@ struct Sample(PathBuf);
 
 impl Sample {
     fn new(name: &str) -> Sample {
+        Sample::with(name, "<p>a</p>", "<p>b</p>")
+    }
+
+    fn with(name: &str, a: &str, b: &str) -> Sample {
         let path = std::env::temp_dir().join(format!("studio-{}-{name}.epub", std::process::id()));
         let files = [
             ("mimetype", "application/epub+zip"),
             ("livro.opf", OPF),
-            ("a.xhtml", "<p>a</p>"),
-            ("b.xhtml", "<p>b</p>"),
+            ("a.xhtml", a),
+            ("b.xhtml", b),
             ("estilo.css", "p{}"),
         ];
         write_epub(&path, &files.map(|(path, data)| (path.to_string(), data.as_bytes()))).unwrap();
@@ -82,6 +87,46 @@ fn write(window: &mut Window, text: &str) {
     press(window, Modifiers::COMMAND, Key::Home);
     window.event(Event::Text(text.into()));
     window.run();
+}
+
+fn text(window: &Window, path: &str) -> String {
+    window.state().book().unwrap().text(path).unwrap()
+}
+
+/// Asserts what the status line says of the cursor.
+fn assert_at(window: &Window, line: usize, column: usize) {
+    window.get_by_label(&format!("Line {line}, column {column}"));
+}
+
+const NONE: Modifiers = Modifiers::NONE;
+const SHIFT: Modifiers = Modifiers::SHIFT;
+const CTRL: Modifiers = Modifiers::COMMAND;
+
+/// Looks for `find` to put `replacement` in its place.
+fn look_for(window: &mut Window, find: &str, replacement: &str) {
+    press(window, CTRL, Key::F);
+    for (field, text) in [("Find", find), ("Replace", replacement)] {
+        window.get_by_role_and_label(Role::TextInput, field).focus();
+        window.run();
+        press(window, CTRL, Key::A);
+        window.event(Event::Text(text.into()));
+        window.run();
+    }
+}
+
+fn button(window: &mut Window, label: &str) {
+    window.get_by_role_and_label(Role::Button, label).click();
+    window.run();
+}
+
+fn choose(window: &mut Window, present: &str, choice: &str) {
+    window
+        .get_all_by_role(Role::ComboBox)
+        .find(|node| node.value().as_deref() == Some(present))
+        .unwrap()
+        .click();
+    window.run();
+    click(window, choice);
 }
 
 /// Has the file dialogs answer `path`.
@@ -238,4 +283,244 @@ fn the_window_speaks_portuguese() {
     window.run();
     click(&mut window, "Arquivo");
     window.get_by_label_contains("Salvar como...");
+}
+
+#[test]
+fn the_keys_move_the_cursor_and_select() {
+    let sample = Sample::with("teclas", "um dois\n\ntr\u{ea}s\n", "");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    write(&mut window, "");
+    for (modifiers, key, line, column) in [
+        (NONE, Key::End, 1, 8),
+        (NONE, Key::ArrowDown, 2, 1),
+        // The column is kept over a shorter line.
+        (NONE, Key::ArrowDown, 3, 5),
+        (NONE, Key::ArrowUp, 2, 1),
+        (NONE, Key::ArrowUp, 1, 8),
+        (Modifiers::CTRL | CTRL, Key::ArrowLeft, 1, 4),
+        (NONE, Key::ArrowLeft, 1, 3),
+        (CTRL, Key::End, 4, 1),
+        (NONE, Key::ArrowDown, 4, 1),
+        (NONE, Key::ArrowLeft, 3, 5),
+        (SHIFT, Key::Home, 3, 1),
+        (SHIFT, Key::ArrowUp, 2, 1),
+    ] {
+        press(&mut window, modifiers, key);
+        assert_at(&window, line, column);
+    }
+    window.event(Event::Text("4".into()));
+    window.run();
+    assert_eq!(text(&window, "a.xhtml"), "um dois\n4\n");
+    press(&mut window, NONE, Key::Enter);
+    press(&mut window, NONE, Key::Backspace);
+    press(&mut window, NONE, Key::Backspace);
+    assert_eq!(text(&window, "a.xhtml"), "um dois\n\n");
+    press(&mut window, CTRL, Key::ArrowUp);
+    press(&mut window, NONE, Key::ArrowUp);
+    press(&mut window, CTRL, Key::D);
+    assert_eq!(text(&window, "a.xhtml"), "\n");
+    for _ in 0..9 {
+        press(&mut window, CTRL, Key::Z);
+    }
+    assert_eq!(text(&window, "a.xhtml"), "um dois\n\ntr\u{ea}s\n");
+}
+
+#[test]
+fn a_long_line_breaks_and_the_cursor_goes_through_its_rows() {
+    let line = "pe\u{e3}o ".repeat(4000);
+    let sample = Sample::with("longa", &format!("{line}\nfim"), "");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    write(&mut window, "");
+    press(&mut window, NONE, Key::End);
+    let place = |window: &Window| {
+        let label = window.get_by_label_contains("Line ").value().unwrap();
+        let numbers: Vec<usize> =
+            label.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+        (numbers[0], numbers[1])
+    };
+    let (line, row) = place(&window);
+    assert!(line == 1 && (20..200).contains(&row), "{row}");
+    // Before the space the row ends with.
+    assert_eq!(row % 5, 0);
+    press(&mut window, NONE, Key::ArrowDown);
+    assert_eq!(place(&window), (1, 2 * row));
+    press(&mut window, NONE, Key::Home);
+    assert_eq!(place(&window), (1, row + 1));
+    press(&mut window, CTRL, Key::End);
+    assert_eq!(place(&window), (2, 4));
+    press(&mut window, NONE, Key::ArrowUp);
+    press(&mut window, NONE, Key::PageUp);
+    let (line, column) = place(&window);
+    assert!(line == 1 && (10_000..20_000).contains(&column), "{column}");
+}
+
+/// Presses the button at a place of the editor and lets it go at another.
+fn point(window: &mut Window, from: Pos2, to: Pos2, times: usize) {
+    let button = PointerButton::Primary;
+    let press = |pos, pressed| {
+        [Event::PointerMoved(pos), Event::PointerButton { pos, button, pressed, modifiers: NONE }]
+    };
+    for _ in 0..times {
+        // In one frame, for each takes too long for a double click.
+        window.input_mut().events.extend(press(from, true));
+        if from != to {
+            window.step();
+            window.input_mut().events.push(Event::PointerMoved(from.lerp(to, 0.5)));
+            window.step();
+        }
+        window.input_mut().events.extend(press(to, false));
+    }
+    window.run();
+}
+
+#[test]
+fn the_mouse_puts_the_cursor_and_selects() {
+    let sample = Sample::with("rato", "um dois tr\u{ea}s\nquatro\ncinco", "");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    let area = window.get_by_role(Role::MultilineTextInput).rect();
+    let row = |row: f32, x: f32| area.left_top() + vec2(x, 7.0 + 15.0 * row);
+    point(&mut window, row(1.0, 400.0), row(1.0, 400.0), 1);
+    assert_at(&window, 2, 7);
+    let typed = |window: &mut Window| {
+        window.event(Event::Text("X".into()));
+        window.run();
+        let found = text(window, "a.xhtml");
+        press(window, CTRL, Key::Z);
+        found
+    };
+    // The second word, and the whole of the second line by its number.
+    point(&mut window, row(0.0, 68.0), row(0.0, 68.0), 2);
+    assert_eq!(typed(&mut window), "um X tr\u{ea}s\nquatro\ncinco");
+    point(&mut window, row(1.0, 5.0), row(1.0, 5.0), 1);
+    assert_eq!(typed(&mut window), "um dois tr\u{ea}s\nXcinco");
+    point(&mut window, row(1.0, 5.0), row(0.0, 5.0), 1);
+    assert_eq!(typed(&mut window), "Xcinco");
+    point(&mut window, row(0.0, 400.0), row(2.0, 0.0), 1);
+    assert_eq!(typed(&mut window), "um dois tr\u{ea}sXcinco");
+}
+
+#[test]
+fn a_search_goes_through_the_chapters_in_reading_order() {
+    let sample = Sample::with("busca", "<p>dama e Dama</p>", "<p>rei</p>\n<p>dama</p>");
+    let mut window = window(Some(&sample.0));
+    // With no file open, it begins at the first in the spine.
+    look_for(&mut window, "dama", "");
+    choose(&mut window, "Current File", "All HTML Files");
+    for (line, column, active) in [(2, 8, "b"), (1, 8, "a"), (1, 15, "a"), (2, 8, "b")] {
+        press(&mut window, CTRL, Key::G);
+        assert_at(&window, line, column);
+        let shown = window.get_by_role(Role::MultilineTextInput).value().unwrap();
+        assert_eq!(shown.contains("rei"), active == "b");
+    }
+    window.get_by_label("The search began again.");
+    press(&mut window, CTRL | SHIFT, Key::G);
+    assert_at(&window, 1, 15);
+    // Without going round, it stops.
+    click(&mut window, "Wrap");
+    press(&mut window, CTRL, Key::G);
+    window.get_by_label("End of search");
+    button(&mut window, "Count All");
+    window.get_by_label("No matches found");
+    click(&mut window, "Wrap");
+    button(&mut window, "Count All");
+    window.get_by_label("Matches found: 3");
+}
+
+#[test]
+fn what_is_found_is_replaced_one_by_one_or_at_once() {
+    let sample = Sample::with("troca", "e4 e5 d4", "e4");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    look_for(&mut window, r"([a-h])(\d)", r"\2\1");
+    choose(&mut window, "Normal", "Regex");
+    // Enter finds the first, and then replaces each and finds the next.
+    window.get_by_role_and_label(Role::TextInput, "Replace").focus();
+    window.run();
+    press(&mut window, NONE, Key::Enter);
+    assert_eq!(text(&window, "a.xhtml"), "e4 e5 d4");
+    press(&mut window, NONE, Key::Enter);
+    assert_eq!(text(&window, "a.xhtml"), "4e e5 d4");
+    assert_at(&window, 1, 6);
+    press(&mut window, CTRL, Key::R);
+    assert_eq!(text(&window, "a.xhtml"), "4e 5e d4");
+    choose(&mut window, "Current File", "All HTML Files");
+    button(&mut window, "Replace All");
+    window.get_by_label("Replacements made: 2");
+    assert_eq!(
+        (text(&window, "a.xhtml"), text(&window, "b.xhtml")),
+        ("4e 5e 4d".into(), "4e".into())
+    );
+    // Even in a file that was not open, it can be undone.
+    click(&mut window, "b.xhtml");
+    window.get_by_role(Role::MultilineTextInput).focus();
+    window.run();
+    press(&mut window, CTRL, Key::Z);
+    assert_eq!(text(&window, "b.xhtml"), "e4");
+}
+
+#[test]
+fn a_search_keeps_to_the_marked_text() {
+    let sample = Sample::with("marca", "a\na\na\n", "");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    write(&mut window, "");
+    press(&mut window, NONE, Key::ArrowDown);
+    press(&mut window, SHIFT, Key::ArrowDown);
+    press(&mut window, CTRL | SHIFT, Key::M);
+    press(&mut window, NONE, Key::ArrowDown);
+    look_for(&mut window, "a", "bb");
+    button(&mut window, "Replace All");
+    assert_eq!(text(&window, "a.xhtml"), "a\nbb\na\n");
+    // The mark grew with what is in it.
+    look_for(&mut window, "b\n", "c");
+    button(&mut window, "Count All");
+    window.get_by_label("Matches found: 1");
+}
+
+#[test]
+fn a_wrong_expression_is_explained_and_changes_nothing() {
+    let sample = Sample::with("errada", "a(b", "");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    look_for(&mut window, "a(", "x");
+    choose(&mut window, "Normal", "Regex");
+    window.get_by_label_contains("Parsing error");
+    button(&mut window, "Replace All");
+    assert!(!is_modified(&window));
+    choose(&mut window, "Regex", "Case Sensitive");
+    assert!(window.query_by_label_contains("Parsing error").is_none());
+    button(&mut window, "Replace All");
+    assert_eq!(text(&window, "a.xhtml"), "xb");
+    press(&mut window, NONE, Key::Escape);
+    assert!(window.query_by_role_and_label(Role::Button, "Replace All").is_none());
+}
+
+#[test]
+fn a_line_is_gone_to_by_its_number() {
+    let sample = Sample::with("linha", &"x\n".repeat(500), "");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "a.xhtml");
+    press(&mut window, CTRL, Key::Slash);
+    window.event(Event::Text("321".into()));
+    window.run();
+    press(&mut window, NONE, Key::Enter);
+    assert_at(&window, 321, 1);
+    window.event(Event::Text("y".into()));
+    window.run();
+    assert_eq!(text(&window, "a.xhtml").lines().position(|line| line == "yx"), Some(320));
+}
+
+#[test]
+fn a_menu_closes_when_the_keyboard_chooses_in_it() {
+    let sample = Sample::new("menu");
+    let mut window = window(Some(&sample.0));
+    click(&mut window, "Search");
+    window.get_by_label_contains("Find and Replace...").focus();
+    window.run();
+    press(&mut window, NONE, Key::Enter);
+    window.get_by_role_and_label(Role::TextInput, "Find");
+    assert!(window.query_by_label_contains("Find and Replace...").is_none());
 }

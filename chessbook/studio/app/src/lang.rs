@@ -6,7 +6,7 @@ use std::collections::HashMap;
 const PORTUGUESE: &str = include_str!("../../../../src/Resource_Files/ts/sigil_pt_BR.ts");
 
 /// What Sigil has no words for, or none in Portuguese, or only half of them.
-const MORE_PORTUGUESE: [(&str, &str); 15] = [
+const MORE_PORTUGUESE: &[(&str, &str)] = &[
     (
         "The document has been modified.\nDo you want to save your changes?",
         "O livro foi modificado.\nVocê quer salvar as alterações?",
@@ -28,6 +28,30 @@ const MORE_PORTUGUESE: [(&str, &str); 15] = [
     ("The book has no file %1", "O livro não tem o arquivo %1"),
     ("The preview is not available: %1", "A pré-visualização não está disponível: %1"),
     ("Open a chapter to see its page.", "Abra um capítulo para ver a página."),
+    ("Select All", "Selecionar tudo"),
+    ("Delete Line", "Excluir linha"),
+    ("Find and Replace...", "Localizar e substituir..."),
+    ("Replace/Find Next", "Substituir e ir ao próximo"),
+    ("Replace/Find Previous", "Substituir e ir ao anterior"),
+    ("Replace All", "Substituir tudo"),
+    ("Count All", "Contar"),
+    ("Case Sensitive", "Diferenciar maiúsculas"),
+    ("Regex", "Expressão regular"),
+    ("Tabbed HTML Files", "Arquivos HTML das abas"),
+    ("Tabbed CSS Files", "Arquivos CSS das abas"),
+    ("Wrap", "Recomeçar ao chegar ao fim"),
+    ("Text Only", "Só no texto, não nas tags"),
+    ("Dot All", "Ponto vale quebra de linha"),
+    ("Minimal Match", "Menor trecho possível"),
+    ("Mode", "Modo"),
+    ("Where to search", "Onde procurar"),
+    ("Earlier searches", "Buscas anteriores"),
+    ("Matches found: %1", "Ocorrências encontradas: %1"),
+    ("Replacements made: %1", "Substituições feitas: %1"),
+    ("No matches found", "Nada foi encontrado"),
+    ("End of search", "Fim da busca"),
+    ("The search began again.", "A busca recomeçou da outra ponta."),
+    ("Go", "Ir"),
 ];
 
 /// Translates the English words the code uses, which are Sigil's without the
@@ -42,8 +66,8 @@ impl Words {
             return Words::default();
         }
         let mut words: HashMap<String, String> = MORE_PORTUGUESE
-            .into_iter()
-            .map(|(source, translation)| (source.into(), translation.into()))
+            .iter()
+            .map(|(source, translation)| (source.to_string(), translation.to_string()))
             .collect();
         for (source, translation) in messages(PORTUGUESE) {
             words.entry(source).or_insert(translation);

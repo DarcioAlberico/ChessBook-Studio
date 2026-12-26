@@ -4,10 +4,13 @@
 //! Licensed under the GNU General Public License v3 or later.
 
 mod editor;
+mod find;
 mod highlight;
 pub mod lang;
+mod open;
 mod pages;
 mod preview;
+mod search;
 mod tab;
 
 use std::path::{Path, PathBuf};
@@ -15,26 +18,25 @@ use std::time::Duration;
 
 use eframe::egui::{
     Align, Button, CentralPanel, CollapsingHeader, Context, FullOutput, Id, Key, KeyboardShortcut,
-    Layout, MenuBar, Modal, Modifiers, Panel, ScrollArea, Ui, ViewportCommand,
+    Layout, MenuBar, Modal, Modifiers, Panel, Popup, ScrollArea, TextEdit, Ui, ViewportCommand,
     containers::menu::MenuButton,
 };
-use studio_book::{Book, Kind, OpenError};
+use studio_book::{Book, Kind, OpenError, markup};
 
+use editor::Cursor;
+use find::{Act, Find, Message};
 use lang::Words;
+use open::{Open, Outcome};
 use pages::Link;
 use preview::{Event, Preview};
-use tab::Tab;
 
 pub const NAME: &str = "ChessBook Studio";
 
-const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
-const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
-const SAVE_AS: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
-const CLOSE_TAB: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
-
 /// How long the user stops typing before the page is drawn again.
 const PAUSE: Duration = Duration::from_millis(400);
+
+/// What the last searches are stored under.
+const FIND: &str = "find";
 
 pub struct Studio {
     pub words: Words,
@@ -47,6 +49,11 @@ pub struct Studio {
     hidden_page: bool,
     preview: Preview,
     question: Option<Question>,
+    find: Find,
+    /// The line to go to, while the user is asked for it.
+    line: Option<String>,
+    /// Whether the editor gets the keyboard once no question is in front.
+    back_to_text: bool,
     status: String,
     /// What the window is called now.
     title: String,
@@ -59,20 +66,6 @@ pub type Asking = dyn Fn(&Words, Ask) -> Option<PathBuf>;
 pub enum Ask<'a> {
     Open,
     SaveAs(&'a Path),
-}
-
-struct Open {
-    book: Book,
-    path: PathBuf,
-    tabs: Vec<Tab>,
-    active: usize,
-    /// The chapter or drawing last looked at, which the page keeps while a
-    /// style sheet is edited.
-    page: Option<String>,
-    /// Where in the page a link that was followed leads.
-    mark: String,
-    /// When the text last changed, in the clock of the interface.
-    changed_at: f64,
 }
 
 enum Question {
@@ -95,6 +88,70 @@ enum Command {
     SaveAs,
     CloseTab,
     Exit,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    DeleteLine,
+    Find,
+    Search(Act),
+    Mark,
+    GoToLine,
+}
+
+/// A command in a menu.
+struct Entry {
+    label: &'static str,
+    command: Command,
+    keys: Option<KeyboardShortcut>,
+}
+
+const fn entry(label: &'static str, command: Command, modifiers: Modifiers, key: Key) -> Entry {
+    Entry { label, command, keys: Some(KeyboardShortcut::new(modifiers, key)) }
+}
+
+const CTRL: Modifiers = Modifiers::COMMAND;
+const CTRL_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+const CTRL_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
+
+/// The keys are Sigil's.
+const FILE: [Entry; 5] = [
+    entry("Open...", Command::Open, CTRL, Key::O),
+    entry("Save", Command::Save, CTRL, Key::S),
+    entry("Save As...", Command::SaveAs, CTRL_SHIFT, Key::S),
+    entry("Close Tab", Command::CloseTab, CTRL, Key::W),
+    Entry { label: "Exit", command: Command::Exit, keys: None },
+];
+const EDIT: [Entry; 7] = [
+    entry("Undo", Command::Undo, CTRL, Key::Z),
+    entry("Redo", Command::Redo, CTRL, Key::Y),
+    entry("Cut", Command::Cut, CTRL, Key::X),
+    entry("Copy", Command::Copy, CTRL, Key::C),
+    entry("Paste", Command::Paste, CTRL, Key::V),
+    entry("Select All", Command::SelectAll, CTRL, Key::A),
+    entry("Delete Line", Command::DeleteLine, CTRL, Key::D),
+];
+const SEARCH: [Entry; 10] = [
+    entry("Find and Replace...", Command::Find, CTRL, Key::F),
+    entry("Find Next", Command::Search(Act::Next), CTRL, Key::G),
+    entry("Find Previous", Command::Search(Act::Previous), CTRL_SHIFT, Key::G),
+    entry("Replace", Command::Search(Act::Replace), CTRL, Key::R),
+    entry("Replace/Find Next", Command::Search(Act::ReplaceNext), CTRL, Key::CloseBracket),
+    entry("Replace/Find Previous", Command::Search(Act::ReplacePrevious), CTRL, Key::OpenBracket),
+    entry("Replace All", Command::Search(Act::ReplaceAll), CTRL_ALT, Key::A),
+    entry("Count All", Command::Search(Act::Count), CTRL_ALT, Key::N),
+    entry("Mark Selected Text", Command::Mark, CTRL_SHIFT, Key::M),
+    entry("Go To Line...", Command::GoToLine, CTRL, Key::Slash),
+];
+
+impl Command {
+    /// Whether whatever has the keyboard does it by itself.
+    fn is_of_the_field(self) -> bool {
+        use Command::{Copy, Cut, Paste, Redo, SelectAll, Undo};
+        matches!(self, Undo | Redo | Cut | Copy | Paste | SelectAll)
+    }
 }
 
 impl Default for Studio {
@@ -108,6 +165,9 @@ impl Default for Studio {
             hidden_page: false,
             preview: Preview::default(),
             question: None,
+            find: Find::default(),
+            line: None,
+            back_to_text: false,
             status: String::new(),
             title: String::new(),
             leaving: false,
@@ -135,6 +195,11 @@ impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.show(ui);
         self.refresh_page(ui.ctx(), frame.embedded_views());
+        self.follow_cursor();
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, FIND, &self.find);
     }
 
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
@@ -143,6 +208,11 @@ impl eframe::App for Studio {
 }
 
 impl Studio {
+    /// Takes back what was stored when the program last closed.
+    pub fn restore(&mut self, storage: &dyn eframe::Storage) {
+        self.find = eframe::get_value(storage, FIND).unwrap_or_default();
+    }
+
     pub fn book(&self) -> Option<&Book> {
         self.open.as_ref().map(|open| &open.book)
     }
@@ -155,15 +225,7 @@ impl Studio {
                 self.shelf += 1;
                 self.preview = Preview::default();
                 self.status.clear();
-                self.open = Some(Open {
-                    book,
-                    path: path.to_path_buf(),
-                    tabs: Vec::new(),
-                    active: 0,
-                    page: None,
-                    mark: String::new(),
-                    changed_at: 0.0,
-                });
+                self.open = Some(Open::new(book, path.to_path_buf(), self.shelf));
                 notice
             }
             Err(OpenError::Protected) => Some(
@@ -183,7 +245,7 @@ impl Studio {
     }
 
     /// Whether the book is now on disk as it is here.
-    fn save(&mut self, path: Option<PathBuf>) -> bool {
+    fn save_book(&mut self, path: Option<PathBuf>) -> bool {
         let Some(open) = &mut self.open else { return true };
         let path = path.unwrap_or_else(|| open.path.clone());
         match open.book.save(&path) {
@@ -208,12 +270,12 @@ impl Studio {
                 }
             }
             Command::Save => {
-                self.save(None);
+                self.save_book(None);
             }
             Command::SaveAs => {
                 let Some(open) = &self.open else { return };
                 if let Some(path) = (self.ask)(&self.words, Ask::SaveAs(&open.path)) {
-                    self.save(Some(path));
+                    self.save_book(Some(path));
                 }
             }
             Command::CloseTab => {
@@ -222,7 +284,93 @@ impl Studio {
                 }
             }
             Command::Exit => self.go_on(ctx, Next::Exit),
+            Command::Find => self.open_find(),
+            Command::Search(act) => self.search(ctx, act),
+            _ => self.edit(ctx, command),
         }
+        self.settle(ctx);
+    }
+
+    /// Does a command of the file being edited, if there is one.
+    fn edit(&mut self, ctx: &Context, command: Command) {
+        let Some(editor) = self.open.as_mut().and_then(Open::editor) else { return };
+        match command {
+            Command::Undo => editor.undo(),
+            Command::Redo => editor.redo(),
+            Command::Cut => editor.cut(ctx),
+            Command::Copy => editor.copy(ctx),
+            // It comes back as an event, to who has the keyboard.
+            Command::Paste => ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+            Command::SelectAll => editor.select_all(),
+            Command::DeleteLine => editor.delete_line(),
+            Command::Mark => editor.mark_selection(),
+            Command::GoToLine => {
+                self.line = Some(String::new());
+                return;
+            }
+            _ => return,
+        }
+        ctx.memory_mut(|memory| memory.request_focus(editor.id()));
+    }
+
+    fn settle(&mut self, ctx: &Context) {
+        if let Some(open) = &mut self.open {
+            open.settle(ctx.input(|input| input.time));
+        }
+    }
+
+    fn open_find(&mut self) {
+        let editor = self.open.as_mut().and_then(Open::editor);
+        self.find.open(editor.map_or("", |editor| editor.selected()));
+    }
+
+    fn search(&mut self, ctx: &Context, act: Act) {
+        if self.find.query.text.is_empty() {
+            return self.open_find();
+        }
+        let Some(open) = &mut self.open else { return };
+        self.find.remember(act);
+        let Find { query, replacement, scope, wrap, .. } = &self.find;
+        let (scope, wrap) = (*scope, *wrap);
+        let done = query.compile().and_then(|finder| {
+            let back = matches!(act, Act::Previous | Act::ReplacePrevious);
+            match act {
+                Act::Count | Act::ReplaceAll => {
+                    let (count, said) = if act == Act::Count {
+                        (open.count(&finder, scope, wrap)?, "Matches found: %1")
+                    } else {
+                        let count = open.replace_all(&finder, replacement, scope, wrap)?;
+                        (count, "Replacements made: %1")
+                    };
+                    let said = if count == 0 { "No matches found" } else { said };
+                    return Ok(self.words.with(said, &count.to_string()));
+                }
+                Act::Replace | Act::ReplaceNext | Act::ReplacePrevious => {
+                    let new = open.replace(&finder, replacement)?;
+                    if let (Some(new), Some(editor)) = (new, open.editor()) {
+                        if act == Act::Replace {
+                            return Ok(String::new());
+                        }
+                        editor.go(Cursor::at(if back { new.start } else { new.end }));
+                    }
+                }
+                Act::Next | Act::Previous => {}
+            }
+            let said = match open.find(ctx, &finder, scope, back, wrap)? {
+                Outcome::Found { again: false } => "",
+                Outcome::Found { again: true } => "The search began again.",
+                Outcome::Nothing if wrap => "No matches found",
+                Outcome::Nothing => "End of search",
+            };
+            Ok(self.words.get(said).to_string())
+        });
+        if !self.find.shown {
+            self.status = done.clone().unwrap_or_else(|problem| problem);
+        }
+        self.find.message = Some(match done {
+            Ok(note) => Message::Note(note),
+            Err(problem) => Message::Problem(problem),
+        });
     }
 
     /// Does what would lose the changes of the present book, asking first if
@@ -266,18 +414,17 @@ impl Studio {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let mut command = None;
-        if self.question.is_none() {
-            // The longer first, for the shorter would take it too.
-            let shortcuts = [
-                (SAVE_AS, Command::SaveAs),
-                (SAVE, Command::Save),
-                (OPEN, Command::Open),
-                (CLOSE_TAB, Command::CloseTab),
-            ];
-            command = shortcuts
-                .into_iter()
-                .find(|(keys, _)| ctx.input_mut(|input| input.consume_shortcut(keys)))
-                .map(|(_, command)| command);
+        if self.question.is_none() && self.line.is_none() {
+            command = pressed(&ctx);
+            if self.find.shown
+                && !Popup::is_any_open(&ctx)
+                && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+            {
+                self.find.shown = false;
+                if let Some(editor) = self.open.as_mut().and_then(Open::editor) {
+                    ctx.memory_mut(|memory| memory.request_focus(editor.id()));
+                }
+            }
             let dropped = ctx.input(|input| {
                 input.raw.dropped_files.first().map(|file| file.path().to_path_buf())
             });
@@ -288,7 +435,12 @@ impl Studio {
         for event in self.preview.events() {
             match event {
                 Event::Save => command = Some(Command::Save),
-                Event::Follow(link) => self.follow(ui, link),
+                Event::Find => command = Some(Command::Find),
+                Event::Follow(link) => self.follow(&ctx, link),
+                Event::Mark(mark) => self.go_in_page(&ctx, |text| markup::mark(text, &mark)),
+                Event::Spot { path, node } => {
+                    self.go_in_page(&ctx, |text| markup::locate(text, &path, node));
+                }
             }
         }
 
@@ -301,11 +453,27 @@ impl Studio {
             let half = ui.available_width() / 2.0;
             Panel::right("page").default_size(half).show(ui, |ui| self.page(ui));
         }
-        CentralPanel::default().show(ui, |ui| self.source(ui));
+        if self.find.shown && self.open.is_some() {
+            Panel::bottom("find").show(ui, |ui| {
+                command = self.find.show(ui, &self.words).or(command);
+            });
+        }
+        // egui refuses it while the last frame had a modal.
+        if self.back_to_text && ctx.memory(|memory| memory.top_modal_layer().is_none()) {
+            self.back_to_text = false;
+            if let Some(editor) = self.open.as_mut().and_then(Open::editor) {
+                ctx.memory_mut(|memory| memory.request_focus(editor.id()));
+            }
+        }
+        CentralPanel::default().show(ui, |ui| command = self.source(ui).or(command));
+        self.settle(&ctx);
         self.ask_question(&ctx);
+        self.ask_line(&ctx);
 
         if let Some(command) = command {
             self.run(&ctx, command);
+            // What was drawn is from before it.
+            ctx.request_repaint();
         }
         let title = self.present_title();
         if self.title != title {
@@ -324,25 +492,24 @@ impl Studio {
     fn menu(&mut self, ui: &mut Ui) -> Option<Command> {
         let mut chosen = None;
         let has_book = self.open.is_some();
+        let editor = self.open.as_mut().and_then(Open::editor);
+        let (has_text, undo, redo) =
+            editor.map_or((false, false, false), |it| (true, it.can_undo(), it.can_redo()));
         let words = &self.words;
         MenuBar::new().ui(ui, |ui| {
-            MenuButton::new(words.get("File")).ui(ui, |ui| {
-                let entries = [
-                    ("Open...", Some(OPEN), Command::Open, true),
-                    ("Save", Some(SAVE), Command::Save, has_book),
-                    ("Save As...", Some(SAVE_AS), Command::SaveAs, has_book),
-                    ("Close Tab", Some(CLOSE_TAB), Command::CloseTab, has_book),
-                    ("Exit", None, Command::Exit, true),
-                ];
-                for (label, keys, command, enabled) in entries {
-                    let keys = keys.map(|keys| ui.ctx().format_shortcut(&keys));
-                    let button =
-                        Button::new(words.get(label)).shortcut_text(keys.unwrap_or_default());
-                    if ui.add_enabled(enabled, button).clicked() {
-                        chosen = Some(command);
-                    }
-                }
-            });
+            for (title, entries) in [("File", &FILE[..]), ("Edit", &EDIT), ("Search", &SEARCH)] {
+                MenuButton::new(words.get(title)).ui(ui, |ui| {
+                    let enabled = |command| match command {
+                        Command::Open | Command::Exit => true,
+                        Command::Save | Command::SaveAs | Command::CloseTab => has_book,
+                        Command::Find | Command::Search(_) => has_book,
+                        Command::Undo => undo,
+                        Command::Redo => redo,
+                        _ => has_text,
+                    };
+                    chosen = show_entries(ui, words, entries, enabled).or(chosen);
+                });
+            }
             MenuButton::new(words.get("View")).ui(ui, |ui| {
                 for (label, hidden) in
                     [("Book Browser", &mut self.hidden_files), ("Preview", &mut self.hidden_page)]
@@ -364,7 +531,7 @@ impl Studio {
                 Some(problem) => ui.colored_label(ui.visuals().error_fg_color, problem),
                 None => ui.label(&self.status),
             };
-            let place = self.open.as_ref().and_then(|open| open.tabs.get(open.active)?.place());
+            let place = self.open.as_ref().and_then(Open::place);
             if let Some(place) = place {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let line = self.words.with("Line %1, column %2", &place.line.to_string());
@@ -381,8 +548,8 @@ impl Studio {
         let active = open.tabs.get(open.active).map(|tab| tab.path.clone());
         let mut chosen = None;
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+            let listing = open.book.listing();
             for (title, kinds) in GROUPS {
-                let listing = open.book.listing();
                 let files: Vec<&str> = listing
                     .iter()
                     .filter(|(kind, _)| kinds.contains(kind))
@@ -407,16 +574,16 @@ impl Studio {
             }
         });
         if let Some(path) = chosen {
-            open.show_file(ui, &path, self.shelf);
+            open.show_file(ui.ctx(), &path);
         }
     }
 
-    fn source(&mut self, ui: &mut Ui) {
+    fn source(&mut self, ui: &mut Ui) -> Option<Command> {
         let Some(open) = &mut self.open else {
             ui.centered_and_justified(|ui| {
                 ui.weak(self.words.get("Open a book to begin, or drop one here."))
             });
-            return;
+            return None;
         };
         let (mut chosen, mut closed) = (None, None);
         ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
@@ -436,20 +603,29 @@ impl Studio {
             });
         });
         ui.separator();
-        if let Some(index) = chosen {
-            open.active = index;
+        if let Some(path) = chosen.map(|index: usize| open.tabs[index].path.clone()) {
+            open.show_file(ui.ctx(), &path);
         }
         if let Some(index) = closed {
             open.close(index);
         }
-        let Some(tab) = open.tabs.get_mut(open.active) else { return };
-        if matches!(open.book.kind(&tab.path), Kind::Chapter | Kind::Drawing) {
-            open.page = Some(tab.path.clone());
-        }
-        if tab.show(ui, &self.words) {
-            open.changed_at = ui.input(|input| input.time);
-            open.book.set_text(&tab.path, tab.text());
-        }
+        let path = open.active_path().map(str::to_string)?;
+        let Some(editor) = open.editor() else {
+            open.tabs[open.active].show(ui, &self.words);
+            return None;
+        };
+        let mut chosen = None;
+        editor.show(ui, &path).context_menu(|ui| {
+            let selected = !editor.cursor().is_empty();
+            let enabled = |command| match command {
+                Command::Undo => editor.can_undo(),
+                Command::Redo => editor.can_redo(),
+                Command::Cut | Command::Copy => selected,
+                _ => true,
+            };
+            chosen = show_entries(ui, &self.words, &EDIT, enabled);
+        });
+        chosen
     }
 
     fn page(&self, ui: &mut Ui) {
@@ -485,11 +661,36 @@ impl Studio {
         }
     }
 
-    fn follow(&mut self, ui: &Ui, link: Link) {
+    /// Has the page show the element the cursor is in.
+    fn follow_cursor(&mut self) {
+        if let Some(place) = self.open.as_mut().and_then(Open::spot) {
+            self.preview.show_place(place);
+        }
+    }
+
+    /// Takes the cursor to where the user pointed in the page.
+    fn go_in_page(&mut self, ctx: &Context, find: impl FnOnce(&str) -> Option<usize>) {
+        let Some(open) = &mut self.open else { return };
+        let Some(id) = open.go_in_page(ctx, find).map(|editor| editor.id()) else { return };
+        self.preview.leave();
+        ctx.memory_mut(|memory| memory.request_focus(id));
+        // The page is where the user is looking already.
+        if let Some(place) = open.spot() {
+            self.preview.has_shown(place);
+        }
+    }
+
+    fn follow(&mut self, ctx: &Context, link: Link) {
         let Some(open) = &mut self.open else { return };
         match link {
             Link::File(path, mark) if open.book.contains(&path) => {
-                open.show_file(ui, &path, self.shelf);
+                open.show_file(ctx, &path);
+                if !mark.is_empty()
+                    && let Some(editor) = open.editor()
+                    && let Some(at) = markup::mark(editor.text(), &mark)
+                {
+                    editor.go(Cursor::at(at));
+                }
                 open.mark = mark;
                 self.status.clear();
             }
@@ -497,6 +698,33 @@ impl Studio {
             Link::Outside(address) => {
                 self.status = self.words.with("Link outside the book: %1", &address);
             }
+        }
+    }
+
+    fn ask_line(&mut self, ctx: &Context) {
+        let Some(line) = &mut self.line else { return };
+        let mut done = false;
+        let modal = Modal::new(Id::unique("line")).show(ctx, |ui| {
+            ui.set_max_width(240.0);
+            let label = ui.label(self.words.get("Go To Line"));
+            let field = TextEdit::singleline(line).desired_width(f32::INFINITY);
+            let field = ui.add(field).labelled_by(label.id);
+            done = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            if !done {
+                field.request_focus();
+            }
+            ui.add_space(8.0);
+            done |= ui.button(self.words.get("Go")).clicked();
+        });
+        if done
+            && let Ok(line) = line.trim().parse()
+            && let Some(editor) = self.open.as_mut().and_then(Open::editor)
+        {
+            editor.go_to_line(line);
+        }
+        if done || modal.should_close() {
+            (self.line, self.back_to_text) = (None, true);
+            ctx.request_repaint();
         }
     }
 
@@ -529,11 +757,50 @@ impl Studio {
             return;
         }
         if let Some(Question::Unsaved(next)) = self.question.take()
-            && (pressed == Some("Don't Save") || pressed == Some("Save") && self.save(None))
+            && (pressed == Some("Don't Save") || pressed == Some("Save") && self.save_book(None))
         {
             self.go(ctx, next);
         }
     }
+}
+
+/// The command whose keys were just pressed.
+fn pressed(ctx: &Context) -> Option<Command> {
+    let entries = || FILE.iter().chain(&EDIT).chain(&SEARCH);
+    let find = |longer: bool| {
+        entries().filter(|entry| !entry.command.is_of_the_field()).find(|entry| {
+            entry.keys.is_some_and(|keys| {
+                (keys.modifiers.shift || keys.modifiers.alt) == longer
+                    && ctx.input_mut(|input| input.consume_shortcut(&keys))
+            })
+        })
+    };
+    // The longer first, for the shorter would take them too.
+    find(true).or_else(|| find(false)).map(|entry| entry.command)
+}
+
+fn show_entries(
+    ui: &mut Ui,
+    words: &Words,
+    entries: &[Entry],
+    enabled: impl Fn(Command) -> bool,
+) -> Option<Command> {
+    let mut chosen = None;
+    for Entry { label, command, keys } in entries {
+        // "Ctrl+/", which egui would write as "Ctrl+Slash".
+        let keys = keys.map(|keys| {
+            let key = keys.logical_key;
+            ui.ctx().format_shortcut(&keys).replace(key.name(), key.symbol_or_name())
+        });
+        let keys = keys.unwrap_or_default();
+        let button = Button::new(words.get(label)).shortcut_text(keys);
+        if ui.add_enabled(enabled(*command), button).clicked() {
+            chosen = Some(*command);
+            // egui does it only for the mouse.
+            ui.close();
+        }
+    }
+    chosen
 }
 
 /// The headings of the files, as in Sigil.
@@ -547,21 +814,3 @@ const GROUPS: [(&str, &[Kind]); 8] = [
     ("Scripts", &[Kind::Script]),
     ("Misc", &[Kind::Other, Kind::Package, Kind::Contents]),
 ];
-
-impl Open {
-    fn show_file(&mut self, ui: &Ui, path: &str, shelf: u64) {
-        self.active = self.tabs.iter().position(|tab| tab.path == path).unwrap_or_else(|| {
-            self.tabs.push(Tab::new(ui, &self.book, path, shelf));
-            self.tabs.len() - 1
-        });
-    }
-
-    fn close(&mut self, index: usize) {
-        if index < self.tabs.len() {
-            self.tabs.remove(index);
-            if self.active > index || self.active == self.tabs.len() {
-                self.active = self.active.saturating_sub(1);
-            }
-        }
-    }
-}
