@@ -1,0 +1,98 @@
+//! The words of the interface, in the language of the system.
+
+use std::collections::HashMap;
+
+/// Sigil's own translation, which most of the words come from.
+const PORTUGUESE: &str = include_str!("../../../../src/Resource_Files/ts/sigil_pt_BR.ts");
+
+/// What Sigil has no words for, or none in Portuguese, or only half of them.
+const MORE_PORTUGUESE: [(&str, &str); 15] = [
+    (
+        "The document has been modified.\nDo you want to save your changes?",
+        "O livro foi modificado.\nVocê quer salvar as alterações?",
+    ),
+    ("Styles", "Estilos"),
+    ("Fonts", "Fontes"),
+    ("Scripts", "Scripts"),
+    ("Misc", "Outros"),
+    ("Don't Save", "Não salvar"),
+    ("Line %1, column %2", "Linha %1, coluna %2"),
+    ("Saved: %1", "Salvo: %1"),
+    ("Cannot save EPUB: %1", "Não foi possível salvar o EPUB: %1"),
+    (
+        "This file has no text or image to show.",
+        "Este arquivo não tem texto nem imagem para mostrar.",
+    ),
+    ("Open a book to begin, or drop one here.", "Abra um livro para começar, ou solte um aqui."),
+    ("Link outside the book: %1", "Link para fora do livro: %1"),
+    ("The book has no file %1", "O livro não tem o arquivo %1"),
+    ("The preview is not available: %1", "A pré-visualização não está disponível: %1"),
+    ("Open a chapter to see its page.", "Abra um capítulo para ver a página."),
+];
+
+/// Translates the English words the code uses, which are Sigil's without the
+/// `&` of their keyboard mnemonics.
+#[derive(Default)]
+pub struct Words(HashMap<String, String>);
+
+impl Words {
+    /// The words for a locale such as `pt-BR`; English when it has none.
+    pub fn new(locale: &str) -> Words {
+        if !locale.to_ascii_lowercase().starts_with("pt") {
+            return Words::default();
+        }
+        let mut words: HashMap<String, String> = MORE_PORTUGUESE
+            .into_iter()
+            .map(|(source, translation)| (source.into(), translation.into()))
+            .collect();
+        for (source, translation) in messages(PORTUGUESE) {
+            words.entry(source).or_insert(translation);
+        }
+        Words(words)
+    }
+
+    pub fn system() -> Words {
+        Words::new(&sys_locale::get_locale().unwrap_or_default())
+    }
+
+    pub fn get<'a>(&'a self, english: &'a str) -> &'a str {
+        self.0.get(english).map_or(english, String::as_str)
+    }
+
+    /// The words with `value` where they say `%1`.
+    pub fn with(&self, english: &str, value: &str) -> String {
+        self.get(english).replace("%1", value)
+    }
+}
+
+fn messages(source: &str) -> Vec<(String, String)> {
+    let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
+    let Ok(document) = roxmltree::Document::parse_with_options(source, options) else {
+        return Vec::new();
+    };
+    let text = |message: roxmltree::Node, name| {
+        let node = message.children().find(|child| child.has_tag_name(name))?;
+        let text = node.text().filter(|text| !text.is_empty())?;
+        (node.attribute("type") != Some("unfinished")).then(|| text.replace('&', ""))
+    };
+    document
+        .descendants()
+        .filter(|node| node.has_tag_name("message"))
+        .filter_map(|message| Some((text(message, "source")?, text(message, "translation")?)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_words_come_from_sigil_and_from_here() {
+        let words = Words::new("pt-BR");
+        assert_eq!(words.get("Save As..."), "Salvar como...");
+        assert_eq!(words.get("Styles"), "Estilos");
+        assert_eq!(words.with("Saved: %1", "a.epub"), "Salvo: a.epub");
+        assert_eq!(words.get("nothing like it"), "nothing like it");
+        assert_eq!(Words::new("en-US").get("Save"), "Save");
+    }
+}

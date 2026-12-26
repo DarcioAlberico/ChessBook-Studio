@@ -125,6 +125,27 @@ e uma nota no changelog.
 - **Consequência:** compilar `_native` exige também um compilador C, por causa do
   SQLite e da criptografia do HTTPS. No Windows é o mesmo que o Rust já pede.
 
+## D-008 — A interface inteira em Rust, com egui
+
+- **Status:** aceita (2026-12-26); substitui a parte da D-006 que mantinha as
+  janelas e o Sigil original em C++
+- **Decisão:** um programa novo em `chessbook/studio`, com `egui`, cresce ao lado
+  do atual, uma etapa por vez ([roteiro](studio/ROADMAP.md)). O C++ só sai
+  quando o novo fizer tudo o que ele faz. A página do capítulo é desenhada pelo
+  navegador do sistema (`wry`), porque não há em Rust um que mostre EPUB com a
+  mesma fidelidade.
+- **Alternativa rejeitada:** manter o Qt e comandá-lo pelo Rust. As ligações que
+  existem (`cxx-qt`) não cobrem as janelas que o Sigil usa nem a
+  pré-visualização, então parte do código continuaria em C++.
+- **O que se perde:** a interface nova não recebe as mudanças do Sigil oficial;
+  quem quiser uma delas tem de escrevê-la de novo. O programa atual continua
+  recebendo-as até a troca. O visual muda, e a página pode sair um pouco
+  diferente, porque o navegador passa a ser o do sistema.
+- **Compatibilidade:** os livros são os mesmos. Um arquivo que ninguém editou é
+  salvo com os mesmos bytes, mesmo fora do manifesto, que o Sigil descarta.
+- **Consequência:** o programa novo exige Rust 1.95 e o WebView2, que já vem no
+  Windows 11. Os plugins e o `Sigil.exe` continuam como estão.
+
 ## Como registrar uma nova quebra
 
 1. Descreva o motivo e a alternativa rejeitada.

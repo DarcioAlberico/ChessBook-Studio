@@ -1,6 +1,6 @@
 # ChessBook Studio — Build and development
 
-Two things build separately, on purpose.
+Three things build separately, on purpose.
 
 The **chess core** is a Rust library, `chessbook/rust/`, with no Qt dependency.
 You can develop and test all of it without a C++ build. This is where nearly all
@@ -8,6 +8,9 @@ the domain work happens — see chessbook/SPEC.md §2.1 for why. The Python pack
 `sigil_chess` is a thin layer over it: the plugins and scripts call that, and
 it calls the compiled `sigil_chess/_native`. The program's own windows do not go
 through Python: the executable links the same core as a C library, `rust/capi`.
+
+The **new interface**, `chessbook/studio/`, is a separate Rust program that will
+replace the C++ one; its [README](studio/README.md) says how to build it.
 
 The **application** is the Sigil C++/Qt6 build, which needs the full toolchain.
 You only need it when touching `src/` C++ code.

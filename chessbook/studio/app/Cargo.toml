@@ -1,0 +1,24 @@
+[package]
+name = "chessbook-studio"
+description = "The ChessBook Studio editor, in Rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+eframe = { version = "0.38.0", features = ["persistence"] }
+image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+rfd = "0.18.0"
+roxmltree = "0.21.2"
+studio-book = { path = "../book" }
+sys-locale = "0.3.2"
+
+# The page preview is the system's web view. On Linux it would need GTK, whose
+# event loop is not the one the window runs on.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+wry = "0.58.2"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.0", features = ["eframe"] }
+sigil-chess-io = { path = "../../rust/io" }

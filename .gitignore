@@ -43,6 +43,7 @@ chessbook/tests/corpus/**/*.large
 
 # The compiled chess core, made by chessbook/tools/build_core.py
 chessbook/rust/target/
+chessbook/studio/target/
 src/Resource_Files/python3lib/sigil_chess/_native.*
 
 # Editors / OS

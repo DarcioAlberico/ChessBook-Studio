@@ -24,6 +24,12 @@
 - O `.epub` gravado não leva mais a data de gravação dentro dele: o mesmo livro
   gera sempre o mesmo arquivo.
 
+### Interface nova em Rust (primeira etapa)
+
+- Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
+  código, mostra a página e salva. Ele não substitui o atual: o que falta está em
+  [studio/ROADMAP.md](studio/ROADMAP.md).
+
 ### Travadas ao abrir e ao fechar
 
 - Abrir um livro com `content.opf` e `toc.ncx` não derruba mais o programa. A

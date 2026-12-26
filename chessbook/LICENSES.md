@@ -80,6 +80,24 @@ de `cargo tree`.
 Todas são compatíveis com a GPLv3. Também entra compilada uma cópia reduzida da
 fonte Aileron (CC0), usada só para ler as coordenadas dos diagramas.
 
+### Bibliotecas da interface nova em Rust
+
+Entram compiladas em `chessbook-studio`, além de parte das de cima. As versões
+estão travadas em [studio/Cargo.lock](studio/Cargo.lock).
+
+| Biblioteca | Versão | Licença |
+|---|---|---|
+| `eframe`, `egui` | 0.38.1 | MIT ou Apache-2.0 |
+| `epaint_default_fonts` | 0.38.1 | MIT ou Apache-2.0; as fontes, OFL-1.1 e Ubuntu Font Licence 1.0 |
+| `wry` | 0.58.2 | Apache-2.0 ou MIT |
+| `rfd` | 0.18.0 | MIT |
+| `encoding_rs` | 0.8.44 | (Apache-2.0 ou MIT) e BSD-3-Clause |
+| `roxmltree` | 0.21.3 | MIT ou Apache-2.0 |
+| `sys-locale` | 0.3.2 | MIT ou Apache-2.0 |
+
+As dependências delas, na compilação para Windows, usam licenças permissivas
+compatíveis com a GPLv3 (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0).
+
 ### Fontes
 
 **Nenhuma fonte de xadrez é embarcada no instalador.** Ver

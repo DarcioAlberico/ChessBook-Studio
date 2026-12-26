@@ -1,0 +1,274 @@
+//! An open EPUB: its files, what its package document says of them, and how it
+//! is read and saved.
+//!
+//! A file nobody edited is saved with the bytes it came with, whether or not
+//! the package document lists it.
+//!
+//! Copyright (C) 2026 ChessBook Studio contributors.
+//! Licensed under the GNU General Public License v3 or later.
+
+mod archive;
+mod kind;
+mod package;
+pub mod path;
+pub mod text;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+pub use archive::OpenError;
+pub use kind::Kind;
+pub use package::{Item, Package};
+
+pub struct Book {
+    files: BTreeMap<String, File>,
+    opf: Option<String>,
+    package: Package,
+    problem: Option<String>,
+    revision: u64,
+    saved: u64,
+}
+
+struct File {
+    data: Arc<[u8]>,
+    /// The text while it differs from `data`.
+    edited: Option<String>,
+}
+
+impl Book {
+    pub fn open(source: &Path) -> Result<Book, OpenError> {
+        Ok(Book::new(archive::read(source)?))
+    }
+
+    fn new(files: BTreeMap<String, Vec<u8>>) -> Book {
+        let opf = package::locate(&files);
+        let files = files
+            .into_iter()
+            .map(|(path, data)| (path, File { data: data.into(), edited: None }))
+            .collect();
+        let mut book =
+            Book { files, opf, package: Package::default(), problem: None, revision: 0, saved: 0 };
+        book.read_package();
+        book
+    }
+
+    /// Writes the book beside `target` and only then puts it in its place, so
+    /// that a failure leaves the earlier file whole.
+    pub fn save(&mut self, target: &Path) -> Result<(), String> {
+        let files: Vec<(String, Arc<[u8]>)> =
+            self.files.iter().map(|(path, file)| (path.clone(), file.bytes())).collect();
+        archive::write(target, &files)?;
+        for (path, data) in files {
+            if let Some(file) = self.files.get_mut(&path) {
+                (file.data, file.edited) = (data, None);
+            }
+        }
+        self.saved = self.revision;
+        Ok(())
+    }
+
+    /// The package document, by its path in the book.
+    pub fn opf(&self) -> Option<&str> {
+        self.opf.as_deref()
+    }
+
+    /// What the package document says, or said when it could last be read.
+    pub fn package(&self) -> &Package {
+        &self.package
+    }
+
+    /// Why the package document cannot be read, if it cannot.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    pub fn is_modified(&self) -> bool {
+        self.revision != self.saved
+    }
+
+    /// Changes with every edit.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
+    pub fn contains(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
+
+    /// The file as it would be saved now.
+    pub fn bytes(&self, path: &str) -> Option<Arc<[u8]>> {
+        self.files.get(path).map(File::bytes)
+    }
+
+    /// The file as text with `\n` line ends, or `None` when there is no such
+    /// file or it is not text.
+    pub fn text(&self, path: &str) -> Option<String> {
+        let file = self.files.get(path)?;
+        file.edited.clone().or_else(|| text::decode(&file.data))
+    }
+
+    /// Replaces the text of a file the book has.
+    pub fn set_text(&mut self, path: &str, text: &str) {
+        let Some(file) = self.files.get_mut(path) else { return };
+        file.edited = Some(text.to_string());
+        self.revision += 1;
+        if self.opf.as_deref() == Some(path) {
+            self.read_package();
+        }
+    }
+
+    pub fn kind(&self, path: &str) -> Kind {
+        if self.opf.as_deref() == Some(path) {
+            return Kind::Package;
+        }
+        let declared = self.package.items.iter().find(|item| item.path == path);
+        Kind::of(path, declared.map(|item| item.media_type.as_str()))
+    }
+
+    pub fn media_type(&self, path: &str) -> &str {
+        match self.package.items.iter().find(|item| item.path == path) {
+            Some(item) if !item.media_type.is_empty() => &item.media_type,
+            _ => kind::media_type(path),
+        }
+    }
+
+    /// The files by kind, each kind by name but for the chapters, which come in
+    /// reading order with the ones outside it after.
+    pub fn listing(&self) -> Vec<(Kind, Vec<&str>)> {
+        let mut groups: BTreeMap<Kind, Vec<&str>> = BTreeMap::new();
+        for path in self.files.keys().filter(|path| *path != archive::MIMETYPE) {
+            groups.entry(self.kind(path)).or_default().push(path);
+        }
+        if let Some(chapters) = groups.get_mut(&Kind::Chapter) {
+            let place = |path: &str| self.package.spine.iter().position(|entry| entry == path);
+            chapters.sort_by_cached_key(|path| place(path).unwrap_or(usize::MAX));
+        }
+        groups.into_iter().collect()
+    }
+
+    fn read_package(&mut self) {
+        let Some(opf) = self.opf.clone() else {
+            self.problem = Some("The EPUB has no package document (OPF).".into());
+            return;
+        };
+        let read = self.text(&opf).ok_or("not text".to_string());
+        match read.and_then(|text| {
+            Package::read(&text, path::folder(&opf), |path| self.files.contains_key(path))
+        }) {
+            Ok(package) => (self.package, self.problem) = (package, None),
+            Err(error) => self.problem = Some(format!("{opf}: {error}")),
+        }
+    }
+}
+
+impl File {
+    fn bytes(&self) -> Arc<[u8]> {
+        match &self.edited {
+            Some(text) => text::encode(text).into(),
+            None => self.data.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OPF: &str = r#"<package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Finais</dc:title></metadata>
+        <manifest>
+          <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+          <item id="b" href="b%20b.xhtml" media-type="application/xhtml+xml"/>
+          <item id="c" href="../estilo.css" media-type="text/css"/>
+        </manifest>
+        <spine><itemref idref="b"/><itemref idref="a"/></spine></package>"#;
+
+    fn book() -> Book {
+        let files = [
+            ("mimetype", "application/epub+zip"),
+            (
+                "META-INF/container.xml",
+                r#"<container><rootfiles><rootfile full-path="O/livro.opf"/></rootfiles></container>"#,
+            ),
+            ("O/livro.opf", OPF),
+            ("O/a.xhtml", "<p>a</p>\r\n"),
+            ("O/b b.xhtml", "<p>b</p>"),
+            ("O/z.xhtml", "<p>z</p>"),
+            ("estilo.css", "p{}"),
+            ("O/toc.ncx", "<ncx/>"),
+        ];
+        Book::new(files.map(|(path, data)| (path.into(), data.into())).into())
+    }
+
+    #[test]
+    fn the_files_are_listed_by_kind_and_the_chapters_in_reading_order() {
+        let book = book();
+        assert_eq!((book.problem(), book.package().title.as_str()), (None, "Finais"));
+        let expected = [
+            (Kind::Chapter, vec!["O/b b.xhtml", "O/a.xhtml", "O/z.xhtml"]),
+            (Kind::Style, vec!["estilo.css"]),
+            (Kind::Other, vec!["META-INF/container.xml"]),
+            (Kind::Package, vec!["O/livro.opf"]),
+            (Kind::Contents, vec!["O/toc.ncx"]),
+        ];
+        assert_eq!(book.listing(), expected);
+    }
+
+    #[test]
+    fn a_book_comes_back_from_disk_as_it_was_saved() {
+        let target = std::env::temp_dir().join(format!("studio-book-{}.epub", std::process::id()));
+        std::fs::write(&target, "outro").unwrap();
+        let mut book = book();
+        book.set_text("O/b b.xhtml", "<p>peão</p>\n");
+        assert!(book.is_modified());
+        book.save(&target).unwrap();
+        assert!(!book.is_modified());
+        let again = Book::open(&target).unwrap();
+        std::fs::remove_file(&target).unwrap();
+        assert_eq!(again.text("O/b b.xhtml").unwrap(), "<p>peão</p>\n");
+        // Untouched, so with its own line end.
+        assert_eq!(&*again.bytes("O/a.xhtml").unwrap(), b"<p>a</p>\r\n");
+        assert_eq!(again.text("O/a.xhtml").unwrap(), "<p>a</p>\n");
+        assert_eq!(again.listing(), book.listing());
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_changes_and_leaves_nothing_behind() {
+        let folder = std::env::temp_dir().join(format!("studio-book-dir-{}", std::process::id()));
+        // A folder is in the way of the file.
+        let target = folder.join("livro.epub");
+        std::fs::create_dir_all(target.join("x")).unwrap();
+        let mut book = book();
+        book.set_text("O/a.xhtml", "novo");
+        assert!(book.save(&target).is_err());
+        let left: Vec<_> = std::fs::read_dir(&folder).unwrap().collect();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!((left.len(), book.is_modified()), (1, true));
+        assert_eq!(book.text("O/a.xhtml").unwrap(), "novo");
+    }
+
+    #[test]
+    fn the_package_follows_its_text_and_outlives_a_mistake_in_it() {
+        let mut book = book();
+        book.set_text("O/livro.opf", &OPF.replace("<itemref idref=\"b\"/>", ""));
+        assert_eq!(book.package().spine, ["O/a.xhtml"]);
+        book.set_text("O/livro.opf", "<package>");
+        assert!(book.problem().unwrap().starts_with("O/livro.opf: "));
+        assert_eq!(book.package().spine, ["O/a.xhtml"]);
+        book.set_text("O/livro.opf", OPF);
+        assert_eq!((book.problem(), book.package().spine.len()), (None, 2));
+    }
+
+    #[test]
+    fn a_book_without_a_package_still_opens() {
+        let book = Book::new([("a.xhtml".to_string(), b"<p/>".to_vec())].into());
+        assert!(book.problem().is_some());
+        assert_eq!(book.listing(), [(Kind::Chapter, vec!["a.xhtml"])]);
+        assert_eq!(book.media_type("a.xhtml"), "application/xhtml+xml");
+    }
+}
