@@ -6,6 +6,7 @@
     ".github/workflows/requirements.txt",
     ".github/workflows/win-build.yml",
     ".gitignore",
+    "README.md",
     "installer/Sigil.iss",
     "src/BookManipulation/FolderKeeper.cpp",
     "src/CMakeLists.txt",

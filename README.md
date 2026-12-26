@@ -1,166 +1,112 @@
-Sigil
-=====
-
-Sigil is a free, open source, multi-platform ebook editor that uses
-Qt6 (and QtWebEngine). It is designed to edit books in ePub format (both ePub 2 and ePub 3).
-
-
-Links
-=====
-
-* Its website is located at http://sigil-ebook.com
-
-* Its current code repository is located at https://github.com/Sigil-Ebook/Sigil
-
-* Translations are located at https://app.transifex.com/zdpo/sigil
-
-* Support forums are located at http://www.mobileread.com/forums
-    Select Sigil from the list of main forums
-
-* Sigil Plugin Index (hosted by www.mobileread.com) at 
-    http://www.mobileread.com/forums/showthread.php?t=247431
-
-* Sigil User Guide is located at https://github.com/Sigil-Ebook/sigil-user-guide/releases/latest
-
-* An online version of the User Guide is available at: https://sigil-ebook.com/sigil-user-guide
-
-Issue Tracker
-=============
-
-Please do not use the issue tracker to ask questions or suggest new features.  Both of the main developers
-of Sigil monitor the Sigil Forum at https://www.mobileread.com/forums.
-All questions and feature requests should be directed there so that other interested users can help or comment.
-
-Issue tracking is intended for discussion around issues with the code. 
-It is also intended for actual bug tracking.
-
-Feature requests opened on the issue tracker will be closed.
-
-
-Linux Build and Install
-=======================
-
-Starting with Sigil 2.3.0, Qt6.4 is the minimum requirement to build Sigil. You'll need to use an older version if you need to build with Qt5.
-
-For newer Linux systems like Ubuntu 23.04 (and its derivatives), or Arch Linux, or Debian Trixie or Unstable, you should be able to compile Sigil using repo-provided dependencies. Instructions for doing so can be found in:
-
-> [docs/Building_on_Linux.md](./docs/Building_on_Linux.md)
-
-The Qt6 build documentation strives to provide both Debian- and Arch-based package names.
-
-For older Linux systems whose software repositories do not provide Qt6.4.0 (or higher), the
-detailed instructions for building/installing Sigil with Qt5 can be found in:
-
-> [docs/Building_on_Linux_older.md](./docs/Building_on_Linux.md)
-
-If your distro's Sigil package seems to be lagging too far behind. An up-to-date version of Sigil built by us is now part of our releases as an AppImage. 
-
-
-For Building on Mac OS X
-========================
-
-Building using purely XCode is no longer supported on Mac OS X.  The easiest 
-way to build Sigil on Mac OS X is to use cmake 3.X and the XCode CommandLineTools.   
-
-Also because Sigil now embeds Python 3.14.2, see  
-
-> [docs/Building_A_Relocatable_Python_3.14_Framework_on_MacOSX.txt](./docs/Building_A_Relocatable_Python_3.14_Framework_on_MacOSX.txt)
-
-for detailed instructions on how to build a fully relocatable Python 3.14.2 framework before
-building Sigil.  
-
-For official releases Sigil uses Qt6.10.2 plus official local patches see:  
-
-> [docs/Building_Qt6_From_Source_on_MacOSX.txt](./docs/Building_Qt6_From_Source_on_MacOSX.txt)
-
-And finally to build Sigil itself see:
-
-> [docs/Building_Sigil_On_MacOSX_With_Qt6.txt](./docs/Building_Sigil_On_MacOSX_With_Qt6.txt)
-
-
-For Installing/Building on Windows
-==================================
-
-Sigil currently provides a Windows installer for x64 and will work on Windows 10 (1809) or newer.
-
-The latest Sigil versions are also typically available via the [winget (Windows 10+)](https://winstall.app/apps/Sigil-Ebook.Sigil), [Chocolatey (Windows 10+)](https://community.chocolatey.org/packages/Sigil), and [Npackd](https://npackd.appspot.com/p?q=sigil) Windows package managers. There are no "scary" Microsoft warnings about unknown publishers if you install Sigil via one of these package managers. 
-
-To build Sigil on Windows yourself, see:
-
-> [docs/Building_Sigil_on_Windows_with_Qt6.md](./docs/Building_Sigil_on_Windows_with_Qt6.md).
-
-
-
-License
-=======
-
-Sigil is licensed under the GPLv3. The complete license is located in
-COPYING.txt.
-
-Note that libraries and components Sigil used and bundles may use a different
-license (that is compatible with the GPLv3) from Sigil. See the specific
-component for their respective license.  The source code from these
-projects can be found under Sigil/3rdparty unless otherwise indicated.  
-Please see their respective folders for complete license information.
-
-Currently these projects include:
-
-* Hunspell 1.7.2 - https://github.com/hunspell/hunspell
-* MiniZip version 1.1 (plus some security changes)
-* Perl-compatible Regular Expression Library 2 (pcre2 version 10.46)
-* ZLib Data Compression Library (zlib 1.3.1)
-* jQuery-3.6.4 (src/Resource_Files/javascript/jquery-3.6.4.min.js)
-* jQuery.ScrollTo-2.1.2 (src/Resource_Files/javascript/jquery.scrollTo-2.1.2.min.js)
-* MathJax.js Version 3.2.X [required minimum is 3.2.2]: (src/Resource_Files/polyfills)
-
-In addition, Sigil uses the following other third party packages that have been specifically
-modified for use inside Sigil:
-
-* Beautiful Soup 4 (src/Resource_Files/plugin_launchers/sigil_bs4)
-* Sigil-gumbo based on Google's Gumbo Parser (internal/gumbo)
-* lexbor (css and core module) from https://github.com/lexbor/lexbor/ current master
-
-
-
-Sigil in Action
-===============
-
-![Sigil](docs/screencaps/sigil.png?raw=true) Sigil Main Window
-    
-
-![Sigil Dark Mode](docs/screencaps/sigil_dark.png?raw=true) Dark Mode
-
-
-![Generate TOC](docs/screencaps/generate_toc.png?raw=true) Generate ToC
-
-
-![Plugins](docs/screencaps/manage_plugins.png?raw=true) Python3 Plugins
-
-
-![Edit Metadata](docs/screencaps/edit_metadata.png?raw=true) Edit Metadata
-
-
-![Reports](docs/screencaps/reports.png?raw=true) Run Reports
-
-
-![Checkpoint Compare](docs/screencaps/checkpoint_compare.png?raw=true) Detect Changes
-
-
-![Preview Inspector](docs/screencaps/preview_inspector.png?raw=true) Preview's Inspector
-
-
-![Custom Layout](docs/screencaps/sigil_custom.png?raw=true) Customize Your Layout
-
-
-![Validation](docs/screencaps/validation_via_plugins.png?raw=true) Validate EPUB, CSS, XHTML, etc.
-
-
-![PageEdit Companion Program](docs/screencaps/pageedit.png?raw=true) Interface to PageEdit Visual XHtml Editor
-
-
-
-
-Package Versions of Sigil
-=========================
-
-[![Packaging status](https://repology.org/badge/vertical-allrepos/sigil.svg)](https://repology.org/project/sigil/versions)
+# ChessBook Studio
+
+Editor de livros de xadrez em EPUB, derivado do [Sigil](https://sigil-ebook.com).
+Você abre um PGN e recebe um livro diagramado, com capítulos, diagramas e
+índices, que continua editável como qualquer EPUB.
+
+![Um livro de xadrez aberto no editor: arquivos à esquerda, código no centro e página diagramada à direita](chessbook/images/editor.png)
+
+Tudo o que o Sigil faz continua aqui. O xadrez fica no menu **Xadrez**, em um
+painel com tabuleiro e lista de lances e em seis plugins.
+
+> Este projeto não é o Sigil oficial nem é mantido pela equipe dele. Ainda não há
+> instalador publicado: para usar, compile a partir do código.
+
+## O que ele faz
+
+- **PGN para livro.** Importa partidas com variantes, comentários e símbolos, em
+  nove modelos editoriais. Um lance que não pôde ser lido é avisado, não
+  descartado em silêncio.
+- **Diagramas.** Em SVG ou em fonte de xadrez, inseridos à mão, a cada tantos
+  lances ou onde o PGN pede.
+- **Notação.** Letras das peças em quinze idiomas, ou figurinas.
+- **Índices.** Jogadores, aberturas (ECO), partidas, finais, temas e posições.
+- **Reconstrução.** O livro guarda o PGN de origem e pode ser refeito com outro
+  modelo ou outra notação.
+- **Leitura de diagramas.** Transforma a imagem de um diagrama impresso em FEN,
+  com revisão antes de aceitar.
+- **Tradução.** Traduz a prosa do livro ou os comentários de um PGN sem tocar em
+  lances e diagramas, com glossário e memória de tradução.
+- **Análise.** Usa um motor UCI instalado no computador, como o Stockfish.
+  Nenhum motor vem junto.
+- **Validação e relatórios.** Procura lances ilegais, diagramas que não batem com
+  a partida e resultados contraditórios.
+- **Exportação.** EPUB, HTML, PDF e PGN.
+
+## Documentação
+
+| Para | Leia |
+|---|---|
+| Fazer o primeiro livro, do PGN ao EPUB | [Tutorial](chessbook/TUTORIAL.md) |
+| Saber o que cada comando faz | [Guia](chessbook/GUIDE.md) |
+| Escolher fontes de xadrez | [Fontes](chessbook/FONTS.md) (em inglês) |
+| Ver o que mudou | [Changelog](chessbook/CHANGELOG.md) |
+| Compilar e testar | [Compilação](chessbook/BUILD.md) (em inglês) |
+| Entender a arquitetura | [Especificação](chessbook/SPEC.md) e [decisões](chessbook/DECISIONS.md) |
+
+O que vem do Sigil está no
+[guia do usuário do Sigil](https://sigil-ebook.com/sigil-user-guide) (em inglês).
+
+## Compilar
+
+O programa é compilado e usado no Windows 11. Linux e macOS são sistemas do Sigil,
+mas o ChessBook Studio ainda não foi testado neles.
+
+No Windows são necessários o Visual Studio com C++, CMake, Qt 6 com QtWebEngine,
+Python 3.14 e [Rust](https://rustup.rs). Com tudo instalado:
+
+```powershell
+pwsh -File chessbook/tools/native_build.ps1 -BuildDirectory build-native -Generator 'Visual Studio 18 2026' -Architecture x64 -Build -Deploy
+```
+
+O programa fica em `build-native/bin/Sigil.exe`. Versões, caminhos fora do padrão
+e problemas conhecidos estão em [BUILD.md](chessbook/BUILD.md).
+
+## Desenvolver
+
+| Pasta | Conteúdo |
+|---|---|
+| `chessbook/rust/` | O núcleo: toda a lógica de xadrez, em Rust |
+| `src/Chess/` | As janelas de xadrez, em C++ e Qt |
+| `src/Resource_Files/python3lib/sigil_chess/` | A camada em Python que os plugins usam |
+| `chessbook/plugins/` | Os seis plugins |
+| `chessbook/tests/`, `chessbook/tools/` | Testes e ferramentas |
+| O resto de `src/`, `internal/`, `3rdparty/` | O Sigil |
+
+O núcleo é testado sem compilar o programa:
+
+```bash
+py -3.14 -m venv chessbook/.venv
+chessbook/.venv/Scripts/python -m pip install -e ".[dev]"
+chessbook/.venv/Scripts/python chessbook/tools/build_core.py
+chessbook/.venv/Scripts/python -m pytest
+```
+
+No Windows, um teste que abre janelas deve rodar em uma área de trabalho oculta,
+para elas não aparecerem na tela:
+
+```bash
+chessbook/.venv/Scripts/python chessbook/tools/hidden_run.py --timeout 60 PROGRAMA ARGUMENTOS
+```
+
+## Problemas e sugestões
+
+Use as [issues deste repositório](https://github.com/DarcioAlberico/ChessBook-Studio/issues).
+Só leve ao [Sigil](https://github.com/Sigil-Ebook/Sigil) um problema que também
+aconteça no Sigil oficial.
+
+## Licença
+
+GPL, versão 3 ou posterior, a mesma do Sigil: veja [COPYING.txt](COPYING.txt). As
+bibliotecas e fontes acrescentadas aqui estão em
+[LICENSES.md](chessbook/LICENSES.md).
+
+O ChessBook Studio existe graças ao trabalho da
+[equipe do Sigil](https://github.com/Sigil-Ebook/Sigil). Dele vêm também estes
+componentes, cada um com a sua licença na própria pasta:
+
+- Hunspell, MiniZip, PCRE2 e zlib (`3rdparty/`)
+- jQuery e jQuery.ScrollTo (`src/Resource_Files/javascript/`)
+- MathJax (`src/Resource_Files/polyfills/`)
+- Beautiful Soup 4, modificado (`src/Resource_Files/plugin_launchers/`)
+- Gumbo e lexbor, modificados (`internal/`)
