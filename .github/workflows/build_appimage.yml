@@ -1,8 +1,7 @@
 name: Build Sigil AppImage
 
+# Replaced by build_appimage2.yml; the QtWebEngine it downloads is gone.
 on:
-  push:
-
   workflow_dispatch:
     inputs:
       vers_info:

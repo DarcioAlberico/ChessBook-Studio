@@ -3,7 +3,7 @@ name: Build Sigil AppImage the Sequel
 on:
 
   push:
-    branches: [ master ]
+    branches: [ main ]
     paths-ignore:
     - 'docs/**'
     - 'installer/win_installer_note.txt'
@@ -14,7 +14,7 @@ on:
     - '**/**.md'
 
   pull_request:
-    branches: [ master ]
+    branches: [ main ]
     paths-ignore:
     - 'docs/**'
     - 'installer/win_installer_note.txt'

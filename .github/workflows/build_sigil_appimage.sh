@@ -142,6 +142,16 @@ prepare_buildenv() {
   echo "Ninja version $(ninja --version)"
 }
 
+# ChessBook Studio. The chess core is written in Rust and compiled with Sigil.
+setup_rust() {
+  export RUSTUP_HOME=/opt/rust/rustup
+  export CARGO_HOME=/opt/rust/cargo
+  retry curl --proto "'=https'" --tlsv1.2 -fsSL -o /tmp/rustup-init.sh https://sh.rustup.rs
+  sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain stable --no-modify-path
+  export PATH=$CARGO_HOME/bin:$PATH
+  echo "Rust version $(rustc --version)"
+}
+
 setup_python() {
   mkdir -p /opt/sigiltools
   python_url="https://github.com/dougmassay/win-qtwebkit-5.212/releases/download/v5.212-1/sigilpython${PYTHON_VER}.tar.xz"
@@ -257,7 +267,7 @@ build_appimage() {
   ./linuxdeploy-x86_64.AppImage --appdir sigil.AppDir --custom-apprun=${SELF_DIR}/AppRun --plugin qt
   python3 "${SELF_DIR}/appimg_cleanup.py" /build/sigil.AppDir/usr/lib $PY_SHORT_VER
   #cp -fv "${SELF_DIR}/AppRun" /build/sigil.AppDir/
-  LDAI_UPDATE_INFORMATION="gh-releases-zsync|Sigil-Ebook|Sigil|latest|Sigil-*x86_64.AppImage.zsync" \
+  LDAI_UPDATE_INFORMATION="gh-releases-zsync|DarcioAlberico|ChessBook-Studio|latest|Sigil-*x86_64.AppImage.zsync" \
   LDAI_VERBOSE=1 \
   ./linuxdeploy-plugin-appimage-x86_64.AppImage --appdir=sigil.AppDir
   cp -fv Sigil-*-x86_64.AppImage* /reporoot/
@@ -266,6 +276,7 @@ build_appimage() {
 time {
   prepare_baseenv
   prepare_buildenv
+  setup_rust
   setup_python
   setup_qt6
   setup_webengine
