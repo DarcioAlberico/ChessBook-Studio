@@ -35,7 +35,7 @@
 - A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
   nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
-### Interface nova em Rust (cinco primeiras etapas)
+### Interface nova em Rust (seis primeiras etapas)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
@@ -73,6 +73,13 @@
 - Ler o diagrama de uma imagem, ou de todas as imagens do livro, conferir as casas
   incertas e trocar as imagens pelos diagramas.
 - Validar o xadrez do livro e ir direto ao problema.
+- Verificar o código dos capítulos, com a lista de erros, a linha de cada um e a
+  exportação da lista. Validar as folhas de estilo no W3C, com um botão para cada
+  uma: nada é enviado sem o clique.
+- Reparar todos os capítulos, com ou sem indentação nova. Dá para desfazer em cada um.
+- Ortografia: palavras erradas sublinhadas, sugestões no menu do botão direito, ir à
+  próxima (F4) e um editor com todas as palavras do livro, que troca uma palavra em
+  todos os capítulos. Os dicionários e as palavras ensinadas são os mesmos do Sigil.
 
 ### Travadas ao abrir e ao fechar
 

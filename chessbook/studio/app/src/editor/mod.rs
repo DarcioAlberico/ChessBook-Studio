@@ -49,6 +49,16 @@ pub struct Editor {
     moved_at: f64,
     /// The revision the book was last told of.
     told: u64,
+    /// The words that are wrong, and what they were found with.
+    wrong: Vec<Range<usize>>,
+    proved: Option<(u64, String)>,
+}
+
+/// Who finds the words that are wrong in a text.
+pub struct Proof<'a> {
+    /// Changes when the same text may have others.
+    pub key: String,
+    pub find: &'a dyn Fn(&str) -> Vec<Range<usize>>,
 }
 
 struct Layout {
@@ -93,6 +103,8 @@ impl Editor {
             drawn: Default::default(),
             moved_at: 0.0,
             told: 0,
+            wrong: Vec::new(),
+            proved: None,
         }
     }
 
@@ -131,9 +143,18 @@ impl Editor {
     /// Puts another text in place of this one, as something that happened to the
     /// file: it is not a change of the user's, and none can be undone past it.
     pub fn renew(&mut self, text: &str) {
+        if self.rewrite(text) {
+            self.buffer.forget();
+            self.told = self.buffer.revision();
+        }
+    }
+
+    /// Puts another text in place of this one, as one change to undo. Whether it
+    /// is another.
+    pub fn rewrite(&mut self, text: &str) -> bool {
         let old = self.buffer.text();
         if text == old {
-            return;
+            return false;
         }
         let same = |(one, other): &(char, char)| one == other;
         let length = |pairs: usize, letters: &mut dyn Iterator<Item = char>| -> usize {
@@ -157,8 +178,7 @@ impl Editor {
         let cursor = Cursor { anchor: to(anchor), head: to(head) };
         (self.composing, self.mark, self.column) = (None, None, None);
         self.buffer.replace_and_select(range, new, Act::Other, cursor);
-        self.buffer.forget();
-        self.told = self.buffer.revision();
+        true
     }
 
     /// The text, if the user changed it since this was last asked.
@@ -184,6 +204,15 @@ impl Editor {
     pub fn go_to_line(&mut self, line: usize) {
         let line = line.clamp(1, self.buffer.line_count()) - 1;
         self.go(Cursor::at(self.buffer.line(line).start));
+    }
+
+    /// Goes to a place counted from one, as the ones that errors tell.
+    pub fn go_to(&mut self, line: usize, column: usize) {
+        self.go_to_line(line);
+        let start = self.cursor().head;
+        let line = &self.text()[self.buffer.line(self.buffer.line_at(start))];
+        let before = line.chars().take(column.saturating_sub(1)).map(char::len_utf8).sum::<usize>();
+        self.go(Cursor::at(start + before));
     }
 
     pub fn undo(&mut self) {
@@ -258,8 +287,22 @@ impl Editor {
         self.mark = None;
     }
 
-    /// Shows the file, for which a screen reader says `name`.
-    pub fn show(&mut self, ui: &mut Ui, name: &str) -> Response {
+    /// Finds the words that are wrong again if there may be others.
+    fn prove(&mut self, proof: Option<Proof>) {
+        let Some(Proof { key, find }) = proof else {
+            (self.wrong, self.proved) = (Vec::new(), None);
+            return;
+        };
+        let now = Some((self.revision(), key));
+        if self.proved != now {
+            self.wrong = find(self.text());
+            self.proved = now;
+        }
+    }
+
+    /// Shows the file, for which a screen reader says `name`, with the words
+    /// that are wrong marked if there is who finds them.
+    pub fn show(&mut self, ui: &mut Ui, name: &str, proof: Option<Proof>) -> Response {
         let font = TextStyle::Monospace.resolve(ui.style());
         let (row_height, digit) = ui.fonts_mut(|fonts| {
             (fonts.row_height(&font).round(), fonts.glyph_width(&font, '0').max(1.0))
@@ -291,6 +334,7 @@ impl Editor {
                 let rows = self.layout().rows.len();
                 ui.set_height(rows as f32 * row_height);
                 self.scroll(ui, &place);
+                self.prove(proof);
                 self.paint(ui, &place, name);
                 response
             })
@@ -671,6 +715,12 @@ impl Editor {
                 painter.galley(pos2(x, top), number, colour);
             }
             painter.galley(pos2(place.text.x, top), galley.clone(), visuals.text_color());
+            let shown_here = layout.rows.range(row);
+            let from = self.wrong.partition_point(|word| word.end <= shown_here.start);
+            let wrong = self.wrong[from..].iter();
+            for word in wrong.take_while(|word| word.start < shown_here.end) {
+                self.wave(painter, &band, word, visuals.error_fg_color);
+            }
             shown.push(row);
         }
 
@@ -704,6 +754,18 @@ impl Editor {
         if let Some(rect) = self.stretch(band, range) {
             painter.hline(rect.x_range(), rect.bottom() - 1.0, (1.0, colour));
         }
+    }
+
+    /// The line under a word that is wrong.
+    fn wave(&self, painter: &Painter, band: &Band, range: &Range<usize>, colour: Color32) {
+        const STEP: f32 = 2.0;
+        let Some(rect) = self.stretch(band, range) else { return };
+        let count = (rect.width() / STEP).ceil() as usize;
+        let point = |index: usize| {
+            let x = (rect.left() + index as f32 * STEP).min(rect.right());
+            pos2(x, rect.bottom() - if index.is_multiple_of(2) { 0.5 } else { 2.5 })
+        };
+        painter.line((0..=count).map(point).collect(), (1.0, colour));
     }
 
     /// Where the part of `range` that is in a row is.

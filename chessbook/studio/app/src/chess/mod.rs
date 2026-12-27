@@ -17,7 +17,6 @@ mod pane;
 mod read;
 mod read_all;
 mod settings;
-mod table;
 
 use std::path::PathBuf;
 

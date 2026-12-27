@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{Context, Key};
-use studio_book::{Book, Kind, Page, Refusal, SPLIT_MARKER, Titles, Word, path};
+use studio_book::{Book, Kind, Mending, Page, Refusal, SPLIT_MARKER, Titles, Word, path};
 
 use crate::dialogs::{Contents, Cover, Headings, Index, Mark, Metadata, Opened};
 use crate::editor::Cursor;
@@ -25,10 +25,14 @@ pub enum Tool {
     Split,
     SplitMarker,
     SplitAtMarkers,
+    Prettify,
+    Mend,
+    Check,
+    Styles,
 }
 
 /// The keys are Sigil's.
-pub const TOOLS: [Entry; 12] = [
+pub const TOOLS: [Entry; 16] = [
     entry(
         "Metadata Editor...",
         Command::Tool(Tool::Metadata),
@@ -51,6 +55,15 @@ pub const TOOLS: [Entry; 12] = [
         eframe::egui::Modifiers::NONE,
         Key::F6,
     ),
+    plain("Mend and Prettify All HTML Files", Command::Tool(Tool::Prettify)),
+    plain("Mend All HTML Files", Command::Tool(Tool::Mend)),
+    entry(
+        "Well-Formed Check EPUB",
+        Command::Tool(Tool::Check),
+        eframe::egui::Modifiers::NONE,
+        Key::F7,
+    ),
+    plain("Validate Stylesheets With W3C", Command::Tool(Tool::Styles)),
 ];
 
 /// Whether a tool can be used now.
@@ -142,6 +155,16 @@ impl Studio {
             Tool::Split => self.split(ctx),
             Tool::SplitMarker => self.insert_marker(ctx),
             Tool::SplitAtMarkers => self.split_at_markers(ctx),
+            Tool::Prettify | Tool::Mend => {
+                let is_plain = tool == Tool::Mend;
+                self.mend(ctx, if is_plain { Mending::Mend } else { Mending::Prettify });
+                Ok(())
+            }
+            Tool::Check => {
+                self.check_code();
+                Ok(())
+            }
+            Tool::Styles => self.validate_styles(ctx),
         };
         if let Err(reason) = done {
             self.question = Some(Question::Notice(reason));

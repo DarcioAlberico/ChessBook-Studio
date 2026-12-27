@@ -3,10 +3,12 @@
 
 mod contents;
 mod cover;
+mod flaws;
 mod headings;
 mod index;
 mod meaning;
 mod metadata;
+mod spelling;
 
 use eframe::egui::{Button, Context, Id, Modal, Response, ScrollArea, TextEdit, Ui};
 use studio_book::Book;
@@ -16,10 +18,12 @@ use crate::lang::Words;
 
 pub use contents::Contents;
 pub use cover::Cover;
+pub use flaws::Flaws;
 pub use headings::Headings;
 pub use index::{Index, Mark};
 pub use meaning::Meaning;
 pub use metadata::Metadata;
+pub use spelling::Spelling;
 
 /// One of them, with what the user has answered so far.
 pub trait Dialog {

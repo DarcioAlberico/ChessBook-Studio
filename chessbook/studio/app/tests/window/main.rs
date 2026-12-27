@@ -1,6 +1,7 @@
 //! The window as its user works it, without a real one.
 
 mod chess;
+mod correction;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -59,6 +60,8 @@ type Window = Harness<'static, Studio>;
 fn window(book: Option<&Path>) -> Window {
     let mut studio = Studio::default();
     studio.words = Words::default();
+    // Not the words the user taught the program.
+    studio.set_spelling_folder(Path::new("nada"));
     if let Some(book) = book {
         studio.start(book);
     }

@@ -5,6 +5,7 @@
 
 mod browser;
 mod chess;
+mod correct;
 mod dialogs;
 mod editor;
 mod find;
@@ -14,7 +15,9 @@ mod open;
 mod pages;
 mod preview;
 mod search;
+mod spelling;
 mod tab;
+mod table;
 mod tools;
 
 use std::collections::BTreeMap;
@@ -31,12 +34,13 @@ use studio_book::{Blank, Book, OpenError, Page, SaveError, Word, markup};
 use browser::{BOOK, Naming};
 use chess::{Chess, is_pgn};
 use dialogs::Opened;
-use editor::Cursor;
+use editor::{Cursor, Proof};
 use find::{Act, Find, Message, select_all_of};
 use lang::Words;
 use open::{Open, Outcome};
 use pages::Link;
 use preview::{Event, Preview};
+use spelling::{Answer, SPELLING, Speller};
 use tools::{TOOLS, Tool};
 
 pub const NAME: &str = "ChessBook Studio";
@@ -50,6 +54,8 @@ const FIND: &str = "find";
 const INDEX: &str = "index";
 /// And what is set of chess.
 const CHESS: &str = "chess";
+/// And how the spelling is shown.
+const SPELL: &str = "spelling";
 
 pub struct Studio {
     pub words: Words,
@@ -70,6 +76,9 @@ pub struct Studio {
     /// What the index looks for.
     index: Vec<Word>,
     chess: Chess,
+    speller: Speller,
+    /// Whether the list of words has the right ones too.
+    shows_every_word: bool,
     /// The line to go to, while the user is asked for it.
     line: Option<String>,
     /// Whether the editor gets the keyboard once no question is in front.
@@ -103,6 +112,8 @@ pub enum Ask<'a> {
     Picture,
     /// The program of a chess engine.
     Engine,
+    /// The words of a dictionary, or a package with some.
+    Dictionary,
 }
 
 enum Question {
@@ -169,6 +180,7 @@ enum Command {
     Files(browser::Act),
     Tool(Tool),
     Chess(chess::Act),
+    Spell(spelling::Act),
     Mark,
     GoToLine,
 }
@@ -249,6 +261,8 @@ impl Default for Studio {
             dialog: None,
             index: Vec::new(),
             chess: Chess::default(),
+            speller: Speller::default(),
+            shows_every_word: false,
             line: None,
             back_to_text: false,
             status: String::new(),
@@ -320,6 +334,12 @@ fn ask(words: &Words, ask: Ask) -> Vec<PathBuf> {
             .pick_file()
             .into_iter()
             .collect(),
+        Ask::Dictionary => dialog
+            .set_title(words.get("Add Dictionary..."))
+            .add_filter(words.get("Dictionaries"), &["dic", "oxt"])
+            .pick_file()
+            .into_iter()
+            .collect(),
         Ask::Engine => {
             let dialog = dialog.set_title(words.get("Choose a UCI engine"));
             let dialog = if cfg!(windows) { dialog.add_filter("EXE", &["exe"]) } else { dialog };
@@ -344,6 +364,7 @@ impl eframe::App for Studio {
         let words = self.index.iter().map(|word| (&word.pattern, &word.entry));
         eframe::set_value(storage, INDEX, &words.collect::<Vec<_>>());
         eframe::set_value(storage, CHESS, &self.chess.kept());
+        eframe::set_value(storage, SPELL, &(self.speller.is_shown, self.shows_every_word));
     }
 
     fn on_exit(&mut self) {
@@ -362,6 +383,8 @@ impl Studio {
         let words: Vec<(String, String)> = eframe::get_value(storage, INDEX).unwrap_or_default();
         self.index = words.into_iter().map(|(pattern, entry)| Word { pattern, entry }).collect();
         self.chess.restore(eframe::get_value(storage, CHESS).unwrap_or_default());
+        (self.speller.is_shown, self.shows_every_word) =
+            eframe::get_value(storage, SPELL).unwrap_or_default();
     }
 
     pub fn book(&self) -> Option<&Book> {
@@ -384,6 +407,7 @@ impl Studio {
             Ok(book) => {
                 let notice = book.problem().map(str::to_string);
                 self.put(book, Some(path.to_path_buf()));
+                self.warn_of_broken();
                 notice
             }
             Err(OpenError::Protected) => Some(
@@ -452,6 +476,7 @@ impl Studio {
                 open.path = Some(path);
                 // It has the date of now.
                 open.follow(ctx, &BTreeMap::new());
+                self.warn_of_broken();
                 true
             }
             Err(error) => {
@@ -493,6 +518,7 @@ impl Studio {
             Command::Files(act) => self.manage(ctx, act),
             Command::Tool(tool) => self.use_tool(ctx, tool),
             Command::Chess(act) => self.do_chess(ctx, act),
+            Command::Spell(act) => self.spell(ctx, act),
             _ => self.edit(ctx, command),
         }
         self.settle(ctx);
@@ -771,6 +797,14 @@ impl Studio {
                         place.is_some_and(|place| usable[place])
                     };
                     chosen = show_entries(ui, words, &TOOLS, is_usable).or(chosen);
+                    ui.separator();
+                    let is_usable = |command| match command {
+                        Command::Spell(act) => spelling::can(open, act),
+                        _ => true,
+                    };
+                    chosen = show_entries(ui, words, &SPELLING, is_usable).or(chosen);
+                    let label = words.get("Highlight Misspelled Words");
+                    ui.checkbox(&mut self.speller.is_shown, label);
                 });
             }
             MenuButton::new(self.words.get("Chess")).ui(ui, |ui| {
@@ -847,12 +881,24 @@ impl Studio {
             open.close(index);
         }
         let path = open.active_path().map(str::to_string)?;
+        let language = spelling::language(&open.book);
+        let is_proved =
+            self.speller.is_shown && open.book.kind(&path) == studio_book::Kind::Chapter;
         let Some(editor) = open.editor() else {
             open.tabs[open.active].show(ui, &self.words);
             return None;
         };
         let mut chosen = None;
-        editor.show(ui, &path).context_menu(|ui| {
+        let mut answer = None;
+        let speller = &self.speller;
+        let find = |text: &str| speller.wrong(text, &language);
+        let key = format!("{} {language}", speller.revision());
+        let response = editor.show(ui, &path, is_proved.then_some(Proof { key, find: &find }));
+        response.context_menu(|ui| {
+            if is_proved {
+                let (text, at) = (editor.text(), editor.cursor().head);
+                answer = self.speller.menu(ui, &self.words, text, &language, at);
+            }
             let selected = !editor.cursor().is_empty();
             let enabled = |command| match command {
                 Command::Undo => editor.can_undo(),
@@ -862,6 +908,17 @@ impl Studio {
             };
             chosen = show_entries(ui, &self.words, &EDIT, enabled);
         });
+        if let Some((range, answer)) = answer {
+            let word = editor.text()[range.clone()].to_string();
+            match answer {
+                Answer::Respell(new) => {
+                    let end = range.start + new.len();
+                    editor.replace_found(range, &new, Cursor::at(end));
+                }
+                Answer::Learn => self.settle_word(&word, true),
+                Answer::Ignore => self.settle_word(&word, false),
+            }
+        }
         chosen
     }
 
@@ -1038,7 +1095,13 @@ impl Studio {
 /// The command whose keys were just pressed.
 fn pressed(ctx: &Context) -> Option<Command> {
     let entries = || {
-        FILE.iter().chain(&EDIT).chain(&SEARCH).chain(&BOOK).chain(&TOOLS).chain(&chess::DIAGRAMS)
+        FILE.iter()
+            .chain(&EDIT)
+            .chain(&SEARCH)
+            .chain(&BOOK)
+            .chain(&TOOLS)
+            .chain(&SPELLING)
+            .chain(&chess::DIAGRAMS)
     };
     let find = |longer: bool| {
         entries().filter(|entry| !entry.command.is_of_the_field()).find(|entry| {

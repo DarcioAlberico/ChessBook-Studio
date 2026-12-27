@@ -9,9 +9,11 @@ rust-version.workspace = true
 [dependencies]
 encoding_rs = "0.8.42"
 fancy-regex = "0.22.0"
+html5ever = "0.40.1"
 roxmltree = "0.21.2"
 sha1 = { version = "0.11.0", default-features = false }
 sigil-chess-io = { path = "../../rust/io" }
+spellbook = "0.4.2"
 time = { version = "0.3.55", default-features = false, features = ["std"] }
 uuid = { version = "1.30.0", default-features = false, features = ["std", "v4"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }

@@ -13,9 +13,9 @@ use studio_book::Book;
 use super::build::{Made, first_of, from_pgn, said};
 use super::core::{Job, News};
 use super::settings::{Settings, or_words, row};
-use super::table::{self, Column};
 use crate::dialogs::Dialog;
 use crate::lang::Words;
+use crate::table::{self, Column};
 use crate::{Question, Studio};
 
 /// A file with no more games than these is a book to make; one with more is a

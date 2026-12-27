@@ -14,9 +14,9 @@ use studio_book::{Book, Kind, path};
 
 use super::core::{Job, News};
 use super::read::{Reader, Replaced, Replacing, draw};
-use super::table::{self, Column};
 use crate::dialogs::{Dialog, Opened};
 use crate::lang::Words;
+use crate::table::{self, Column};
 use crate::{Question, Studio};
 
 const COLUMNS: [Column; 4] = [("Image", 2.0), ("Confidence", 1.0), ("Notes", 5.0), ("Size", 1.0)];

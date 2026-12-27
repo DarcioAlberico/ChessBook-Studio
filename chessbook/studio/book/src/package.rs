@@ -13,6 +13,8 @@ pub(crate) const CONTAINER: &str = "META-INF/container.xml";
 pub struct Package {
     pub version: String,
     pub title: String,
+    /// The first language it says the book is in, such as `pt-BR`.
+    pub language: String,
     pub items: Vec<Item>,
     /// The files in reading order.
     pub spine: Vec<String>,
@@ -93,6 +95,7 @@ impl Package {
             places,
             version: root.attribute("version").unwrap_or_default().to_string(),
             title: title.trim().to_string(),
+            language: elements(root, "language").next().map(text).unwrap_or_default(),
             spine,
             items,
         })

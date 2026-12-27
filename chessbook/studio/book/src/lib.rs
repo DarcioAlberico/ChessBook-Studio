@@ -9,6 +9,7 @@
 
 mod archive;
 mod built;
+mod check;
 pub mod contents;
 mod create;
 mod escape;
@@ -17,9 +18,11 @@ mod fonts;
 mod import;
 mod index;
 mod kind;
+mod lexicon;
 mod links;
 mod made;
 pub mod markup;
+mod mend;
 pub mod metadata;
 mod opf;
 mod package;
@@ -28,6 +31,7 @@ mod sections;
 mod semantics;
 pub mod text;
 mod tree;
+mod words;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -35,15 +39,19 @@ use std::sync::Arc;
 
 pub use archive::OpenError;
 pub use built::Built;
+pub use check::{Flaw, check};
 pub use create::{Blank, now};
 pub use files::{Refusal, check_folder, check_name, renamed};
 pub use fonts::Hiding;
 pub use index::{Word, mark as mark_for_index};
 pub use kind::{Kind, media_type};
+pub use lexicon::{Lexicon, Packed, packed_lexicons};
 pub use made::{Page, Titles};
+pub use mend::{Mending, mend, prettify};
 pub use package::{Item, Package};
 pub use sections::SPLIT_MARKER;
 pub use semantics::Meaning;
+pub use words::{Spelled, respell, words};
 
 pub struct Book {
     files: BTreeMap<String, File>,
@@ -75,7 +83,8 @@ impl Book {
         Ok(Book::new(archive::read(source)?))
     }
 
-    fn new(files: BTreeMap<String, Vec<u8>>) -> Book {
+    /// The book that has these files, by path.
+    pub fn new(files: BTreeMap<String, Vec<u8>>) -> Book {
         let opf = package::locate(&files);
         let files = files
             .into_iter()

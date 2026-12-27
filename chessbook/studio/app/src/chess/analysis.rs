@@ -13,9 +13,9 @@ use super::core::{Job, News, ask, deep};
 use super::engine::{Settings, explain};
 use super::game::Source;
 use super::read::draw;
-use super::table::{self, Column};
 use crate::dialogs::{Dialog, Opened};
 use crate::lang::Words;
+use crate::table::{self, Column};
 use crate::{Question, Studio};
 
 const MOVES: [Column; 6] = [

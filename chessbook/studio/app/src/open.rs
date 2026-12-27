@@ -268,6 +268,13 @@ impl Open {
         self.editors.get_mut(path)
     }
 
+    /// Puts another text in a file, as a change of the user's, who can undo it.
+    pub fn rewrite(&mut self, path: &str, new: &str) {
+        if let Some(editor) = self.editor_of(path) {
+            editor.rewrite(new);
+        }
+    }
+
     /// Gives the book what was written since the last time.
     pub fn settle(&mut self, now: f64) {
         for (path, editor) in &mut self.editors {

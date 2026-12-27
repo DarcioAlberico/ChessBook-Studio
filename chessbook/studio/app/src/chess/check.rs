@@ -6,10 +6,10 @@ use sigil_chess::layout::package::{Role, declared_licences};
 use studio_book::{Book, Kind};
 
 use super::core::{Job, News, ask};
-use super::table::{self, Column};
 use crate::Studio;
 use crate::dialogs::{Dialog, Opened};
 use crate::lang::Words;
+use crate::table::{self, Column};
 
 const COLUMNS: [Column; 4] = [("Severity", 1.0), ("File", 2.0), ("Line", 0.6), ("What", 6.0)];
 

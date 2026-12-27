@@ -14,7 +14,7 @@ sai do C++ quando a etapa 10 fecha.
 | 3. Arquivos do livro | Adicionar, renomear, mover e excluir com os links corrigidos; ordem de leitura; criar livro novo; fontes ocultadas | `BookBrowser`, `OPFModel`, `SourceUpdates`, `ResourceObjects`, `FontObfuscation` | feita |
 | 4. Livro | Metadados, sumário, semântica, índice, capa, dividir e juntar capítulos | `MetaEditor`, `EditTOC`, `HeadingSelector`, `AddSemantics`, `IndexEditor` | feita |
 | 5. Xadrez | Tabuleiro, lista de lances, assistente de importação de PGN, inserir diagrama, motor, análise, reconhecimento | `src/Chess` | feita |
-| 6. Correção | Verificação do código, reparo de XHTML, validação, ortografia | `Parsers`, `CleanSource`, `SpellcheckEditor`, `ValidationResultsView` | |
+| 6. Correção | Verificação do código, reparo de XHTML, validação, ortografia | `Parsers`, `CleanSource`, `SpellcheckEditor`, `ValidationResultsView` | feita |
 | 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | |
 | 8. Relatórios e histórico | Relatórios, pontos de restauração, comparação | `Reports`, `ManageRepos`, `ChgViewer` | |
 | 9. Plugins e automação | Execução dos plugins em Python que já existem | `PluginRunner`, `EmbedPython`, `AutomateEditor` | |
@@ -46,8 +46,8 @@ sai do C++ quando a etapa 10 fecha.
 - Excluir um arquivo tira o que o OPF, os marcos de navegação e o sumário dizem
   dele. Os outros links ficam, e a pergunta mostra em que arquivos.
 - Links escritos dentro de scripts não são corrigidos.
-- Um capítulo adicionado entra como está, mesmo com erros no XHTML; o reparo chega
-  com a etapa 6.
+- Um capítulo adicionado entra como está, mesmo com erros no XHTML; repará-lo é um
+  comando à parte.
 - Faltam renomear com expressão regular, salvar um arquivo à parte, abrir com outro
   programa e os modelos próprios de arquivo em branco.
 
@@ -57,7 +57,7 @@ sai do C++ quando a etapa 10 fecha.
   não pode ser desfeito, com a mesma consequência da etapa 3 para o que foi
   digitado antes.
 - Um capítulo com erro no código não é dividido nem juntado, e o programa diz qual
-  é. O reparo chega com a etapa 6.
+  é. Antes é preciso reparar o capítulo, em *Ferramentas*.
 - Ao juntar, vale o começo do primeiro capítulo: os estilos que só os outros usavam
   deixam de valer, como no Sigil.
 - Os elementos `<link>` e os grupos dos metadados ficam no livro, mas o editor de
@@ -86,3 +86,23 @@ sai do C++ quando a etapa 10 fecha.
   parecidas com as do programa ou com as de uma fonte de xadrez instalada que tenha
   perfil. Nas casas hachuradas, linhas na vertical ou na horizontal às vezes confundem
   o recorte; as inclinadas, não. Os avisos da leitura continuam em inglês.
+
+## Limites da etapa 6
+
+- O Sigil pergunta se deve reparar os capítulos com erro ao abrir e ao salvar. O
+  programa novo não pergunta nem muda nada sozinho: a linha de estado diz quantos
+  são, e o reparo é um comando.
+- O reparo é sempre do livro inteiro, e pode ser desfeito em cada capítulo. Falta
+  reparar só o capítulo aberto.
+- O reparo tira a tag `meta` que diz a codificação, porque a primeira linha do
+  arquivo já a diz.
+- Reformatar as folhas de estilo ainda não existe.
+- A verificação diz só o primeiro erro de cada capítulo, como no Sigil. O motivo que
+  vem do leitor de XML está em inglês.
+- Não vem dicionário de português com o programa, nem com o Sigil. *Adicionar
+  dicionário...* aceita um `.dic` com o `.aff` ao lado ou uma extensão `.oxt` do
+  LibreOffice. Sem dicionário, nenhuma palavra do idioma conta como errada, e o
+  editor de ortografia diz quais idiomas não têm.
+- As palavras ensinadas são as mesmas do Sigil e valem para todos os idiomas. Há uma
+  lista só, a `default`.
+- A palavra é lida entre uma tag e outra: `ca<b>va</b>lo` são três.

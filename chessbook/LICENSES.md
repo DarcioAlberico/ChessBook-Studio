@@ -95,6 +95,8 @@ estão travadas em [studio/Cargo.lock](studio/Cargo.lock).
 | `tiny-skia` | 0.12.0 | BSD-3-Clause |
 | `fontdb` | 0.24.0 | MIT |
 | `encoding_rs` | 0.8.44 | (Apache-2.0 ou MIT) e BSD-3-Clause |
+| `html5ever`, `markup5ever` | 0.40.1, 0.40.0 | MIT ou Apache-2.0 |
+| `spellbook` | 0.4.2 | MPL-2.0 |
 | `roxmltree` | 0.21.3 | MIT ou Apache-2.0 |
 | `sys-locale` | 0.3.2 | MIT ou Apache-2.0 |
 | `time` | 0.3.55 | MIT ou Apache-2.0 |
@@ -103,6 +105,12 @@ estão travadas em [studio/Cargo.lock](studio/Cargo.lock).
 
 As dependências delas, na compilação para Windows, usam licenças permissivas
 compatíveis com a GPLv3 (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0).
+A `spellbook` é a exceção: a MPL-2.0 vale por arquivo e também é compatível com a
+GPLv3. O código dela é usado sem mudanças.
+
+Os dicionários de alemão, espanhol, francês e inglês que já vêm com o Sigil entram
+dentro do programa. As licenças deles (GPL, LGPL e MPL, conforme o idioma) estão em
+[About.txt](../src/Resource_Files/dictionaries/About.txt).
 
 ### Fontes
 
