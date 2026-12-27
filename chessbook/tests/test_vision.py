@@ -14,6 +14,7 @@ import json
 import chess
 import numpy as np
 import pytest
+from chessbook.tools.vision_benchmark import render_hatched
 from PIL import Image, ImageFilter
 
 from sigil_chess import bridge
@@ -45,6 +46,7 @@ except ImportError:  # pragma: no cover - environment dependent
 needs_cairo = pytest.mark.skipif(not HAS_CAIRO, reason="cairosvg is not installed")
 
 MIDGAME = "r1bq1rk1/pp2ppbp/3p1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 0 9"
+ITALIAN = "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 1"
 ENDGAME = "8/8/8/4k3/8/8/4P3/4K3 w - - 0 1"
 EMPTY = "8/8/8/8/8/8/8/8 w - - 0 1"
 
@@ -318,6 +320,40 @@ def decorated(fen: str, size: int = 460, **options) -> Image.Image:
 def test_a_decorated_diagram_is_still_read_exactly(options):
     detection = detect_fen(decorated(MIDGAME, **options))
     assert detection.placement == placement_of(MIDGAME)
+
+
+HATCHED = [
+    ({}, 360),
+    ({"is_framed": False, "coordinates": False}, 300),
+    ({"orientation": "black"}, 420),
+    ({"slope": (1.0, -1.0), "lines": 5.0}, 480),
+    ({"slope": (2.0, 1.0), "lines": 6.0}, 400),
+    ({"is_continuous": True, "lines": 6.3}, 440),
+]
+
+
+@needs_cairo
+@pytest.mark.parametrize(("options", "size"), HATCHED)
+@pytest.mark.parametrize("fen", [STARTING_FEN, MIDGAME, ENDGAME])
+def test_a_board_with_hatched_squares_is_read_exactly(fen, options, size):
+    detection = detect_fen(render_hatched(fen, size, **options))
+    assert detection.placement == placement_of(fen)
+    assert detection.orientation == options.get("orientation", "white")
+
+
+@needs_cairo
+def test_hatching_leaves_nothing_to_review_on_empty_squares():
+    board = chess.Board(MIDGAME)
+    uncertain = detect_fen(render_hatched(MIDGAME, 480)).uncertain_squares
+    assert all(board.piece_at(chess.parse_square(name)) for name in uncertain)
+
+
+@needs_cairo
+@pytest.mark.parametrize("options", [{}, {"coordinates": True}, {"border": "thin"}])
+@pytest.mark.parametrize("size", [312, 480, 488, 504])
+def test_a_pawn_in_thin_lines_is_not_lost_between_two_pixels(size, options):
+    # A crop is only good to a pixel, and the pawn on g2 used to vanish for it.
+    assert detect_fen(decorated(ITALIAN, size, **options)).placement == placement_of(ITALIAN)
 
 
 @needs_cairo

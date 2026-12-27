@@ -82,5 +82,7 @@ sai do C++ quando a etapa 10 fecha.
   comando do Sigil que apaga as imagens sem uso.
 - Uma fonte de xadrez que não está instalada aparece na lista sem amostra.
 - Cada programa aberto usa um motor de cada vez.
-- A leitura de diagramas é a do núcleo, com os mesmos limites: tabuleiros de casas
-  hachuradas ainda não são lidos, e os avisos dela continuam em inglês.
+- A leitura de diagramas é a do núcleo, com os mesmos limites: as peças precisam ser
+  parecidas com as do programa ou com as de uma fonte de xadrez instalada que tenha
+  perfil. Nas casas hachuradas, linhas na vertical ou na horizontal às vezes confundem
+  o recorte; as inclinadas, não. Os avisos da leitura continuam em inglês.

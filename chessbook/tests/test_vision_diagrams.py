@@ -1,9 +1,9 @@
 """Reading diagrams that are kept as pictures.
 
 The other vision tests draw their diagrams with cairo and are skipped where it
-is missing, which is most of the build machines. These two are ready drawn, so
-that every platform reads a board. The labels are in DejaVu Serif, the face
-Linux draws them in.
+is missing, which is most of the build machines. These are ready drawn, so that
+every platform reads a board. The labels are in DejaVu Serif, the face Linux
+draws them in.
 """
 
 from __future__ import annotations
@@ -35,6 +35,16 @@ def test_the_position_and_the_side_at_the_bottom_are_read(facing):
     assert detection.orientation == facing
     assert detection.orientation_source == "coordinates"
     assert chess.Board(detection.fen).is_valid()
+
+
+@pytest.mark.parametrize("facing", ["white", "black"])
+def test_a_hatched_board_in_a_double_frame_is_read(facing):
+    detection = detect_fen(str(DIAGRAMS / f"hatched_{facing}.png"))
+    assert detection.placement == placement_of(MIDGAME)
+    assert detection.orientation == facing
+    assert detection.orientation_source == "coordinates"
+    board = chess.Board(MIDGAME)
+    assert all(board.piece_at(chess.parse_square(name)) for name in detection.uncertain_squares)
 
 
 def test_a_reading_serialises_for_the_interface():

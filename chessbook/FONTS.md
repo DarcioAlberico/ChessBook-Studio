@@ -113,12 +113,15 @@ Chess Millennia-L, Chess Motif, Chess Merida.
 
 Each carries two frame weights (`thick` and `thin`).
 
+**Chess Alpha** has a map of its own, which `derive_font_profile.py` tries on the
+fonts that do not follow the convention, and a profile since 2026-12-26. Its
+frame weights are the same two.
+
 **Fonts that need their own map**, confirmed both by the structural test and by
 rendering the opening position:
 
 | Font | What it is |
 |---|---|
-| Chess Alpha | Its own encoding. Board renders, frame does not. |
 | Fritz, FigurineCB TimeSP | ChessBase's own scheme. Renders as literal text. |
 | OpenChessFont | Piece glyphs only — a figurine font, not a diagram font. |
 | Chess SSi/SSK/TFB, Seeder Chess, X-prefixed fonts | No shaded dark square, so no diagram. |

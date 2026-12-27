@@ -26,6 +26,14 @@
 - Leitura de diagramas: as coordenadas ao lado do tabuleiro são reconhecidas
   também quando a fonte delas não está instalada, e no Linux, onde o programa não
   achava as fontes. Antes, o lado que fica embaixo era deduzido pelas peças.
+- Leitura de diagramas: tabuleiros com as casas escuras hachuradas são lidos, com
+  moldura e coordenadas ou sem elas. Antes, todas as casas vinham vazias.
+- Leitura de diagramas: uma peça de traço fino não some mais quando o recorte do
+  tabuleiro cai entre dois pixels. Era o caso do peão branco em casa clara.
+- Leitura de diagramas: um rei em xeque diz de quem é a vez. Antes, a posição era
+  dada como ilegal, e uma peça lida certa podia ser trocada para corrigi-la.
+- A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
+  nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
 ### Interface nova em Rust (cinco primeiras etapas)
 

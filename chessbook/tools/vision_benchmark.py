@@ -103,7 +103,7 @@ def sample_positions(count: int, seed: int = 11) -> list[str]:
     return found[:count]
 
 
-def render_vector(fen: str, size: int, **options) -> Image.Image:
+def render_vector(fen: str, size: int, mode: str = "L", **options) -> Image.Image:
     settings = {"border": "none", "side_to_move": "none"}
     settings.update(options)
     svg = render_svg(fen, RenderOptions(**settings)).svg
@@ -115,7 +115,7 @@ def render_vector(fen: str, size: int, **options) -> Image.Image:
         # stretch it into something no book contains.
         background_color="white",
     )
-    return Image.open(io.BytesIO(png)).convert("L")
+    return Image.open(io.BytesIO(png)).convert(mode)
 
 
 #: How a printed diagram is actually dressed. Every one of these read as zero
@@ -136,6 +136,70 @@ DECORATIONS = (
 #: Whole diagrams that must come back exactly right. These are clean
 #: renderings, so anything short of all of them is a geometry bug.
 DECORATION_TARGET = 0.95
+
+
+#: Colours no diagram uses, so that the dark squares can be told from the rest.
+KEY = "#00FF00"
+
+
+def render_hatched(
+    fen: str,
+    size: int,
+    *,
+    slope: tuple[float, float] = (1.0, 1.0),
+    lines: float = 7.0,
+    is_continuous: bool = False,
+    is_framed: bool = True,
+    **options,
+) -> Image.Image:
+    """A diagram whose dark squares are drawn with lines on white paper.
+
+    `lines` is how many of them cross a square, going the way `slope` says. They
+    start again in every square, as in a chess font, or run on across the whole
+    board, as a drawing program does it. The frame is a thin line and a thick
+    one, both of them outside the squares.
+    """
+    import numpy as np
+
+    settings = {"light": "#FFFFFF", "dark": KEY, "coordinates": True}
+    settings.update(options)
+    # Room for the frame on the sides that have no coordinates.
+    drawn = render_vector(fen, size - size // 40, mode="RGB", **settings)
+    picture = Image.new("RGB", (size, size), "white")
+    picture.paste(drawn, (0, size - drawn.height))
+    red, green, blue = np.moveaxis(np.asarray(picture, dtype=float), 2, 0)
+    # Where a piece meets its square a pixel holds a share of each.
+    share = (green - np.maximum(red, blue)) / 255
+    rows, columns = np.nonzero(share > 0.5)
+    (top, left), (bottom, right) = (rows.min(), columns.min()), (rows.max(), columns.max())
+    square = (bottom - top + 1) / 8, (right - left + 1) / 8
+
+    fine = 4  # drawn larger and averaged, so that the lines have soft edges
+    y, x = np.mgrid[0:picture.height * fine, 0:picture.width * fine] / fine
+    y, x = (y - top) / square[0], (x - left) / square[1]
+    if not is_continuous:
+        y, x = y % 1, x % 1
+    length = (slope[0] ** 2 + slope[1] ** 2) ** 0.5
+    is_paper = ((x * slope[0] + y * slope[1]) / length * lines) % 1 > 0.33
+    paper = is_paper.reshape(picture.height, fine, picture.width, fine).mean(axis=(1, 3)) * 255
+
+    level = np.where(share > 0, np.maximum(red, blue) + share * paper, red)
+    hatched = Image.fromarray(np.clip(level, 0, 255).astype("uint8"))
+    if is_framed:
+        draw = ImageDraw.Draw(hatched)
+        thick = max(1, size // 200)
+        for away, width in ((1, 1), (2 + 2 * thick, thick)):
+            draw.rectangle((left - away, top - away, right + away, bottom + away), None, 0, width)
+    return hatched
+
+
+#: Hatching as it is found in print: a font's, a drawing program's, and lines
+#: the other way.
+HATCHINGS = (
+    ("hatched squares", {}),
+    ("hatched, continuous", {"is_continuous": True, "lines": 6.3}),
+    ("hatched, falling", {"slope": (1.0, -1.0), "lines": 5.0}),
+)
 
 
 def render_with_font(fen: str, size: int, profile_id: str) -> Image.Image | None:
@@ -256,10 +320,12 @@ def run(positions: list[str], verbose: bool) -> int:
     print()
     print(f"{'printed as':22s} {'per board':>23s} {'target':>8s}")
     print("-" * 68)
-    for label, options in DECORATIONS:
+    printed = [(render_vector, *found) for found in DECORATIONS]
+    printed += [(render_hatched, *found) for found in HATCHINGS]
+    for render, label, options in printed:
         right = 0
         for fen in positions:
-            detected = detect_fen(render_vector(fen, 460, **options))
+            detected = detect_fen(render(fen, 460, **options))
             right += placement_of(fen) == detected.placement
         rate = right / len(positions)
         ok = "ok " if rate >= DECORATION_TARGET else "MISS"
@@ -268,7 +334,7 @@ def run(positions: list[str], verbose: bool) -> int:
 
     # Font-rendered diagrams are the other half of the printed world.
     print()
-    for profile_id in ("chessmerida", "chess-cases", "chess-leipzig"):
+    for profile_id in ("chessalpha", "chessmerida", "chess-cases", "chess-leipzig"):
         tally = Tally()
         for fen in positions:
             image = render_with_font(fen, 400, profile_id)

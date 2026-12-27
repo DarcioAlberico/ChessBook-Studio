@@ -10,12 +10,13 @@
 //! Only the placement of the pieces is in a picture. The other fields are
 //! guesses and are listed as such: see chessbook/SPEC.md section 6.3.
 
-use super::array::{Grey, View, dot, mean, median};
+use super::array::{Grey, View, dot, mean, median, quantile};
 use super::caption::side_to_move;
+use super::hatching::{SOFT, grain, is_hatched, softened, without_hatching};
 pub use super::locate::BoardBox;
 use super::locate::{cells, chequered, corner_shade, locate_board};
 use super::orient::{Grid, Source, detect_orientation, facing};
-use super::templates::{CLASSES, TemplateSet, fit_cell, normalised, trim_cell};
+use super::templates::{CELL, CLASSES, TemplateSet, fit_cell, normalised, trim_cell};
 use crate::board::Color;
 use crate::core::fen::{Fields, fen_from_placement, infer_castling_from_placement, validate_fen};
 use crate::json::{Value, json};
@@ -32,6 +33,14 @@ const INK_DISPERSION: f64 = 4.0;
 /// all. On the degraded corpus the worst real piece scores 0.72 and the best
 /// phantom 0.66; at 0.80 real pieces go missing. Move it only on a measurement.
 const MINIMUM_FIT: f64 = 0.70;
+
+/// How many of the quietest dark squares are taken for empty ones.
+const SURELY_EMPTY: usize = 4;
+
+/// What taking the hatching off may leave on an empty square, as a share of the
+/// way from ink to paper. Nearly all traces are below it. From 0.09 on, white
+/// pawns in the thinnest lines go missing.
+const TRACES: f64 = 0.07;
 
 /// What was read from one square.
 ///
@@ -203,6 +212,7 @@ pub fn detect_fen(
         result.side_to_move_source = Source::Caption;
         result.side_to_move_evidence = found.evidence;
     } else {
+        result.side_to_move = legal_turn(&result.placement).unwrap_or(Color::White);
         result.inferred_fields.push("side_to_move");
     }
     result.castling = infer_castling_from_placement(&result.placement);
@@ -242,20 +252,71 @@ fn classify_board(
     sets: &[TemplateSet],
 ) -> Option<(Vec<SquareReading>, String, f64)> {
     let shades = shade_map(cells);
-    let occupied = occupancy(cells, &shades);
+    let cleaned = without_lines(cells, &shades);
+    let traces = if cleaned.is_some() { TRACES * ink_to_paper(cells) } else { 0.0 };
+    let occupied = occupancy(cleaned.as_deref().unwrap_or(cells), &shades, traces);
+    let as_drawn = best_set(cells, &shades, &occupied, sets)?;
+    let (cells, backgrounds, best) = match &cleaned {
+        None => (cells, shades.clone(), as_drawn),
+        Some(cleaned) => {
+            // Without its hatching a dark square is as white as a light one.
+            // But a chess font has hatching of its own, and with that in its
+            // templates the cells as they were may fit better.
+            let white = vec![true; shades.len()];
+            let best = best_set(cleaned, &white, &occupied, sets)?;
+            if best.2 > as_drawn.2 {
+                (cleaned.as_slice(), white, best)
+            } else {
+                (cells, shades.clone(), as_drawn)
+            }
+        }
+    };
+    let (mut readings, set, score) = best;
+    drop_unmatched(&mut readings, cells, &backgrounds, set);
+    for (reading, is_light) in readings.iter_mut().zip(shades) {
+        reading.is_light = is_light;
+    }
+    Some((readings, set.identifier.clone(), score))
+}
+
+/// The cells of a board with hatched dark squares, as they would be on white
+/// paper. `None` for any other board.
+fn without_lines(cells: &[Grey], shades: &[bool]) -> Option<Vec<Grey>> {
+    let soft: Vec<Grey> = cells.iter().map(|cell| softened(cell, SOFT)).collect();
+    if !is_hatched(cells, &soft, shades) {
+        return None;
+    }
+    // The lines may lie in another place in each square, so the empty ones are
+    // told by their grain.
+    let dark: Vec<usize> = (0..cells.len()).filter(|&index| !shades[index]).collect();
+    let grain: Vec<Grey> = dark.iter().map(|&index| grain(&cells[index], &soft[index])).collect();
+    let stack: Vec<&[f64]> = grain.iter().map(|cell| cell.data.as_slice()).collect();
+    let distances = distances(&stack, &empty_square(&stack));
+    let mut order: Vec<usize> = (0..dark.len()).collect();
+    order.sort_by(|&a, &b| distances[a].total_cmp(&distances[b]));
+    let empty: Vec<usize> = order.into_iter().take(SURELY_EMPTY).map(|place| dark[place]).collect();
+    // They are compared a little softened, or a thin outline that lies a pixel
+    // beside its template looks more like a filled piece.
+    let cleaned = without_hatching(cells, shades, &empty);
+    Some(cleaned.iter().map(|cell| softened(cell, 1.0)).collect())
+}
+
+/// The set that explains the cells best, what it reads and its mean fit.
+/// `backgrounds` says which cells stand on a light ground.
+fn best_set<'a>(
+    cells: &[Grey],
+    backgrounds: &[bool],
+    occupied: &[bool],
+    sets: &'a [TemplateSet],
+) -> Option<(Vec<SquareReading>, &'a TemplateSet, f64)> {
     let normalised: Vec<Vec<f64>> = cells.iter().map(|cell| normalised(&cell.data)).collect();
     let mut best: Option<(Vec<SquareReading>, &TemplateSet, f64)> = None;
     for set in sets.iter().filter(|set| set.is_complete()) {
         let readings: Vec<SquareReading> = (0..cells.len())
             .map(|index| match occupied[index] {
-                true => classify_cell(&normalised[index], shades[index], set),
+                true => classify_cell(&normalised[index], backgrounds[index], set),
                 // The board itself said so, whatever the style.
-                false => SquareReading {
-                    is_light: shades[index],
-                    confidence: 1.0,
-                    fit: 1.0,
-                    ..SquareReading::default()
-                },
+                false => SquareReading { confidence: 1.0, fit: 1.0, ..SquareReading::default() },
             })
             .collect();
         let score = readings.iter().fold(0.0, |total, reading| total + reading.fit) / 64.0;
@@ -263,9 +324,7 @@ fn classify_board(
             best = Some((readings, set, score));
         }
     }
-    let (mut readings, set, score) = best?;
-    drop_unmatched(&mut readings);
-    Some((readings, set.identifier.clone(), score))
+    best
 }
 
 /// Which squares are light. The two groups of the chequer pattern are compared
@@ -278,13 +337,20 @@ fn shade_map(cells: &[Grey]) -> Vec<bool> {
     (0..cells.len()).map(|index| (index / 8 + index % 8) % 2 == light_group).collect()
 }
 
+/// The levels between ink and paper, on a board that has enough of both.
+fn ink_to_paper(cells: &[Grey]) -> f64 {
+    let mut levels: Vec<f64> = cells.iter().flat_map(|cell| cell.data.iter().copied()).collect();
+    quantile(&mut levels, 0.95) - quantile(&mut levels, 0.05)
+}
+
 /// Which squares hold something, before asking what.
 ///
 /// Correlation cannot settle it: a blank square is flat and correlates with
 /// nothing, so noise makes a piece of it. But half the squares are empty and
 /// alike, so the pixelwise median of one shade's squares is an empty square of
-/// that shade, whatever the style, the hatching or the quality of the scan.
-fn occupancy(cells: &[Grey], shades: &[bool]) -> Vec<bool> {
+/// that shade, whatever the style, the hatching or the quality of the scan. A
+/// square no further than `traces` from it is empty too.
+fn occupancy(cells: &[Grey], shades: &[bool], traces: f64) -> Vec<bool> {
     let mut occupied = vec![false; cells.len()];
     for shade in [true, false] {
         let places: Vec<usize> = (0..cells.len()).filter(|&index| shades[index] == shade).collect();
@@ -293,7 +359,7 @@ fn occupancy(cells: &[Grey], shades: &[bool]) -> Vec<bool> {
         }
         let stack: Vec<&[f64]> = places.iter().map(|&index| cells[index].data.as_slice()).collect();
         let distances = distances(&stack, &empty_square(&stack));
-        let threshold = ink_threshold(&distances);
+        let threshold = ink_threshold(&distances).max(traces);
         for (place, distance) in places.into_iter().zip(distances) {
             occupied[place] = distance > threshold;
         }
@@ -385,15 +451,39 @@ fn classify_cell(cell: &[f64], is_light: bool, set: &TemplateSet) -> SquareReadi
 /// Compression noise on a dark square may carry as much ink as a piece and get
 /// the name of whichever it resembles least badly. Only once the style is known
 /// is there something to compare it with. This demotes and never promotes.
-fn drop_unmatched(readings: &mut [SquareReading]) {
-    for reading in readings {
+///
+/// A cut is only good to a pixel, and a piece drawn in thin lines loses its fit
+/// for less, so such a square is first compared again from a little beside it.
+fn drop_unmatched(
+    readings: &mut [SquareReading],
+    cells: &[Grey],
+    backgrounds: &[bool],
+    set: &TemplateSet,
+) {
+    for (index, reading) in readings.iter_mut().enumerate() {
         if reading.piece.is_some() && reading.fit < MINIMUM_FIT {
+            let moved = (0..9)
+                .map(|place| nudged(&cells[index], place / 3, place % 3))
+                .map(|cell| classify_cell(&normalised(&cell.data), backgrounds[index], set))
+                .max_by(|a, b| a.fit.total_cmp(&b.fit));
+            if let Some(moved) = moved.filter(|moved| moved.fit >= MINIMUM_FIT) {
+                *reading = moved;
+                continue;
+            }
             reading.piece = None;
             reading.runner_up = None;
             // It was ink of some kind, so the reviewer gets to see it.
             reading.confidence = reading.confidence.min(CONFIDENT - 0.01);
         }
     }
+}
+
+/// A cell moved a pixel up or left at 0, down or right at 2, and not at 1. The
+/// pixels at the edge stand in for those beyond.
+fn nudged(cell: &Grey, down: usize, across: usize) -> Grey {
+    let from = |place: usize, by: usize| (place + 1).saturating_sub(by).min(CELL - 1);
+    let place = |index: usize| from(index / CELL, down) * CELL + from(index % CELL, across);
+    Grey::new(CELL, CELL, (0..CELL * CELL).map(|index| cell.data[place(index)]).collect())
 }
 
 /// File and rank, from zero, of the square at this place on the screen.
@@ -426,8 +516,19 @@ fn to_placement(readings: &[SquareReading], bottom: Color) -> String {
     ranks.join("/")
 }
 
+/// The side that may be to move, White if both. `None` when the position is
+/// legal with neither.
+///
+/// The picture does not say whose turn it is, and a king in check does.
+fn legal_turn(placement: &str) -> Option<Color> {
+    [(Color::White, "w"), (Color::Black, "b")].into_iter().find_map(|(side, turn)| {
+        let fen = fen_from_placement(placement, Fields { turn, ..Fields::default() }).ok()?;
+        validate_fen(&fen, None).ok().then_some(side)
+    })
+}
+
 fn is_legal(placement: &str) -> bool {
-    fen_from_placement(placement, Fields::default()).is_ok_and(|fen| validate_fen(&fen, None).ok())
+    legal_turn(placement).is_some()
 }
 
 /// Makes an illegal position legal by revisiting the least confident squares.
@@ -509,6 +610,31 @@ mod tests {
         assert_eq!(result.orientation_source, Source::Pieces);
         assert_eq!(result.squares[0].square, "a8");
         assert!(!result.inferred_fields.contains(&"side_to_move"));
+    }
+
+    #[test]
+    fn a_piece_a_pixel_out_of_place_is_still_read() {
+        let set = &load_sets()[0];
+        let class = CLASSES.iter().position(|class| *class == Some('P')).unwrap();
+        let cell = set.cell(class, true).unwrap().iter().map(|level| 128.0 + 1000.0 * level);
+        let cell = nudged(&Grey::new(CELL, CELL, cell.collect()), 2, 2);
+        let mut readings = [classify_cell(&normalised(&cell.data), true, set)];
+        assert!(readings[0].fit < MINIMUM_FIT);
+        drop_unmatched(&mut readings, &[cell], &[true], set);
+        assert_eq!(readings[0].piece, Some('P'));
+        assert!(readings[0].fit > 0.9);
+    }
+
+    #[test]
+    fn a_king_in_check_says_whose_turn_it_is() {
+        let placement = "4k3/8/8/8/8/8/4Q3/4K3";
+        assert_eq!(legal_turn(placement), Some(Color::Black));
+        assert_eq!(legal_turn("4k3/8/8/8/8/8/8/4K3"), Some(Color::White));
+        assert_eq!(legal_turn("8/8/8/8/8/8/8/4K3"), None);
+        let hints = Hints { orientation: Some(Color::White), caption: "" };
+        let result = detect_fen(drawn(placement).view(), hints, load_sets(), true);
+        assert_eq!(result.fen(), format!("{placement} b - - 0 1"));
+        assert!(result.repaired.is_empty() && result.inferred_fields.contains(&"side_to_move"));
     }
 
     #[test]

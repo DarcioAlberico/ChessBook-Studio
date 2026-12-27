@@ -29,9 +29,9 @@ encoding guarantees, none of which need a second font:
 * black pieces carry more ink than white ones, being filled rather than drawn;
 * the twelve light-square glyphs are mutually distinct.
 
-A font that passes all four follows the convention. One that does not needs its
-own map -- Chess Alpha and ChessBase's Fritz both fail here, and both were
-confirmed by eye to use a different scheme.
+A font that passes all four follows the convention. One that does not is tried
+with the map of Chess Alpha, which was read off its glyphs by eye and has to pass
+the same four tests. ChessBase's Fritz fails with both and needs its own map.
 
 Copyright (C) 2026 ChessBook Studio contributors.
 Licensed under the GNU General Public License v3 or later.
@@ -72,6 +72,14 @@ MARROQUIN = {
              "p": "O", "n": "M", "b": "V", "r": "T", "q": "W", "k": "L"},
 }
 
+#: Chess Alpha keeps white knights at H, and gives N to the black bishop.
+ALPHA = {
+    "light": {"P": "p", "N": "h", "B": "b", "R": "r", "Q": "q", "K": "k",
+              "p": "o", "n": "j", "b": "n", "r": "t", "q": "w", "k": "l"},
+    "dark": {"P": "P", "N": "H", "B": "B", "R": "R", "Q": "Q", "K": "K",
+             "p": "O", "n": "J", "b": "N", "r": "T", "q": "W", "k": "L"},
+}
+
 RENDER_SIZE = 72
 MATCH_SIZE = 48
 
@@ -99,7 +107,7 @@ class Derivation:
 
     @property
     def conforms(self) -> bool:
-        """True when the font can be shipped with the shared Marroquin map.
+        """True when the font can be shipped with one of the known maps.
 
         Everything must hold: a font that shades only some of its dark squares
         would produce a board with holes in it, which is worse than refusing.
@@ -219,16 +227,18 @@ def cosine(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / denominator) if denominator else 0.0
 
 
-def check_convention(cells: dict[str, np.ndarray]) -> tuple[dict[str, float], list[str]]:
-    """Score how well a font follows the Marroquin encoding.
+def check_convention(
+    cells: dict[str, np.ndarray], squares: dict[str, dict[str, str]]
+) -> tuple[dict[str, float], list[str]]:
+    """Score how well a font follows an encoding.
 
     Each score is the fraction of cases that behaved as the convention requires.
     A conforming font scores 1.0 on all four.
     """
-    light_chars = [MARROQUIN["light"][k] for k in MARROQUIN["light"]]
-    dark_chars = [MARROQUIN["dark"][k] for k in MARROQUIN["dark"]]
-    white_light = [MARROQUIN["light"][k] for k in ("P", "N", "B", "R", "Q", "K")]
-    black_light = [MARROQUIN["light"][k] for k in ("p", "n", "b", "r", "q", "k")]
+    light_chars = [squares["light"][k] for k in squares["light"]]
+    dark_chars = [squares["dark"][k] for k in squares["dark"]]
+    white_light = [squares["light"][k] for k in ("P", "N", "B", "R", "Q", "K")]
+    black_light = [squares["light"][k] for k in ("p", "n", "b", "r", "q", "k")]
 
     present = [c for c in light_chars + dark_chars if cells.get(c) is not None]
     rendered = sum(1 for c in present if cells[c].sum() > 0)
@@ -404,8 +414,14 @@ def derive(path: Path) -> Derivation:
             result.candidates.setdefault(role, []).append((char, cell.mean()))
 
     result.borders = group_border_styles(result.candidates, cells)
-    result.squares = {k: dict(v) for k, v in MARROQUIN.items()}
-    result.scores, result.notes = check_convention(cells)
+    for squares in (MARROQUIN, ALPHA):
+        scores, notes = check_convention(cells, squares)
+        # The convention's own scores are the ones to report when neither fits.
+        if not result.scores or min(scores.values()) >= 0.999:
+            result.squares = {k: dict(v) for k, v in squares.items()}
+            result.scores, result.notes = scores, notes
+        if result.confidence >= 0.999:
+            break
     return result
 
 
@@ -513,7 +529,7 @@ def main() -> int:
             )
             print(f"     wrote {target.relative_to(ROOT)}")
 
-    print(f"\n{conforming} of {len(paths)} font(s) follow the Marroquin convention.")
+    print(f"\n{conforming} of {len(paths)} font(s) follow a known map.")
     return 0
 
 

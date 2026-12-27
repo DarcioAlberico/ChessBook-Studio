@@ -8,6 +8,7 @@ pub mod caption;
 pub mod decode;
 pub mod detect;
 mod glyph;
+mod hatching;
 pub mod locate;
 pub mod orient;
 pub mod raster;

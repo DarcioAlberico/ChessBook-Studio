@@ -38,6 +38,12 @@ impl BoardBox {
 /// Side of the smallest picture that can hold a diagram.
 const SMALLEST: usize = 32;
 
+/// A cut that lines up this well with the squares needs no second opinion.
+const ALIGNED: f64 = 0.5;
+
+/// How often a cut is moved onto the squares, as each time finds them better.
+const MOVES: usize = 6;
+
 const NO_PATTERN: &str = "no chessboard pattern was found in this image";
 
 /// Where the board is, and what is doubtful about it; or why there is none.
@@ -50,6 +56,9 @@ const NO_PATTERN: &str = "no chessboard pattern was found in this image";
 /// whole crops is better on a blurred scan, whose boundaries are too smeared
 /// for a ruler. They are judged on how well the cut lines up with the squares,
 /// because a crop a few pixels out samples the last file from the wrong place.
+///
+/// Hatched squares defeat both: the hatching has more edges than the grid.
+/// When neither cut lines up, the board is looked for by its shades alone.
 pub fn locate_board(grey: View) -> Result<(BoardBox, String), String> {
     if grey.is_empty() {
         return Err("the image is empty".into());
@@ -57,16 +66,18 @@ pub fn locate_board(grey: View) -> Result<(BoardBox, String), String> {
     if grey.height.min(grey.width) < SMALLEST {
         return Err("the image is too small to hold a diagram".into());
     }
-    let crop = search_crops(grey);
-    let Some(ruled) = fit_grid(grey) else {
-        return crop.ok_or_else(|| NO_PATTERN.into());
+    let judged = |(board, note): (BoardBox, String)| (alignment(board.crop(grey)), board, note);
+    let better = |best: (f64, BoardBox, String), other: (f64, BoardBox, String)| {
+        if other.0 > best.0 { other } else { best }
     };
-    Ok(match crop {
-        Some((found, note)) if alignment(found.crop(grey)) > alignment(ruled.crop(grey)) => {
-            (found, note)
-        }
-        _ => (ruled, String::new()),
-    })
+    let ruled = fit_grid(grey).map(|board| (board, String::new()));
+    let found = ruled.into_iter().chain(search_crops(grey)).map(judged).reduce(better);
+    if let Some((_, board, note)) = found.clone().filter(|(aligned, ..)| *aligned >= ALIGNED) {
+        return Ok((board, note));
+    }
+    let shaded = search_shades(grey).map(|board| judged((board, String::new())));
+    let found = found.into_iter().chain(shaded).reduce(better);
+    found.map(|(_, board, note)| (board, note)).ok_or_else(|| NO_PATTERN.into())
 }
 
 /// The sixty-four cells of a board, row 0 at the top.
@@ -171,6 +182,198 @@ fn search_crops(grey: View) -> Option<(BoardBox, String)> {
         )
     };
     Some((board, note))
+}
+
+/// Sums of every rectangle from the top left corner, which give the mean of any
+/// rectangle at once.
+struct Sums {
+    height: usize,
+    stride: usize,
+    sums: Vec<f64>,
+}
+
+impl Sums {
+    fn new(grey: View) -> Sums {
+        let stride = grey.width + 1;
+        let mut sums = vec![0.0; stride];
+        sums.reserve(stride * grey.height);
+        for row in grey.rows() {
+            let above = sums.len() - stride;
+            let mut along = 0.0;
+            sums.push(0.0);
+            for (column, level) in row.iter().enumerate() {
+                along += level;
+                sums.push(sums[above + column + 1] + along);
+            }
+        }
+        Sums { height: grey.height, stride, sums }
+    }
+
+    fn mean(&self, top: usize, left: usize, height: usize, width: usize) -> f64 {
+        let at = |row: usize, column: usize| self.sums[row * self.stride + column];
+        let (bottom, right) = (top + height, left + width);
+        let sum = at(bottom, right) - at(top, right) - at(bottom, left) + at(top, left);
+        sum / (height * width) as f64
+    }
+}
+
+/// Finds the board by its shades: the cut that divides the picture best into
+/// squares of two shades.
+///
+/// It looks at means over the corners of squares and never at edges, so it does
+/// not matter whether a dark square is grey, hatched or dotted.
+fn search_shades(grey: View) -> Option<BoardBox> {
+    let region = content_box(grey).unwrap_or_else(|| BoardBox::whole(grey));
+    let largest = region.height.min(region.width);
+    if largest < SMALLEST {
+        return None;
+    }
+    let sums = Sums::new(region.crop(grey));
+    let mut best: Option<(BoardBox, f64)> = None;
+    let mut side = largest;
+    while side >= SMALLEST.max(largest * 2 / 5) {
+        let (top, left) = widest_separation(&sums, side);
+        let found =
+            BoardBox { top: region.top + top, left: region.left + left, height: side, width: side };
+        let found = settle(grey, found);
+        let score = contrast(found.crop(grey));
+        if score > best.map_or(0.0, |(_, highest)| highest) {
+            best = Some((found, score));
+        }
+        side -= (side / 32).max(1);
+    }
+    let (found, score) = best?;
+    // A cut that is out by whole squares lines up just as well.
+    let by_squares = |start: usize, size: usize, all: usize| {
+        let starts = (0..5).filter_map(move |step| (start + step * size / 8).checked_sub(size / 4));
+        starts.filter(move |start| start + size <= all)
+    };
+    let columns: Vec<usize> = by_squares(found.left, found.width, grey.width).collect();
+    let (found, _) = by_squares(found.top, found.height, grey.height)
+        .flat_map(|top| columns.iter().map(move |&left| BoardBox { top, left, ..found }))
+        .map(|cut| (cut, contrast(cut.crop(grey))))
+        .fold((found, score), |best, cut| if cut.1 > best.1 { cut } else { best });
+    Some(settle(grey, found))
+}
+
+/// Brings a cut that is nearly in place onto the squares.
+fn settle(grey: View, mut board: BoardBox) -> BoardBox {
+    for _ in 0..MOVES {
+        let moved = line_up(grey, board);
+        if moved == board {
+            break;
+        }
+        board = moved;
+    }
+    board
+}
+
+/// How far apart the two colours of a cut are, less the scatter within each. A
+/// cut of the wrong size may have its colours far apart where pieces help, but
+/// its squares do not agree among themselves.
+fn contrast(board: View) -> f64 {
+    let shades: Vec<f64> = cells(board).map(corner_shade).collect();
+    let [a, b] = chequered(&shades);
+    (mean(&a) - mean(&b)).abs() - deviation(&a) - deviation(&b)
+}
+
+/// The top and left where a board of this side has its two colours furthest
+/// apart, to an eighth of a square.
+///
+/// The colours alternate along both axes, so the signed sum over a board is one
+/// along the rows and then one of those down the columns.
+fn widest_separation(sums: &Sums, side: usize) -> (usize, usize) {
+    let (patch, step) = ((side / 48).max(1), (side / 64).max(1));
+    // Both ends of each of the eight squares.
+    let marks: [(usize, f64); 16] = std::array::from_fn(|mark| {
+        let square = mark / 2;
+        let sign = if square % 2 == 0 { 1.0 } else { -1.0 };
+        let place = if mark % 2 == 0 { square * side / 8 } else { (square + 1) * side / 8 - patch };
+        (place, sign)
+    });
+    let signed = |level: &dyn Fn(usize) -> f64| -> f64 {
+        marks.iter().map(|(mark, sign)| sign * level(*mark)).sum()
+    };
+    let columns = (sums.stride - 1 - side) / step + 1;
+    let mut along = Vec::with_capacity((sums.height - patch + 1) * columns);
+    for y in 0..=sums.height - patch {
+        let row = (0..columns).map(|column| column * step);
+        along.extend(row.map(|left| signed(&|mark| sums.mean(y, left + mark, patch, patch))));
+    }
+    let mut best = ((0, 0), 0.0);
+    for top in (0..=sums.height - side).step_by(step) {
+        for column in 0..columns {
+            let score = signed(&|mark| along[(top + mark) * columns + column]).abs();
+            if score > best.1 {
+                best = ((top, column * step), score);
+            }
+        }
+    }
+    best.0
+}
+
+/// Moves the sides of a board that is nearly in place onto the squares.
+///
+/// Along the board, the ranks added up with alternating signs give one level on
+/// four files and the opposite one on the four between. It changes just where
+/// one square ends and the next begins, and what runs along a whole side, such
+/// as a frame, adds up to nothing.
+fn line_up(grey: View, board: BoardBox) -> BoardBox {
+    let span = |start: usize, size: usize, square: usize| {
+        // The ends of a square are left out, as they may lie on the next one.
+        let (from, to) = (start + square * size / 8, start + (square + 1) * size / 8);
+        let rim = size / 64;
+        from + rim..to - rim
+    };
+    let mut across = vec![0.0; grey.width];
+    let mut down = vec![0.0; grey.height];
+    for square in 0..8 {
+        let sign = if square % 2 == 0 { 1.0 } else { -1.0 };
+        for row in span(board.top, board.height, square) {
+            for (total, level) in across.iter_mut().zip(grey.row(row)) {
+                *total += sign * level;
+            }
+        }
+        let columns = span(board.left, board.width, square);
+        for (total, row) in down.iter_mut().zip(grey.rows()) {
+            *total += sign * sum(&row[columns.clone()]);
+        }
+    }
+    let (left, width) = fit_squares(&across, board.left, board.width);
+    let (top, height) = fit_squares(&down, board.top, board.height);
+    BoardBox { top, left, height, width }
+}
+
+/// The start and size of the eight squares that fit an alternating profile best,
+/// not far from the ones given. At the ends they reach as far as the profile is
+/// at least a quarter as strong as usual.
+fn fit_squares(profile: &[f64], start: usize, size: usize) -> (usize, usize) {
+    let mut sums = vec![0.0];
+    let mut total = 0.0;
+    sums.extend(profile.iter().map(|level| {
+        total += level;
+        total
+    }));
+    let strength = |start: usize, size: usize| {
+        let signed = (0..8).map(|square| {
+            let part = sums[start + (square + 1) * size / 8] - sums[start + square * size / 8];
+            if square % 2 == 0 { part } else { -part }
+        });
+        signed.sum::<f64>().abs()
+    };
+    let usual = strength(start, size) / size as f64;
+    let score = |start: usize, size: usize| strength(start, size) - usual / 4.0 * size as f64;
+    let reach = (size / 32).max(2);
+    let mut best = ((start, size), score(start, size));
+    for size in (size - reach).max(SMALLEST)..=(size + reach).min(profile.len()) {
+        for start in start.saturating_sub(reach)..=(start + reach).min(profile.len() - size) {
+            let score = score(start, size);
+            if score > best.1 {
+                best = ((start, size), score);
+            }
+        }
+    }
+    best.0
 }
 
 /// The bounding box of what differs from the background around the picture.
@@ -358,6 +561,44 @@ mod tests {
             let (found, note) = locate_board(board(30, margin).view()).unwrap();
             let expected = BoardBox { top: margin, left: margin, height: 240, width: 240 };
             assert_eq!((found, note.as_str()), (expected, ""));
+        }
+    }
+
+    /// Squares hatched with lines five pixels apart, inside a double frame and
+    /// under a row of marks like a caption.
+    fn hatched(side: usize, margin: usize) -> Grey {
+        let size = 8 * side + 2 * margin;
+        let level = |index: usize| {
+            let (row, column) = (index / size, index % size);
+            let outside = |place: usize| {
+                let board = margin..margin + 8 * side;
+                if board.contains(&place) {
+                    0
+                } else {
+                    (board.start.saturating_sub(place)).max((place + 1).saturating_sub(board.end))
+                }
+            };
+            let is_ink = match outside(row).max(outside(column)) {
+                0 => {
+                    let is_dark = ((row - margin) / side + (column - margin) / side) % 2 == 1;
+                    is_dark && (row + column) % 5 < 2
+                }
+                2 | 5 | 6 => true,
+                _ => row > margin + 8 * side + 10 && row + 4 < size && column / 6 % 4 == 0,
+            };
+            if is_ink { 0.0 } else { 255.0 }
+        };
+        Grey::new(size, size, (0..size * size).map(level).collect())
+    }
+
+    #[test]
+    fn a_hatched_board_is_found_inside_its_frame() {
+        for side in [24, 36, 51] {
+            let (found, note) = locate_board(hatched(side, 32).view()).unwrap();
+            assert_eq!(note, "");
+            let ends = |start: usize, length: usize| [(start, 32), (start + length, 32 + 8 * side)];
+            let edges = [ends(found.top, found.height), ends(found.left, found.width)].concat();
+            assert!(edges.iter().all(|(found, drawn)| found.abs_diff(*drawn) <= 1), "{found:?}");
         }
     }
 
