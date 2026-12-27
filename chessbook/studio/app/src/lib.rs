@@ -4,16 +4,21 @@
 //! Licensed under the GNU General Public License v3 or later.
 
 mod browser;
+mod characters;
 mod chess;
 mod correct;
 mod dialogs;
 mod editor;
 mod find;
+mod format;
 mod highlight;
+mod ini;
 pub mod lang;
 mod open;
+mod outline;
 mod pages;
 mod preview;
+mod saved;
 mod search;
 mod spelling;
 mod tab;
@@ -33,13 +38,15 @@ use studio_book::{Blank, Book, OpenError, Page, SaveError, Word, markup};
 
 use browser::{BOOK, Naming};
 use chess::{Chess, is_pgn};
-use dialogs::Opened;
+use dialogs::{Keeper, Opened, Replacements};
 use editor::{Cursor, Proof};
-use find::{Act, Find, Message, select_all_of};
+use find::{Act, Find, Message, Search, select_all_of};
+use format::Manner;
 use lang::Words;
 use open::{Open, Outcome};
 use pages::Link;
 use preview::{Event, Preview};
+use saved::{Shelf, Shelves};
 use spelling::{Answer, SPELLING, Speller};
 use tools::{TOOLS, Tool};
 
@@ -56,6 +63,8 @@ const INDEX: &str = "index";
 const CHESS: &str = "chess";
 /// And how the spelling is shown.
 const SPELL: &str = "spelling";
+/// And how the text is formatted.
+const FORMAT: &str = "format";
 
 pub struct Studio {
     pub words: Words,
@@ -77,6 +86,13 @@ pub struct Studio {
     index: Vec<Word>,
     chess: Chess,
     speller: Speller,
+    /// The clips and the searches of the user.
+    saved: Shelves,
+    manner: Manner,
+    /// The places to go back to, the last one first to be.
+    origins: Vec<(String, Cursor)>,
+    /// Whether the window of special characters is open.
+    shows_characters: bool,
     /// Whether the list of words has the right ones too.
     shows_every_word: bool,
     /// The line to go to, while the user is asked for it.
@@ -114,6 +130,12 @@ pub enum Ask<'a> {
     Engine,
     /// The words of a dictionary, or a package with some.
     Dictionary,
+    /// Something to put in a chapter, for the book to have too.
+    Media,
+    /// Clips or searches from elsewhere.
+    Entries,
+    /// Where to write some, under this name unless the user says another.
+    SaveEntries(&'static str),
 }
 
 enum Question {
@@ -162,7 +184,9 @@ enum Next {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
-    New { is_epub3: bool },
+    New {
+        is_epub3: bool,
+    },
     Open,
     Save,
     SaveAs,
@@ -181,6 +205,12 @@ enum Command {
     Tool(Tool),
     Chess(chess::Act),
     Spell(spelling::Act),
+    Format(format::Act),
+    /// Shows what replacing everything would do.
+    DryRun,
+    ChooseReplacements,
+    Shelf(Shelf),
+    SaveSearch,
     Mark,
     GoToLine,
 }
@@ -223,7 +253,7 @@ const EDIT: [Entry; 7] = [
     entry("Select All", Command::SelectAll, CTRL, Key::A),
     entry("Delete Line", Command::DeleteLine, CTRL, Key::D),
 ];
-const SEARCH: [Entry; 10] = [
+const SEARCH: [Entry; 14] = [
     entry("Find and Replace...", Command::Find, CTRL, Key::F),
     entry("Find Next", Command::Search(Act::Next), CTRL, Key::G),
     entry("Find Previous", Command::Search(Act::Previous), CTRL_SHIFT, Key::G),
@@ -232,9 +262,17 @@ const SEARCH: [Entry; 10] = [
     entry("Replace/Find Previous", Command::Search(Act::ReplacePrevious), CTRL, Key::OpenBracket),
     entry("Replace All", Command::Search(Act::ReplaceAll), CTRL_ALT, Key::A),
     entry("Count All", Command::Search(Act::Count), CTRL_ALT, Key::N),
+    plain("Dry Run Replace All", Command::DryRun),
+    plain("Filter Replacements", Command::ChooseReplacements),
+    entry("Saved Searches...", Command::Shelf(Shelf::Searches), CTRL_ALT, Key::F),
+    plain("Save Search", Command::SaveSearch),
     entry("Mark Selected Text", Command::Mark, CTRL_SHIFT, Key::M),
     entry("Go To Line...", Command::GoToLine, CTRL, Key::Slash),
 ];
+
+/// What is in no menu of its own here.
+const SHELVES: [Entry; 1] =
+    [entry("Clip Editor...", Command::Shelf(Shelf::Clips), CTRL_ALT, Key::C)];
 
 impl Command {
     /// Whether whatever has the keyboard does it by itself.
@@ -262,6 +300,10 @@ impl Default for Studio {
             index: Vec::new(),
             chess: Chess::default(),
             speller: Speller::default(),
+            saved: Shelves::default(),
+            manner: Manner::default(),
+            origins: Vec::new(),
+            shows_characters: false,
             shows_every_word: false,
             line: None,
             back_to_text: false,
@@ -340,6 +382,29 @@ fn ask(words: &Words, ask: Ask) -> Vec<PathBuf> {
             .pick_file()
             .into_iter()
             .collect(),
+        Ask::Media => dialog
+            .set_title(words.get("Insert File"))
+            .add_filter(words.get("Images"), &["png", "jpg", "jpeg", "gif", "webp", "svg"])
+            .add_filter("Audio", &["mp3", "m4a", "ogg", "opus", "wav"])
+            .add_filter("Video", &["mp4", "m4v", "webm", "ogv"])
+            .pick_file()
+            .into_iter()
+            .collect(),
+        Ask::Entries => dialog
+            .set_title(words.get("Import Entries"))
+            .add_filter("INI, CSV, TXT", &["ini", "csv", "txt"])
+            .pick_file()
+            .into_iter()
+            .collect(),
+        Ask::SaveEntries(name) => dialog
+            .set_title(words.get("Export..."))
+            .add_filter("INI", &["ini"])
+            .add_filter("CSV", &["csv"])
+            .add_filter("TXT", &["txt"])
+            .set_file_name(name)
+            .save_file()
+            .into_iter()
+            .collect(),
         Ask::Engine => {
             let dialog = dialog.set_title(words.get("Choose a UCI engine"));
             let dialog = if cfg!(windows) { dialog.add_filter("EXE", &["exe"]) } else { dialog };
@@ -364,6 +429,8 @@ impl eframe::App for Studio {
         let words = self.index.iter().map(|word| (&word.pattern, &word.entry));
         eframe::set_value(storage, INDEX, &words.collect::<Vec<_>>());
         eframe::set_value(storage, CHESS, &self.chess.kept());
+        let Manner { keeps_attributes, hides_buttons } = self.manner;
+        eframe::set_value(storage, FORMAT, &(keeps_attributes, hides_buttons));
         eframe::set_value(storage, SPELL, &(self.speller.is_shown, self.shows_every_word));
     }
 
@@ -385,6 +452,9 @@ impl Studio {
         self.chess.restore(eframe::get_value(storage, CHESS).unwrap_or_default());
         (self.speller.is_shown, self.shows_every_word) =
             eframe::get_value(storage, SPELL).unwrap_or_default();
+        if let Some((keeps_attributes, hides_buttons)) = eframe::get_value(storage, FORMAT) {
+            self.manner = Manner { keeps_attributes, hides_buttons };
+        }
     }
 
     pub fn book(&self) -> Option<&Book> {
@@ -432,6 +502,7 @@ impl Studio {
         self.preview = Preview::default();
         self.status.clear();
         self.chess.pane.leave();
+        self.origins.clear();
         self.open = Some(Open::new(book, path, self.shelf));
     }
 
@@ -519,6 +590,11 @@ impl Studio {
             Command::Tool(tool) => self.use_tool(ctx, tool),
             Command::Chess(act) => self.do_chess(ctx, act),
             Command::Spell(act) => self.spell(ctx, act),
+            Command::Format(act) => self.format(ctx, act),
+            Command::DryRun => self.show_replacements(false),
+            Command::ChooseReplacements => self.show_replacements(true),
+            Command::Shelf(shelf) => self.show_shelf(shelf, false),
+            Command::SaveSearch => self.show_shelf(Shelf::Searches, true),
             _ => self.edit(ctx, command),
         }
         self.settle(ctx);
@@ -557,29 +633,105 @@ impl Studio {
         self.find.open(editor.map_or("", |editor| editor.selected()));
     }
 
+    /// Shows the clips or the searches, with the present one among them if it is
+    /// to be saved.
+    fn show_shelf(&mut self, shelf: Shelf, with_present: bool) {
+        match self.saved.of(shelf).rows() {
+            Ok(rows) => {
+                let keeper = Keeper::new(shelf, rows.clone(), self.find.search());
+                let name = self.words.get("Unnamed Search");
+                let keeper = if with_present { keeper.with_present(name) } else { keeper };
+                self.dialog = Some(Opened::new(keeper));
+            }
+            Err(problem) => self.question = Some(Question::Notice(problem)),
+        }
+    }
+
+    /// Shows each place that replacing everything would change, to see them or
+    /// to choose which are to be.
+    fn show_replacements(&mut self, is_choice: bool) {
+        if self.find.query.text.is_empty() {
+            return self.open_find();
+        }
+        let Some(open) = &self.open else { return };
+        let Search { query, replacement, scope, wrap } = self.find.search();
+        let changes =
+            query.compile().and_then(|finder| open.changes(&finder, &replacement, scope, wrap));
+        let said = match changes {
+            Ok(changes) if changes.is_empty() => {
+                Message::Note(self.words.get("No matches found").into())
+            }
+            Ok(changes) => {
+                let file = |(path, own): (String, _)| {
+                    let text = open.text(&path).into_owned();
+                    (path, text, own)
+                };
+                let files = changes.into_iter().map(file).collect();
+                self.dialog = Some(Opened::new(Replacements::new(files, is_choice)));
+                return;
+            }
+            Err(problem) => Message::Problem(problem),
+        };
+        self.tell(said);
+    }
+
+    /// Says how a search went, in its panel or in the status line.
+    pub(crate) fn tell(&mut self, message: Message) {
+        if !self.find.shown {
+            let (Message::Note(text) | Message::Problem(text)) = &message;
+            self.status.clone_from(text);
+        }
+        self.find.message = Some(message);
+    }
+
+    pub(crate) fn count_every(&self, search: &Search) -> Result<usize, String> {
+        let Some(open) = &self.open else { return Ok(0) };
+        open.count(&search.query.compile()?, search.scope, search.wrap)
+    }
+
+    pub(crate) fn replace_every(
+        &mut self,
+        ctx: &Context,
+        search: &Search,
+    ) -> Result<usize, String> {
+        let Some(open) = &mut self.open else { return Ok(0) };
+        let Search { query, replacement, scope, wrap } = search;
+        // Nothing is replaced anywhere unless everything can be.
+        let changes = open.changes(&query.compile()?, replacement, *scope, *wrap)?;
+        let count = open.apply(&changes);
+        self.settle(ctx);
+        Ok(count)
+    }
+
     fn search(&mut self, ctx: &Context, act: Act) {
         if self.find.query.text.is_empty() {
             return self.open_find();
         }
-        let Some(open) = &mut self.open else { return };
+        if self.open.is_none() {
+            return;
+        }
         self.find.remember(act);
-        let Find { query, replacement, scope, wrap, .. } = &self.find;
-        let (scope, wrap) = (*scope, *wrap);
+        let search = self.find.search();
+        if matches!(act, Act::Count | Act::ReplaceAll) {
+            let (done, said) = if act == Act::Count {
+                (self.count_every(&search), "Matches found: %1")
+            } else {
+                (self.replace_every(ctx, &search), "Replacements made: %1")
+            };
+            let message = match done {
+                Ok(0) => Message::Note(self.words.get("No matches found").into()),
+                Ok(count) => Message::Note(self.words.with(said, &count.to_string())),
+                Err(problem) => Message::Problem(problem),
+            };
+            return self.tell(message);
+        }
+        let Some(open) = &mut self.open else { return };
+        let Search { query, replacement, scope, wrap } = search;
         let done = query.compile().and_then(|finder| {
             let back = matches!(act, Act::Previous | Act::ReplacePrevious);
             match act {
-                Act::Count | Act::ReplaceAll => {
-                    let (count, said) = if act == Act::Count {
-                        (open.count(&finder, scope, wrap)?, "Matches found: %1")
-                    } else {
-                        let count = open.replace_all(&finder, replacement, scope, wrap)?;
-                        (count, "Replacements made: %1")
-                    };
-                    let said = if count == 0 { "No matches found" } else { said };
-                    return Ok(self.words.with(said, &count.to_string()));
-                }
                 Act::Replace | Act::ReplaceNext | Act::ReplacePrevious => {
-                    let new = open.replace(&finder, replacement)?;
+                    let new = open.replace(&finder, &replacement)?;
                     if let (Some(new), Some(editor)) = (new, open.editor()) {
                         if act == Act::Replace {
                             return Ok(String::new());
@@ -587,7 +739,7 @@ impl Studio {
                         editor.go(Cursor::at(if back { new.start } else { new.end }));
                     }
                 }
-                Act::Next | Act::Previous => {}
+                _ => {}
             }
             let said = match open.find(ctx, &finder, scope, back, wrap)? {
                 Outcome::Found { again: false } => "",
@@ -597,10 +749,7 @@ impl Studio {
             };
             Ok(self.words.get(said).to_string())
         });
-        if !self.find.shown {
-            self.status = done.clone().unwrap_or_else(|problem| problem);
-        }
-        self.find.message = Some(match done {
+        self.tell(match done {
             Ok(note) => Message::Note(note),
             Err(problem) => Message::Problem(problem),
         });
@@ -694,6 +843,15 @@ impl Studio {
         }
 
         Panel::top("menu").show(ui, |ui| command = self.menu(ui).or(command));
+        let has_text = self.open.as_mut().and_then(Open::editor).is_some();
+        // Without a text too, or all the rest would move when one opens.
+        if self.open.is_some() && !self.manner.hides_buttons {
+            Panel::top("format").show(ui, |ui| {
+                ui.add_enabled_ui(has_text, |ui| {
+                    command = self.format_buttons(ui).or(command);
+                });
+            });
+        }
         Panel::bottom("status").show(ui, |ui| self.status_line(ui));
         if let Some(open) = &mut self.open {
             open.select_active();
@@ -729,6 +887,7 @@ impl Studio {
             }
         }
         CentralPanel::default().show(ui, |ui| command = self.source(ui).or(command));
+        self.show_characters(&ctx);
         self.settle(&ctx);
         self.show_dialog(&ctx);
         self.ask_question(&ctx);
@@ -762,22 +921,41 @@ impl Studio {
         let editor = self.open.as_mut().and_then(Open::editor);
         let (has_text, undo, redo) =
             editor.map_or((false, false, false), |it| (true, it.can_undo(), it.can_redo()));
+        let can_go_back = !self.origins.is_empty();
         MenuBar::new().ui(ui, |ui| {
-            let words = &self.words;
             for (title, entries) in [("File", &FILE[..]), ("Edit", &EDIT), ("Search", &SEARCH)] {
+                if title == "Search" {
+                    MenuButton::new(self.words.get("Insert")).ui(ui, |ui| {
+                        chosen = self.insert_menu(ui, has_text).or(chosen);
+                    });
+                    MenuButton::new(self.words.get("Format")).ui(ui, |ui| {
+                        chosen = self.format_menu(ui, has_text).or(chosen);
+                    });
+                }
+                let words = &self.words;
                 MenuButton::new(words.get(title)).ui(ui, |ui| {
                     let enabled = |command| match command {
                         Command::New { .. } | Command::Open | Command::Exit => true,
                         Command::Save | Command::SaveAs => has_book,
                         Command::CloseTab => has_tab,
-                        Command::Find | Command::Search(_) => has_book,
+                        Command::Find
+                        | Command::Search(_)
+                        | Command::DryRun
+                        | Command::ChooseReplacements => has_book,
+                        Command::Shelf(_) | Command::SaveSearch => true,
+                        Command::Format(format::Act::Back) => can_go_back,
                         Command::Undo => undo,
                         Command::Redo => redo,
                         _ => has_text,
                     };
                     chosen = show_entries(ui, words, entries, enabled).or(chosen);
+                    if title == "Search" {
+                        ui.separator();
+                        chosen = show_entries(ui, words, &format::PLACES, enabled).or(chosen);
+                    }
                 });
             }
+            let words = &self.words;
             if let Some(open) = &self.open {
                 MenuButton::new(words.get("Book")).ui(ui, |ui| {
                     chosen = browser::menu(ui, words, open).or(chosen);
@@ -820,6 +998,7 @@ impl Studio {
                         *hidden = !shown;
                     }
                 }
+                format::buttons_box(ui, words, &mut self.manner);
             });
         });
         chosen
@@ -1092,19 +1271,16 @@ impl Studio {
     }
 }
 
+/// Every command that may have keys.
+fn all_entries() -> impl Iterator<Item = &'static Entry> {
+    let tables = [&FILE[..], &EDIT, &SEARCH, &BOOK, &TOOLS, &SPELLING, &chess::DIAGRAMS, &SHELVES];
+    tables.into_iter().flatten().chain(format::entries())
+}
+
 /// The command whose keys were just pressed.
 fn pressed(ctx: &Context) -> Option<Command> {
-    let entries = || {
-        FILE.iter()
-            .chain(&EDIT)
-            .chain(&SEARCH)
-            .chain(&BOOK)
-            .chain(&TOOLS)
-            .chain(&SPELLING)
-            .chain(&chess::DIAGRAMS)
-    };
     let find = |longer: bool| {
-        entries().filter(|entry| !entry.command.is_of_the_field()).find(|entry| {
+        all_entries().filter(|entry| !entry.command.is_of_the_field()).find(|entry| {
             entry.keys.is_some_and(|keys| {
                 (keys.modifiers.shift || keys.modifiers.alt) == longer
                     && ctx.input_mut(|input| input.consume_shortcut(&keys))
@@ -1140,4 +1316,20 @@ fn show_entries(
         }
     }
     chosen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_two_commands_have_the_same_keys() {
+        let mut taken: Vec<(KeyboardShortcut, &str)> = Vec::new();
+        for entry in all_entries() {
+            let Some(keys) = entry.keys else { continue };
+            let other = taken.iter().find(|(other, _)| *other == keys);
+            assert_eq!(other.map(|(_, label)| label), None, "{}", entry.label);
+            taken.push((keys, entry.label));
+        }
+    }
 }

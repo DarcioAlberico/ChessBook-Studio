@@ -30,7 +30,7 @@ impl Drop for Lexicons {
 /// A book in Portuguese whose user has a dictionary of three words.
 fn spelled(sample: &Sample, lexicons: &Lexicons) -> Window {
     let mut window = window(Some(&sample.0));
-    window.state_mut().set_spelling_folder(&lexicons.0);
+    window.state_mut().set_user_folder(&lexicons.0);
     window
 }
 

@@ -15,6 +15,7 @@ use studio_book::{Book, Kind, Lexicon, Packed, packed_lexicons, words};
 use crate::dialogs::{Opened, Spelling};
 use crate::editor::Cursor;
 use crate::open::Open;
+use crate::saved::Shelves;
 use crate::{CTRL_ALT, Command, Entry, Studio, entry, plain};
 
 macro_rules! shipped {
@@ -80,7 +81,7 @@ impl Default for Speller {
 }
 
 /// Where Sigil keeps what is the user's.
-fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     let variable = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     if let Some(folder) = variable("SIGIL_PREFS_DIR") {
         return folder.into();
@@ -366,9 +367,11 @@ pub fn can(open: &Open, act: Act) -> bool {
 }
 
 impl Studio {
-    /// Has the dictionaries and the words of the user be in this folder.
-    pub fn set_spelling_folder(&mut self, folder: &Path) {
+    /// Has the dictionaries, the words, the clips and the searches of the user
+    /// be in this folder.
+    pub fn set_user_folder(&mut self, folder: &Path) {
         self.speller = Speller::new(folder.to_path_buf());
+        self.saved = Shelves::new(folder);
     }
 
     pub(crate) fn spell(&mut self, ctx: &Context, act: Act) {

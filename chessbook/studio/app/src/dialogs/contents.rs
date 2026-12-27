@@ -1,7 +1,6 @@
 //! The table of contents, entry by entry.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 
 use eframe::egui::{Button, ComboBox, Context, Ui};
 use studio_book::contents::{Entry, Target};
@@ -10,32 +9,21 @@ use studio_book::{Book, Kind, path};
 use super::{Dialog, field, list};
 use crate::Studio;
 use crate::lang::Words;
+use crate::outline::{Act, Item, Outline, Row, branch};
 
 pub struct Contents {
-    rows: Vec<Row>,
-    selected: usize,
+    outline: Outline<Line>,
     /// The ids of the file last asked about.
     ids: (String, Vec<String>),
 }
 
-/// An entry, under the last one before it that is less deep.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Row {
-    depth: usize,
+struct Line {
     title: String,
     target: Option<Target>,
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Act {
-    Left,
-    Right,
-    Up,
-    Down,
-    AddAbove,
-    AddBelow,
-    Delete,
-}
+impl Item for Line {}
 
 const ACTS: [(&str, Act); 7] = [
     ("Move Left", Act::Left),
@@ -51,85 +39,24 @@ impl Contents {
     pub fn new(book: &Book) -> Contents {
         let mut rows = Vec::new();
         flatten(book.contents(), 0, &mut rows);
-        Contents { rows, selected: 0, ids: Default::default() }
-    }
-
-    /// Does something to the selected entry, or gives `false` when it cannot be
-    /// done. What is under the entry goes with it.
-    fn act(&mut self, act: Act) -> bool {
-        let at = self.selected;
-        let Some(depth) = self.rows.get(at).map(|row| row.depth) else {
-            let adds = matches!(act, Act::AddAbove | Act::AddBelow);
-            if adds {
-                self.rows.push(Row::default());
-            }
-            return adds;
-        };
-        let own = branch(&self.rows, at);
-        match act {
-            Act::Left if depth > 0 => {
-                self.rows[own].iter_mut().for_each(|row| row.depth -= 1);
-            }
-            Act::Right if at > 0 && self.rows[at - 1].depth >= depth => {
-                self.rows[own].iter_mut().for_each(|row| row.depth += 1);
-            }
-            Act::Up => {
-                let before = self.rows[..at].iter().rposition(|row| row.depth <= depth);
-                let Some(before) = before.filter(|it| self.rows[*it].depth == depth) else {
-                    return false;
-                };
-                self.rows[before..own.end].rotate_left(at - before);
-                self.selected = before;
-            }
-            Act::Down => {
-                let next = own.end;
-                if self.rows.get(next).is_none_or(|row| row.depth != depth) {
-                    return false;
-                }
-                let end = branch(&self.rows, next).end;
-                self.rows[at..end].rotate_left(own.len());
-                self.selected = at + end - next;
-            }
-            Act::AddAbove => self.rows.insert(at, Row { depth, ..Row::default() }),
-            Act::AddBelow => {
-                self.rows.insert(own.end, Row { depth, ..Row::default() });
-                self.selected = own.end;
-            }
-            Act::Delete => {
-                self.rows.drain(own);
-                self.selected = at.min(self.rows.len().saturating_sub(1));
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn can(&self, act: Act) -> bool {
-        let (rows, selected) = (self.rows.clone(), self.selected);
-        Contents { rows, selected, ids: Default::default() }.act(act)
+        Contents { outline: Outline::new(rows), ids: Default::default() }
     }
 }
 
-/// An entry and what is under it.
-fn branch(rows: &[Row], at: usize) -> Range<usize> {
-    let under = rows[at + 1..].iter().take_while(|row| row.depth > rows[at].depth).count();
-    at..at + 1 + under
-}
-
-fn flatten(entries: Vec<Entry>, depth: usize, rows: &mut Vec<Row>) {
+fn flatten(entries: Vec<Entry>, depth: usize, rows: &mut Vec<Row<Line>>) {
     for Entry { title, target, children } in entries {
-        rows.push(Row { depth, title, target });
+        rows.push(Row { depth, item: Line { title, target } });
         flatten(children, depth + 1, rows);
     }
 }
 
 /// The rows as entries, without the ones left blank.
-fn nest(rows: &[Row]) -> Vec<Entry> {
+fn nest(rows: &[Row<Line>]) -> Vec<Entry> {
     let mut entries = Vec::new();
     let mut at = 0;
     while at < rows.len() {
         let own = branch(rows, at);
-        let Row { title, target, .. } = &rows[at];
+        let Line { title, target } = &rows[at].item;
         let children = nest(&rows[at + 1..own.end]);
         let title = match (title.trim(), target) {
             ("", Some(target)) => path::name(&target.path),
@@ -156,23 +83,24 @@ impl Dialog for Contents {
         let mut acted = None;
         ui.horizontal_wrapped(|ui| {
             for (label, act) in ACTS {
-                if ui.add_enabled(self.can(act), Button::new(words.get(label))).clicked() {
+                if ui.add_enabled(self.outline.can(act), Button::new(words.get(label))).clicked() {
                     acted = Some(act);
                 }
             }
         });
         if let Some(act) = acted {
-            self.act(act);
+            self.outline.act(act);
         }
         ui.add_space(4.0);
-        list(ui, "contents", self.rows.len(), |ui, place| {
-            let Row { depth, title, target } = &self.rows[place];
+        let Outline { rows, selected } = &mut self.outline;
+        list(ui, "contents", rows.len(), |ui, place| {
+            let Row { depth, item: Line { title, target } } = &rows[place];
             ui.horizontal(|ui| {
                 ui.add_space(*depth as f32 * 20.0);
                 let title = if title.is_empty() { "…" } else { title };
-                let row = ui.add(Button::selectable(place == self.selected, title));
+                let row = ui.add(Button::selectable(place == *selected, title));
                 if row.clicked() {
-                    self.selected = place;
+                    *selected = place;
                 }
                 if let Some(Target { path, id }) = target {
                     let mark = if id.is_empty() { "" } else { "#" };
@@ -181,12 +109,13 @@ impl Dialog for Contents {
             });
         });
         ui.separator();
-        let Some(Row { title, target, .. }) = self.rows.get_mut(self.selected) else { return };
+        let selected = *selected;
+        let Some(Line { title, target }) = self.outline.selected() else { return };
         ui.horizontal(|ui| {
             let label = words.get("TOC Entry");
             ui.label(label);
             let width = ui.available_width() - 8.0;
-            field(ui, ("contents", self.selected), label, title, width);
+            field(ui, ("contents", selected), label, title, width);
         });
         ui.horizontal(|ui| {
             let label = words.get("Target");
@@ -197,7 +126,7 @@ impl Dialog for Contents {
 
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
         let title = studio.words.get("Table of Contents").to_string();
-        let entries = nest(&self.rows);
+        let entries = nest(&self.outline.rows);
         studio.alter(ctx, &BTreeMap::new(), |book| book.set_contents(&entries, &title))?;
         studio.say("Table Of Contents edited.");
         Ok(())
@@ -266,63 +195,27 @@ pub fn pick_id(
 mod tests {
     use super::*;
 
-    /// `a`, with `b` and under it `c`, then `d`.
-    fn contents(rows: &str) -> Contents {
+    /// `a`, with `b` and under it `c`, then `d`, is `a .b ..c d`.
+    fn rows(rows: &str) -> Vec<Row<Line>> {
         let row = |text: &str| {
             let title = text.trim_start_matches('.');
-            Row { depth: text.len() - title.len(), title: title.into(), target: None }
+            let item = Line { title: title.into(), target: None };
+            Row { depth: text.len() - title.len(), item }
         };
-        Contents {
-            rows: rows.split_whitespace().map(row).collect(),
-            selected: 0,
-            ids: Default::default(),
-        }
-    }
-
-    fn text(contents: &Contents) -> String {
-        let row = |row: &Row| format!("{}{}", ".".repeat(row.depth), row.title);
-        contents.rows.iter().map(row).collect::<Vec<_>>().join(" ")
-    }
-
-    #[test]
-    fn an_entry_moves_with_what_is_under_it() {
-        for (at, act, expected, selected) in [
-            (1, Act::Left, "a b .c d", 1),
-            (1, Act::Up, "", 1),
-            (1, Act::Down, "", 1),
-            (3, Act::Up, "d a .b ..c", 0),
-            (0, Act::Down, "d a .b ..c", 1),
-            (3, Act::Right, "a .b ..c .d", 3),
-            (1, Act::Right, "", 1),
-            (0, Act::Left, "", 0),
-            (0, Act::Delete, "d", 0),
-            (3, Act::Delete, "a .b ..c", 2),
-            (1, Act::AddAbove, "a . .b ..c d", 1),
-            (1, Act::AddBelow, "a .b ..c . d", 3),
-        ] {
-            let mut contents = contents("a .b ..c d");
-            contents.selected = at;
-            let is_done = contents.act(act);
-            assert_eq!(is_done, !expected.is_empty(), "{at} {act:?}");
-            let expected = if is_done { expected } else { "a .b ..c d" };
-            assert_eq!((text(&contents).as_str(), contents.selected), (expected, selected));
-        }
-        let mut none = contents("");
-        assert!(!none.act(Act::Up) && none.act(Act::AddBelow));
-        assert_eq!(none.rows.len(), 1);
+        rows.split_whitespace().map(row).collect()
     }
 
     #[test]
     fn what_is_left_blank_is_not_written() {
-        let mut contents = contents("a .b ..c d .");
-        contents.rows[1].title.clear();
-        let entries = nest(&contents.rows);
+        let mut rows = rows("a .b ..c d .");
+        rows[1].item.title.clear();
+        let entries = nest(&rows);
         assert_eq!(entries[0].children[0].title, "c");
         assert_eq!((entries.len(), entries[1].children.len()), (2, 0));
-        contents.rows[1].target = Some(Target::file("O/x.xhtml"));
-        assert_eq!(nest(&contents.rows)[0].children[0].title, "x.xhtml");
-        let mut rows = Vec::new();
-        flatten(nest(&contents.rows), 0, &mut rows);
-        assert_eq!(rows.len(), 4);
+        rows[1].item.target = Some(Target::file("O/x.xhtml"));
+        assert_eq!(nest(&rows)[0].children[0].title, "x.xhtml");
+        let mut again = Vec::new();
+        flatten(nest(&rows), 0, &mut again);
+        assert_eq!(again.len(), 4);
     }
 }

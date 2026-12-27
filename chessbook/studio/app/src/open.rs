@@ -12,7 +12,7 @@ use studio_book::{Book, Kind, Refusal, markup};
 use crate::editor::{Cursor, Editor, Place};
 use crate::find::Scope;
 use crate::highlight::Language;
-use crate::search::Finder;
+use crate::search::{Change, Finder, join};
 use crate::tab::Tab;
 
 pub struct Open {
@@ -318,7 +318,7 @@ impl Open {
         Some(editor)
     }
 
-    fn text(&self, path: &str) -> Cow<'_, str> {
+    pub fn text(&self, path: &str) -> Cow<'_, str> {
         match self.editors.get(path) {
             Some(editor) => editor.text().into(),
             None => self.book.text(path).unwrap_or_default().into(),
@@ -336,13 +336,21 @@ impl Open {
             Scope::Styles | Scope::TabbedStyles | Scope::SelectedStyles => Kind::Style,
             Scope::Package => Kind::Package,
             Scope::Contents => Kind::Contents,
+            Scope::SelectedDrawings => Kind::Drawing,
+            Scope::SelectedScripts => Kind::Script,
+            Scope::SelectedOthers => Kind::Other,
         };
         let is_wanted = |path: &str| match scope {
             Scope::TabbedChapters | Scope::TabbedStyles => {
                 self.tabs.iter().any(|tab| tab.path == path)
             }
-            Scope::SelectedChapters | Scope::SelectedStyles => {
-                self.selected.iter().any(|selected| selected == path)
+            Scope::SelectedChapters
+            | Scope::SelectedStyles
+            | Scope::SelectedDrawings
+            | Scope::SelectedScripts => self.selected.iter().any(|selected| selected == path),
+            Scope::SelectedOthers => {
+                self.book.media_type(path).ends_with("xml")
+                    && self.selected.iter().any(|selected| selected == path)
             }
             _ => true,
         };
@@ -459,28 +467,34 @@ impl Open {
         Ok(Some(now))
     }
 
-    pub fn replace_all(
-        &mut self,
+    /// Everything a search finds, file by file, and what goes in its place.
+    pub fn changes(
+        &self,
         finder: &Finder,
         replacement: &str,
         scope: Scope,
         wrap: bool,
-    ) -> Result<usize, String> {
-        // Nothing is replaced anywhere unless everything can be.
+    ) -> Result<Vec<(String, Vec<Change>)>, String> {
         let mut changes = Vec::new();
         for Stretch { path, within, .. } in self.all(scope, wrap) {
-            let place = self.editors.get(&path).map_or(0, |editor| editor.cursor().head);
-            let done = finder.replace_all(&self.text(&path), within, replacement, place)?;
-            changes.extend(done.map(|done| (path, done)));
-        }
-        let mut count = 0;
-        for (path, done) in changes {
-            if let Some(editor) = self.editor_of(&path) {
-                editor.replace_found(done.range, &done.new, Cursor::at(done.place));
-                count += done.count;
+            let own = finder.changes(&self.text(&path), within, replacement)?;
+            if !own.is_empty() {
+                changes.push((path, own));
             }
         }
-        Ok(count)
+        Ok(changes)
+    }
+
+    /// Makes the changes, one to undo in each file, and gives how many.
+    pub fn apply(&mut self, changes: &[(String, Vec<Change>)]) -> usize {
+        for (path, own) in changes {
+            if let Some(editor) = self.editor_of(path)
+                && let Some(done) = join(editor.text(), own, editor.cursor().head)
+            {
+                editor.replace_found(done.range, &done.new, Cursor::at(done.place));
+            }
+        }
+        changes.iter().map(|(_, own)| own.len()).sum()
     }
 
     pub fn count(&self, finder: &Finder, scope: Scope, wrap: bool) -> Result<usize, String> {

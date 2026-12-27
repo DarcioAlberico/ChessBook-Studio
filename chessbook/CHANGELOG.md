@@ -35,7 +35,7 @@
 - A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
   nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
-### Interface nova em Rust (seis primeiras etapas)
+### Interface nova em Rust (sete primeiras etapas)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
@@ -80,6 +80,16 @@
 - Ortografia: palavras erradas sublinhadas, sugestões no menu do botão direito, ir à
   próxima (F4) e um editor com todas as palavras do livro, que troca uma palavra em
   todos os capítulos. Os dicionários e as palavras ensinadas são os mesmos do Sigil.
+- Formatar com os botões, os menus ou as teclas do Sigil: títulos, negrito e os
+  outros, alinhamento, listas, recuo, direção do texto, maiúsculas e minúsculas, e
+  tirar a formatação. Numa folha de estilo, muda a regra em que o cursor está. O que
+  deixaria uma tag sem o par é recusado.
+- Pôr no texto uma imagem, um vídeo ou um áudio, um link para qualquer lugar do livro,
+  um ID, a tag de fechamento que falta e os caracteres especiais.
+- Ir ao destino de um link ou à regra de estilo de uma tag (F3) e voltar.
+- Recortes e buscas salvas, em grupos, os mesmos do Sigil. Dá para importar e exportar
+  em INI, CSV ou texto, e rodar um grupo inteiro de buscas.
+- Antes de substituir tudo, ver cada troca e escolher quais fazer.
 
 ### Travadas ao abrir e ao fechar
 

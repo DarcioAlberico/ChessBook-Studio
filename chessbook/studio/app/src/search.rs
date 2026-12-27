@@ -148,36 +148,51 @@ impl Finder {
         Ok(None)
     }
 
-    /// Replaces everything found in `within`, or gives nothing if there is none.
-    pub fn replace_all(
+    /// Everything found in `within`, and what goes in the place of each.
+    pub fn changes(
         &self,
         text: &str,
         within: Range<usize>,
         replacement: &str,
-        place: usize,
-    ) -> Result<Option<Replaced>, String> {
-        let mut all: Option<Replaced> = None;
-        for found in self.all(text, within) {
+    ) -> Result<Vec<Change>, String> {
+        let change = |found: Result<Captures<str>, String>| {
             let found = found?;
-            let Some(range) = found.get(0).map(|whole| whole.range()) else { continue };
-            let new = expand(&found, replacement);
-            let all = all.get_or_insert_with(|| Replaced {
-                range: range.start..range.start,
-                new: String::new(),
-                count: 0,
-                place,
-            });
-            all.new += &text[all.range.end..range.start];
-            if range.end <= place {
-                all.place = all.place + new.len() - range.len();
-            } else if range.start < place {
-                all.place = all.range.start + all.new.len();
-            }
-            all.new += &new;
-            all.range.end = range.end;
-            all.count += 1;
+            let range = found.get(0).map_or(0..0, |whole| whole.range());
+            Ok((range, expand(&found, replacement)))
+        };
+        self.all(text, within).map(change).collect()
+    }
+}
+
+/// A stretch of a text and what goes in its place.
+pub type Change = (Range<usize>, String);
+
+/// The changes as one, or nothing if there is none. They are in their order.
+pub fn join(text: &str, changes: &[Change], place: usize) -> Option<Replaced> {
+    let start = changes.first()?.0.start;
+    let count = changes.len();
+    let mut all = Replaced { range: start..start, new: String::new(), count, place };
+    for (range, new) in changes {
+        all.new += &text[all.range.end..range.start];
+        if range.end <= place {
+            all.place = all.place + new.len() - range.len();
+        } else if range.start < place {
+            all.place = all.range.start + all.new.len();
         }
-        Ok(all)
+        all.new += new;
+        all.range.end = range.end;
+    }
+    Some(all)
+}
+
+/// A clip with what is selected where it says `\1`. With nothing selected the
+/// rest of it is as it is written.
+pub fn fill(clip: &str, selected: &str) -> String {
+    let whole = Regex::new(r"(?s)\A(.*)\z");
+    let found = whole.as_ref().ok().and_then(|whole| whole.captures(selected).ok().flatten());
+    match found {
+        Some(found) if !selected.is_empty() => expand(&found, clip),
+        _ => clip.replace("\\1", ""),
     }
 }
 
@@ -324,9 +339,13 @@ mod tests {
         finder.all(text, 0..text.len()).map(|found| &text[range(found).unwrap()]).collect()
     }
 
+    fn replace_all(finder: &Finder, text: &str, new: &str, place: usize) -> Option<Replaced> {
+        join(text, &finder.changes(text, 0..text.len(), new).unwrap(), place)
+    }
+
     fn replaced(pattern: &str, text: &str, replacement: &str) -> String {
         let finder = regex(pattern).compile().unwrap();
-        let done = finder.replace_all(text, 0..text.len(), replacement, 0).unwrap().unwrap();
+        let done = replace_all(&finder, text, replacement, 0).unwrap();
         [&text[..done.range.start], &done.new, &text[done.range.end..]].concat()
     }
 
@@ -386,12 +405,12 @@ mod tests {
         let finder = regex(r"(\w)(\d)").compile().unwrap();
         assert_eq!(finder.replace("e4 d5", 3..5, r"\2\1"), Ok(Some("5d".into())));
         assert_eq!(finder.replace("e4 d5", 2..5, "x"), Ok(None));
-        let all = finder.replace_all("x e4 d5 f6 y", 0..11, r"\2", 9).unwrap().unwrap();
+        let all = replace_all(&finder, "x e4 d5 f6 y", r"\2", 9).unwrap();
         // The place was inside the last of them.
         assert_eq!(all, Replaced { range: 2..10, new: "4 5 6".into(), count: 3, place: 6 });
-        let one = finder.replace_all("x e4 y", 0..6, "Cavalo", 5).unwrap().unwrap();
+        let one = replace_all(&finder, "x e4 y", "Cavalo", 5).unwrap();
         assert_eq!(one.place, 9);
-        assert_eq!(finder.replace_all("nada", 0..4, "", 0), Ok(None));
+        assert_eq!(replace_all(&finder, "nada", "", 0), None);
     }
 
     #[test]
@@ -412,5 +431,12 @@ mod tests {
         let quoted = regex("").quote(text);
         assert_eq!(quoted, r"a\.b\s+\(c\)\s+d");
         assert_eq!(all(&regex(&quoted), text), [text]);
+    }
+
+    #[test]
+    fn a_clip_takes_in_what_is_selected() {
+        assert_eq!(fill(r"<p>\1</p>", "a\n$1\\1"), "<p>a\n$1\\1</p>");
+        assert_eq!(fill(r"\U\1\E\n", "a"), "A\n");
+        assert_eq!(fill(r"<p>\1</p>\n", ""), r"<p></p>\n");
     }
 }

@@ -56,8 +56,8 @@ impl Book {
                 .any(|sheet| self.text(&sheet).is_some_and(|it| it.contains(PROPERTY)))
     }
 
-    /// The style sheets a chapter has links to.
-    fn sheets(&self, path: &str, text: &str) -> impl Iterator<Item = String> {
+    /// The style sheets of the book a chapter has links to.
+    pub fn sheets(&self, path: &str, text: &str) -> impl Iterator<Item = String> {
         let folder = path::folder(path);
         let links = links(text, Language::Markup).into_iter();
         links

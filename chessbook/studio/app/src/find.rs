@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Command;
 use crate::lang::Words;
+use crate::saved::Shelf;
 use crate::search::{Mode, Query};
 
 /// How many of the last searches are offered again.
@@ -26,9 +27,12 @@ pub enum Scope {
     Contents,
     SelectedChapters,
     SelectedStyles,
+    SelectedDrawings,
+    SelectedScripts,
+    SelectedOthers,
 }
 
-const SCOPES: [(Scope, &str); 9] = [
+const SCOPES: [(Scope, &str); 12] = [
     (Scope::File, "Current File"),
     (Scope::Chapters, "All HTML Files"),
     (Scope::SelectedChapters, "Selected HTML Files"),
@@ -38,10 +42,98 @@ const SCOPES: [(Scope, &str); 9] = [
     (Scope::TabbedStyles, "Tabbed CSS Files"),
     (Scope::Package, "OPF File"),
     (Scope::Contents, "NCX File"),
+    (Scope::SelectedDrawings, "Selected SVG Files"),
+    (Scope::SelectedScripts, "Selected Javascript Files"),
+    (Scope::SelectedOthers, "Selected Misc XML Files"),
 ];
 
 const MODES: [(Mode, &str); 3] =
     [(Mode::Normal, "Normal"), (Mode::CaseSensitive, "Case Sensitive"), (Mode::Regex, "Regex")];
+
+/// How Sigil writes each of them in a saved search.
+const SCOPE_CODES: [(Scope, &str); 12] = [
+    (Scope::File, "CF"),
+    (Scope::Chapters, "AH"),
+    (Scope::SelectedChapters, "SH"),
+    (Scope::TabbedChapters, "TH"),
+    (Scope::Styles, "AC"),
+    (Scope::SelectedStyles, "SC"),
+    (Scope::TabbedStyles, "TC"),
+    (Scope::Package, "OP"),
+    (Scope::Contents, "NX"),
+    (Scope::SelectedDrawings, "SV"),
+    (Scope::SelectedScripts, "SJ"),
+    (Scope::SelectedOthers, "SX"),
+];
+
+const MODE_CODES: [(Mode, &str); 3] =
+    [(Mode::Normal, "NL"), (Mode::CaseSensitive, "CS"), (Mode::Regex, "RX")];
+
+/// The ones of what may be on or off.
+const FLAG_CODES: [&str; 4] = ["DA", "MM", "TO", "WR"];
+
+/// A search with all there is to say of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Search {
+    pub query: Query,
+    pub replacement: String,
+    pub scope: Scope,
+    pub wrap: bool,
+}
+
+impl Search {
+    /// Takes the options from what a saved search says of them. One that says
+    /// nothing leaves them as they are.
+    pub fn read_options(&mut self, codes: &str) {
+        let codes: Vec<&str> = codes.split_whitespace().collect();
+        if codes.is_empty() {
+            return;
+        }
+        let has = |code: &str| codes.contains(&code);
+        if let Some((mode, _)) = MODE_CODES.iter().find(|(_, code)| has(code)) {
+            self.query.mode = *mode;
+        }
+        if let Some((scope, _)) = SCOPE_CODES.iter().find(|(_, code)| has(code)) {
+            self.scope = *scope;
+        }
+        let flags = FLAG_CODES.map(has);
+        [self.query.dot_all, self.query.minimal, self.query.text_only, self.wrap] = flags;
+    }
+
+    /// The options as a saved search says them. What `present` says that is
+    /// only of Sigil stays.
+    pub fn write_options(&self, present: &str) -> String {
+        let known = |code: &&str| {
+            FLAG_CODES.contains(code)
+                || SCOPE_CODES.iter().any(|(_, it)| it == code)
+                || MODE_CODES.iter().any(|(_, it)| it == code)
+        };
+        let Query { mode, dot_all, minimal, text_only, .. } = self.query;
+        let mode = MODE_CODES.iter().find(|(it, _)| *it == mode).map(|(_, code)| *code);
+        let scope = SCOPE_CODES.iter().find(|(it, _)| *it == self.scope).map(|(_, code)| *code);
+        let flags = FLAG_CODES.into_iter().zip([dot_all, minimal, text_only, self.wrap]);
+        let mut codes: Vec<&str> = mode.into_iter().collect();
+        codes.extend(flags.filter(|(_, is_on)| *is_on).map(|(code, _)| code));
+        codes.extend(present.split_whitespace().filter(|code| !known(code)));
+        if !codes.contains(&"UP") && !codes.contains(&"DN") {
+            codes.push("DN");
+        }
+        codes.extend(scope);
+        codes.join(" ")
+    }
+
+    /// The options, to be chosen.
+    pub fn show_options(&mut self, ui: &mut Ui, words: &Words) {
+        choose(ui, words, "Mode", &mut self.query.mode, &MODES);
+        choose(ui, words, "Where to search", &mut self.scope, &SCOPES);
+        ui.checkbox(&mut self.wrap, words.get("Wrap"));
+        ui.checkbox(&mut self.query.text_only, words.get("Text Only"));
+        if self.query.mode == Mode::Regex {
+            ui.checkbox(&mut self.query.dot_all, words.get("Dot All"));
+            ui.checkbox(&mut self.query.minimal, words.get("Minimal Match"));
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
@@ -108,6 +200,27 @@ impl Find {
         (self.shown, self.focus, self.message) = (true, true, None);
     }
 
+    pub fn search(&self) -> Search {
+        let Find { query, replacement, scope, wrap, .. } = self;
+        let (query, replacement) = (query.clone(), replacement.clone());
+        Search { query, replacement, scope: *scope, wrap: *wrap }
+    }
+
+    /// Shows the panel with what it has.
+    pub fn show_again(&mut self) {
+        (self.shown, self.message) = (true, None);
+    }
+
+    /// Has the panel be about this search.
+    pub fn take(&mut self, search: Search) {
+        Search {
+            query: self.query,
+            replacement: self.replacement,
+            scope: self.scope,
+            wrap: self.wrap,
+        } = search;
+    }
+
     pub fn remember(&mut self, act: Act) {
         remember(&mut self.finds, &self.query.text);
         if !matches!(act, Act::Next | Act::Previous | Act::Count) {
@@ -154,16 +267,20 @@ impl Find {
                     chosen = Some(Command::Search(act));
                 }
             }
+            for (label, command) in [
+                ("Filter Replacements", Command::ChooseReplacements),
+                ("Save Search", Command::SaveSearch),
+                ("Saved Searches", Command::Shelf(Shelf::Searches)),
+            ] {
+                if ui.button(words.get(label)).clicked() {
+                    chosen = Some(command);
+                }
+            }
         });
         ui.horizontal_wrapped(|ui| {
-            choose(ui, words, "Mode", &mut self.query.mode, &MODES);
-            choose(ui, words, "Where to search", &mut self.scope, &SCOPES);
-            ui.checkbox(&mut self.wrap, words.get("Wrap"));
-            ui.checkbox(&mut self.query.text_only, words.get("Text Only"));
-            if self.query.mode == Mode::Regex {
-                ui.checkbox(&mut self.query.dot_all, words.get("Dot All"));
-                ui.checkbox(&mut self.query.minimal, words.get("Minimal Match"));
-            }
+            let mut search = self.search();
+            search.show_options(ui, words);
+            self.take(search);
         });
         let problem = self.problem().map(str::to_string).filter(|_| !self.query.text.is_empty());
         match (&problem, &self.message) {
@@ -270,5 +387,29 @@ fn remember(list: &mut Vec<String>, text: &str) {
         list.retain(|earlier| earlier != text);
         list.insert(0, text.to_string());
         list.truncate(REMEMBERED);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_options_of_a_saved_search_are_the_ones_of_sigil() {
+        let mut search = Search::default();
+        search.read_options("RX DA MM UP TC AT");
+        let Query { mode, dot_all, minimal, text_only, .. } = search.query;
+        assert_eq!((mode, dot_all, minimal, text_only), (Mode::Regex, true, true, false));
+        assert_eq!((search.scope, search.wrap), (Scope::TabbedStyles, false));
+        // What the program does not know stays.
+        assert_eq!(search.write_options("RX DA MM UP TC AT"), "RX DA MM UP AT TC");
+        assert_eq!(search.write_options(""), "RX DA MM DN TC");
+        let before = search.clone();
+        search.read_options("");
+        assert_eq!(search, before);
+        for (scope, code) in SCOPE_CODES {
+            search.read_options(&format!("CS WR {code}"));
+            assert_eq!((search.scope, search.wrap), (scope, true));
+        }
     }
 }

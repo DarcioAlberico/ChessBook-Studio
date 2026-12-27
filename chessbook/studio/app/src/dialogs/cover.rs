@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui::{Button, ColorImage, Context, Image, TextureHandle, TextureOptions, Ui, vec2};
+use eframe::egui::{Button, Context, Ui};
 use studio_book::{Book, Kind, Page, path};
 
+use super::look::Look;
 use super::{Dialog, list};
 use crate::lang::Words;
 use crate::{Ask, Studio};
@@ -12,41 +13,15 @@ use crate::{Ask, Studio};
 pub struct Cover {
     images: Vec<String>,
     chosen: Option<String>,
-    /// The picture last looked at, unless it could not be read.
-    picture: Option<(String, Option<Picture>)>,
+    look: Look,
     /// Whether the user wants one that is not in the book.
     is_browsing: bool,
 }
 
-struct Picture {
-    size: (u32, u32),
-    texture: TextureHandle,
-}
-
-/// The side of the picture shown.
-const SIDE: f32 = 280.0;
-
 impl Cover {
     pub fn new(book: &Book) -> Cover {
         let chosen = book.cover_image().map(str::to_string);
-        Cover { images: images(book), chosen, picture: None, is_browsing: false }
-    }
-
-    fn look(&mut self, ctx: &Context, book: &Book) -> Option<&Picture> {
-        let path = self.chosen.as_ref()?;
-        if self.picture.as_ref().is_none_or(|(present, _)| present != path) {
-            let picture = book.bytes(path).and_then(|data| image::load_from_memory(&data).ok());
-            let picture = picture.map(|picture| {
-                let size = (picture.width(), picture.height());
-                let small = picture.thumbnail(SIDE as u32 * 2, SIDE as u32 * 2).to_rgba8();
-                let shape = [small.width() as usize, small.height() as usize];
-                let pixels = ColorImage::from_rgba_unmultiplied(shape, &small);
-                let texture = ctx.load_texture("cover", pixels, TextureOptions::LINEAR);
-                Picture { size, texture }
-            });
-            self.picture = Some((path.clone(), picture));
-        }
-        self.picture.as_ref()?.1.as_ref()
+        Cover { images: images(book), chosen, look: Look::default(), is_browsing: false }
     }
 }
 
@@ -74,12 +49,8 @@ impl Dialog for Cover {
             });
             self.is_browsing = ui.button(words.get("Other File...")).clicked();
             let ui = &mut columns[1];
-            let name = self.chosen.clone().unwrap_or_default();
-            if let Some(Picture { size: (width, height), texture }) = self.look(ui.ctx(), book) {
-                ui.weak(format!("{width} × {height}"));
-                ui.add(Image::new(texture).alt_text(name).max_size(vec2(SIDE, SIDE)));
-            } else if self.chosen.is_some() {
-                ui.label(words.get("The image cannot be read."));
+            if let Some(path) = &self.chosen {
+                self.look.show(ui, words, book, path);
             }
         });
         if let Some(page) = book.page(Page::Cover) {
@@ -109,7 +80,7 @@ impl Dialog for Cover {
             return Err(studio.words.get("Choose an image first.").into());
         };
         let size = match studio.book() {
-            Some(book) => self.look(ctx, book).map(|picture| picture.size),
+            Some(book) => self.look.size(ctx, book, &image),
             None => None,
         };
         let size = size.ok_or_else(|| studio.words.get("The image cannot be read.").to_string())?;

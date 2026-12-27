@@ -1,0 +1,252 @@
+ 	nbsp	&nbsp;	non-breaking space
+ 	ensp	&ensp;	en space
+ 	emsp	&emsp;	em space
+ 	thinsp	&thinsp;	thin space
+&#173;	shy	&shy;	soft hyphen
+ 	nnbsp	&#x202f;	narrow non-breaking space
+--
+‘		&lsquo;	left single quote
+’		&rsquo;	right single quote
+“		&ldquo;	left double quote
+”		&rdquo;	right double quote
+‹		&lsaquo;	left-pointing single angle quote
+›		&rsaquo;	right-pointing single angle quote
+«		&laquo;	left-pointing double angle quote
+»		&raquo;	right-pointing double angle quote
+'		&apos;	apostrophe
+"		&quot;	double quote
+‚		&sbquo;	single low-9 quote
+„		&bdquo;	double low-9 quote
+—		&mdash;	em dash
+–		&ndash;	en dash
+§		&sect;	section sign
+¶		&para;	pilcrow - paragraph sign
+†		&dagger;	dagger
+‡		&Dagger;	double dagger
+&amp;	&	&amp;	ampersand
+&lt;	<	&lt;	less-than sign
+&gt;	>	&gt;	greater-than sign
+©		&copy;	copyright
+®		&reg;	registered sign
+™		&trade;	trademark symbol
+←		&larr;	left arrow
+→		&rarr;	right arrow
+•		&bull;	bullet
+·		&middot;	middle dot
+°		&deg;	degree sign
+±		&plusmn;	plus minus sign
+−		&minus;	minus sign
+×		&times;	multiplication sign
+÷		&divide;	division sign
+¼		&frac14;	fraction 1/4
+½		&frac12;	fraction 1/2
+¾		&frac34;	fraction 3/4
+⅓		&#8531;	fraction 1/3
+⅔		&#8532;	fraction 2/3
+⅛		&#8539;	fraction 1/8
+⅜		&#8540;	fraction 3/8
+⅝		&#8541;	fraction 5/8
+⅞		&#8542;	fraction 7/8
+…		&hellip;	horizontal ellipsis
+µ		&micro;	micron
+¢		&cent;	cent sign
+£		&pound;	pound sign
+€		&euro;	euro sign
+¿		&iquest;	inverted question mark
+¡		&iexcl;	inverted exclamation mark
+¨		&uml;	diaeresis
+´		&acute;	acute accent
+¸		&cedil;	cedilla
+ˆ		&circ;	circumflex accent
+˜		&tilde;	small tilde
+À		&Agrave;	capital A with grave
+Á		&Aacute;	capital A with acute
+Â		&Acirc;	capital A with circumflex
+Ã		&Atilde;	capital A with tilde
+Ä		&Auml;	capital A with diaeresis
+Å		&Aring;	capital A with ring above
+Æ		&AElig;	capital AE
+Ç		&Ccedil;	capital C with cedilla
+È		&Egrave;	capital E with grave
+É		&Eacute;	capital E with acute
+Ê		&Ecirc;	capital E with circumflex
+Ë		&Euml;	capital E with diaeresis
+Ì		&Igrave;	capital I with grave
+Í		&Iacute;	capital I with acute
+Î		&Icirc;	capital I with circumflex
+Ï		&Iuml;	capital I with diaeresis
+Ð		&ETH;	capital eth
+Ñ		&Ntilde;	capital N with tilde
+Ò		&Ograve;	capital O with grave
+Ó		&Oacute;	capital O with acute
+Ô		&Ocirc;	capital O with circumflex
+Õ		&Otilde;	capital O with tilde
+Ö		&Ouml;	capital O with diaeresis
+Ø		&Oslash;	capital O with stroke
+Œ		&OElig;	capital ligature OE
+Š		&Scaron;	capital S with caron
+Ù		&Ugrave;	capital U with grave
+Ú		&Uacute;	capital U with acute
+Û		&Ucirc;	capital U with circumflex
+Ü		&Uuml;	capital U with diaeresis
+Ý		&Yacute;	capital Y with acute
+Ÿ		&Yuml;	capital Y with diaeresis
+Þ		&THORN;	capital THORN
+ß		&szlig;	small sharp s
+à		&agrave;	small a with grave
+á		&aacute;	small a with acute
+â		&acirc;	small a with circumflex
+ã		&atilde;	small a with tilde
+ä		&auml;	small a with diaeresis
+å		&aring;	small a with ring above
+æ		&aelig;	small ae
+ç		&ccedil;	small c with cedilia
+è		&egrave;	small e with grave
+é		&eacute;	small e with acute
+ê		&ecirc;	small e with circumflex
+ë		&euml;	small e with diaeresis
+ì		&igrave;	small i with grave
+í		&iacute;	small i with acute
+î		&icirc;	small i with circumflex
+ï		&iuml;	small i with diaeresis
+ð		&eth;	small eth
+ñ		&ntilde;	small n with tilde
+ò		&ograve;	small o with grave
+ó		&oacute;	small o with acute
+ô		&ocirc;	small o with circumflex
+õ		&otilde;	small o with tilde
+ö		&ouml;	small o with diaeresis
+ø		&oslash;	small o with stroke
+œ		&oelig;	small ligature oe
+š		&scaron;	small s with caron
+ù		&ugrave;	small u with grave
+ú		&uacute;	small u with acute
+û		&ucirc;	small u with circumflex
+ü		&uuml;	small u with diaeresis
+ý		&yacute;	small y with acute
+ÿ		&yuml;	small y with diaeresis
+þ		&thorn;	small thorn
+ª		&ordf;	feminine ordinal indicator
+º		&ordm;	masculine ordinal indicator
+∞		&infin;	infinity
+--
+Α		&Alpha;	Greek capital letter Alpha
+α		&alpha;	Greek lower letter alpha
+Β		&Beta;	Greek capital letter Beta
+β		&beta;	Greek lower letter beta
+Χ		&Chi;	Greek capital letter Chi
+χ		&chi;	Greek lower letter chi
+Δ		&Delta;	Greek capital letter Delta
+δ		&delta;	Greek lower letter delta
+Ε		&Epsilon;	Greek capital letter Epsilon
+ε		&epsilon;	Greek lower letter epsilon
+Η		&Eta;	Greek capital letter Eta
+η		&eta;	Greek lower letter eta
+Γ		&Gamma;	Greek capital letter Gamma
+γ		&gamma;	Greek lower letter gamma
+Ι		&Iota;	Greek capital letter Iota
+ι		&iota;	Greek lower letter iota
+Κ		&Kappa;	Greek capital letter Kappa
+κ		&kappa;	Greek lower letter kappa
+Λ		&Lambda;	Greek capital letter Lambda
+λ		&lambda;	Greek lower letter lambda
+Μ		&Mu;	Greek capital letter Mu
+μ		&mu;	Greek lower letter mu
+Ν		&Nu;	Greek capital letter Nu
+ν		&nu;	Greek lower letter nu
+Ω		&Omega;	Greek capital letter Omega
+ω		&omega;	Greek lower letter omega
+Ο		&Omicron;	Greek capital letter Omicron
+ο		&omicron;	Greek lower letter omicron
+Φ		&Phi;	Greek capital letter Phi
+φ		&phi;	Greek lower letter phi
+Π		&Pi;	Greek capital letter Pi
+π		&pi;	Greek lower letter pi
+″		&Prime;	Greek double prime
+′		&prime;	Greek single prime
+Ψ		&Psi;	Greek capital letter Psi
+ψ		&psi;	Greek lower letter psi
+Ρ		&Rho;	Greek capital letter Rho
+ρ		&rho;	Greek lower letter rho
+Σ		&Sigma;	Greek capital letter Sigma
+σ		&sigma;	Greek lower letter sigma
+Τ		&Tau;	Greek capital letter Tau
+τ		&tau;	Greek lower letter tau
+Θ		&Theta;	Greek capital letter Theta
+θ		&theta;	Greek lower letter theta
+Υ		&Upsilon;	Greek capital letter Upsilon
+υ		&upsilon;	Greek lower letter upsilon
+Ξ		&Xi;	Greek capital letter Xi
+ξ		&xi;	Greek lower letter xi
+Ζ		&Zeta;	Greek capital letter Zeta
+ζ		&zeta;	Greek lower letter zeta
+--
+ℵ		&alefsym;	alef symbol
+∧		&and;	logical and
+∨		&or;	logical or
+∩		&cap;	intersection
+∪		&cup;	union
+≅		&cong;	congruent to
+↵		&crarr;	downwards arrow with corner leftwards
+¤		&curren;	currency sign
+⇓		&dArr;	downwards double arrow
+⇑		&uArr;	upwards double arrow
+↓		&darr;	downwards arrow
+↑		&uarr;	upwards arrow
+∅		&empty;	empty set
+≡		&equiv;	identical to
+∃		&exist;	there exists
+ƒ		&fnof;	Latin small letter f with hook
+∀		&forall;	for all
+⁄		&frasl;	fraction slash
+⇔		&hArr;	left right double arrow
+↔		&harr;	left right single arrow
+ℑ		&image;	black-letter capital I
+∫		&int;	integral
+∈		&isin;	element of
+⇐		&lArr;	leftwards double arrow
+⇒		&rArr;	double right arrow
+〈		&lang;	left-pointing angle bracket
+〉		&rang;	right-pointing angle bracket
+⌈		&lceil;	left ceiling
+⌉		&rceil;	right ceiling
+≤		&le;	less-than or equal to
+≥		&ge;	greater-than or equal to
+⌊		&lfloor;	left floor
+⌋		&rfloor;	right floor
+∗		&lowast;	asterisk operator
+◊		&loz;	lozenge
+¯		&macr;	macron
+∇		&nabla;	nabla
+≠		&ne;	not equal to
+∋		&ni;	contains as member
+¬		&not;	not sign
+∉		&notin;	not an element of
+⊄		&nsub;	not a subset of
+‾		&oline;	overline
+⊕		&oplus;	circled plus
+⊗		&otimes;	circled times
+∂		&part;	partial differential
+‰		&permil;	per mille sign
+⊥		&perp;	up tack
+ϖ		&piv;	Greek pi symbol
+∏		&prod;	n-ary product
+∝		&prop;	proportional to
+√		&radic;	square root
+ℜ		&real;	black-letter capital R
+⋅		&sdot;	dot operator
+ς		&sigmaf;	Greek small letter final sigma
+∼		&sim;	tilde operator
+⊂		&sub;	subset of
+⊃		&sup;	superset of
+⊆		&sube;	subset of or equal to
+⊇		&supe;	superset of or equal to
+∑		&sum;	n-ary summation
+¹		&sup1;	superscript one
+²		&sup2;	superscript two
+³		&sup3;	superscript three
+∴		&there4;	therefore sign
+ϑ		&thetasym;	Greek theta symbol
+ϒ		&upsih;	Greek Upsilon with hook symbol
+℘		&weierp;	script capital P
+¥		&yen;	yen sign

@@ -15,7 +15,7 @@ sai do C++ quando a etapa 10 fecha.
 | 4. Livro | Metadados, sumário, semântica, índice, capa, dividir e juntar capítulos | `MetaEditor`, `EditTOC`, `HeadingSelector`, `AddSemantics`, `IndexEditor` | feita |
 | 5. Xadrez | Tabuleiro, lista de lances, assistente de importação de PGN, inserir diagrama, motor, análise, reconhecimento | `src/Chess` | feita |
 | 6. Correção | Verificação do código, reparo de XHTML, validação, ortografia | `Parsers`, `CleanSource`, `SpellcheckEditor`, `ValidationResultsView` | feita |
-| 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | |
+| 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | feita |
 | 8. Relatórios e histórico | Relatórios, pontos de restauração, comparação | `Reports`, `ManageRepos`, `ChgViewer` | |
 | 9. Plugins e automação | Execução dos plugins em Python que já existem | `PluginRunner`, `EmbedPython`, `AutomateEditor` | |
 | 10. Troca | Preferências, atalhos, todos os idiomas, instalador, macOS e Linux; o C++ sai | o resto de `src/` | |
@@ -106,3 +106,23 @@ sai do C++ quando a etapa 10 fecha.
 - As palavras ensinadas são as mesmas do Sigil e valem para todos os idiomas. Há uma
   lista só, a `default`.
 - A palavra é lida entre uma tag e outra: `ca<b>va</b>lo` são três.
+
+## Limites da etapa 7
+
+- A formatação muda o código e recusa o que deixaria uma tag sem o par: uma seleção
+  que começa num parágrafo e acaba em outro não vira negrito. O Sigil aceita e deixa
+  o código quebrado.
+- *Diminuir recuo* não tem tecla: a do Sigil (`Ctrl+Shift+M`) é também a de marcar o
+  texto selecionado, e aqui fica com essa.
+- Os recortes e as buscas são os mesmos do Sigil, nos arquivos dele. Se outro
+  programa mudou o arquivo enquanto o editor estava aberto, o programa avisa antes de
+  gravar por cima.
+- *Contar* e *Substituir tudo* valem para a busca escolhida ou para um grupo inteiro,
+  na ordem dele. *Localizar próximo* usa uma busca de cada vez, e não há como escolher
+  várias soltas.
+- A janela de buscas salvas e a de recortes fecham quando se volta ao texto. Falta o
+  painel de recortes que fica ao lado do texto.
+- As opções de busca que só o Sigil tem ficam guardadas, mas não fazem nada aqui.
+- *Arquivo...* põe uma imagem, um vídeo ou um áudio de cada vez.
+- Faltam os recortes e os papéis ARIA, o histórico da área de transferência e o menu
+  *Arquivo atual* das buscas.

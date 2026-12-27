@@ -40,7 +40,7 @@ const OTHERS: [(&str, char); 26] = [
     ("thinsp", '\u{2009}'),
 ];
 
-pub(crate) fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 

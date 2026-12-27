@@ -1,13 +1,18 @@
 //! The questions that take a window of their own: the metadata, the table of
 //! contents and the others about the book as a whole.
 
+mod anchor;
 mod contents;
 mod cover;
 mod flaws;
 mod headings;
 mod index;
+mod insert;
+mod look;
 mod meaning;
 mod metadata;
+mod replacements;
+mod shelf;
 mod spelling;
 
 use eframe::egui::{Button, Context, Id, Modal, Response, ScrollArea, TextEdit, Ui};
@@ -16,13 +21,17 @@ use studio_book::Book;
 use crate::Studio;
 use crate::lang::Words;
 
+pub use anchor::Anchor;
 pub use contents::Contents;
 pub use cover::Cover;
 pub use flaws::Flaws;
 pub use headings::Headings;
 pub use index::{Index, Mark};
+pub use insert::Insert;
 pub use meaning::Meaning;
 pub use metadata::Metadata;
+pub use replacements::Replacements;
+pub use shelf::Keeper;
 pub use spelling::Spelling;
 
 /// One of them, with what the user has answered so far.
@@ -137,8 +146,19 @@ impl Studio {
 }
 
 /// A list with as much height as the window has to spare, of rows of one line.
-fn list(ui: &mut Ui, name: &str, count: usize, mut row: impl FnMut(&mut Ui, usize)) {
-    let height = (ui.ctx().content_rect().height() - 300.0).max(120.0);
+fn list(ui: &mut Ui, name: &str, count: usize, row: impl FnMut(&mut Ui, usize)) {
+    list_beside(ui, 300.0, name, count, row);
+}
+
+/// The same where the rest of the dialog and what is around it are this high.
+fn list_beside(
+    ui: &mut Ui,
+    rest: f32,
+    name: &str,
+    count: usize,
+    mut row: impl FnMut(&mut Ui, usize),
+) {
+    let height = (ui.ctx().content_rect().height() - rest).max(120.0);
     let line = ui.spacing().interact_size.y;
     ScrollArea::vertical()
         .id_salt(name)
