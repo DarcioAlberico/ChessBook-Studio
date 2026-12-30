@@ -145,7 +145,10 @@ impl Studio {
             Tool::Metadata => {
                 // It would seem to say nothing, and lose what it says.
                 match book.metadata() {
-                    Ok(_) => self.dialog = Some(Opened::new(Metadata::new(book))),
+                    Ok(_) => {
+                        let language = self.preferences.language_of_books();
+                        self.dialog = Some(Opened::new(Metadata::new(book, language)));
+                    }
                     Err(refusal) => {
                         self.question = Some(Question::Notice(self.refused(&refusal)));
                     }

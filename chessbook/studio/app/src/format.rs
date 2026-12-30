@@ -2,14 +2,15 @@
 //! ones that go where a tag leads.
 
 use eframe::egui::{
-    Button, Checkbox, Color32, Context, Key, Modifiers, Painter, Pos2, Rect, Response, RichText,
-    Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+    Button, Checkbox, Color32, Context, Key, KeyboardShortcut, Modifiers, Painter, Pos2, Rect,
+    Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use studio_book::format::{self, Case, Edit, List, Pointer};
 use studio_book::{Book, Kind, definition, path};
 
 use crate::dialogs::{Anchor, Insert, Opened};
 use crate::editor::Cursor;
+use crate::keys::{self, Keys};
 use crate::lang::Words;
 use crate::open::Open;
 use crate::pages::Link;
@@ -114,17 +115,25 @@ pub const INSERT: [Entry; 5] = [
     key("Closing Tag", Act::Close, CTRL, Key::Period),
 ];
 
-pub const CLIPS: [Entry; 10] = [
-    key("Clip 1", Act::Numbered(1), CTRL_ALT, Key::Num1),
-    key("Clip 2", Act::Numbered(2), CTRL_ALT, Key::Num2),
-    key("Clip 3", Act::Numbered(3), CTRL_ALT, Key::Num3),
-    key("Clip 4", Act::Numbered(4), CTRL_ALT, Key::Num4),
-    key("Clip 5", Act::Numbered(5), CTRL_ALT, Key::Num5),
-    key("Clip 6", Act::Numbered(6), CTRL_ALT, Key::Num6),
-    key("Clip 7", Act::Numbered(7), CTRL_ALT, Key::Num7),
-    key("Clip 8", Act::Numbered(8), CTRL_ALT, Key::Num8),
-    key("Clip 9", Act::Numbered(9), CTRL_ALT, Key::Num9),
-    key("Clip 10", Act::Numbered(10), CTRL_ALT, Key::Num0),
+/// The first ones have keys.
+macro_rules! clips {
+    ($($number:literal $($key:ident)?),*) => {
+        [$(Entry {
+            label: concat!("Clip ", $number),
+            command: Command::Format(Act::Numbered($number)),
+            keys: clips!(@keys $($key)?),
+        }),*]
+    };
+    (@keys) => { None };
+    (@keys $key:ident) => { Some(KeyboardShortcut::new(CTRL_ALT, Key::$key)) };
+}
+
+#[rustfmt::skip]
+pub const CLIPS: [Entry; 60] = clips![
+    1 Num1, 2 Num2, 3 Num3, 4 Num4, 5 Num5, 6 Num6, 7 Num7, 8 Num8, 9 Num9, 10 Num0,
+    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+    31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
+    49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60
 ];
 
 pub const PLACES: [Entry; 3] = [
@@ -134,11 +143,6 @@ pub const PLACES: [Entry; 3] = [
 ];
 
 /// Every command here that may have keys.
-pub fn entries() -> impl Iterator<Item = &'static Entry> {
-    let tables = [&HEADINGS[..], &CASES, &INSERT, &CLIPS, &PLACES];
-    tables.into_iter().chain(FORMAT).flatten()
-}
-
 const CLOSED: &str = "That cannot be done at this position.";
 const NO_FILE: &str = "You cannot insert a file at this position.";
 const NO_TAG: &str = "You must be in an opening HTML tag to use this feature.";
@@ -158,32 +162,32 @@ impl Default for Manner {
 
 impl Studio {
     pub(crate) fn format_menu(&mut self, ui: &mut Ui, has_text: bool) -> Option<Command> {
-        let words = &self.words;
+        let (words, keys) = (&self.words, &self.keys);
         let mut chosen = None;
         ui.menu_button(words.get("Heading"), |ui| {
-            chosen = show_entries(ui, words, &HEADINGS, |_| has_text);
+            chosen = show_entries(ui, words, keys, &HEADINGS, |_| has_text);
             ui.separator();
             let label = words.get("Preserve Existing Attributes");
             ui.checkbox(&mut self.manner.keeps_attributes, label);
         });
         for entries in FORMAT {
-            chosen = show_entries(ui, words, entries, |_| has_text).or(chosen);
+            chosen = show_entries(ui, words, keys, entries, |_| has_text).or(chosen);
             ui.separator();
         }
         ui.menu_button(words.get("Change Case"), |ui| {
-            chosen = show_entries(ui, words, &CASES, |_| has_text).or(chosen);
+            chosen = show_entries(ui, words, keys, &CASES, |_| has_text).or(chosen);
         });
         chosen
     }
 
     pub(crate) fn insert_menu(&mut self, ui: &mut Ui, has_text: bool) -> Option<Command> {
-        let words = &self.words;
-        let mut chosen = show_entries(ui, words, &INSERT, |_| has_text);
+        let (words, keys) = (&self.words, &self.keys);
+        let mut chosen = show_entries(ui, words, keys, &INSERT, |_| has_text);
         ui.separator();
         ui.menu_button(words.get("Clips"), |ui| {
-            chosen = clips(ui, &mut self.saved.clips, has_text).or(chosen);
+            chosen = clips(ui, keys, &mut self.saved.clips, has_text).or(chosen);
         });
-        show_entries(ui, words, &SHELVES, |_| true).or(chosen)
+        show_entries(ui, words, keys, &SHELVES, |_| true).or(chosen)
     }
 
     /// The most used of the commands, a click away.
@@ -231,8 +235,8 @@ impl Studio {
     fn told(&self, button: Response, entry: &Entry) -> Option<Command> {
         let name = self.words.get(entry.label);
         let mut told = name.to_string();
-        if let Some(keys) = entry.keys {
-            told += &format!(" ({})", button.ctx.format_shortcut(&keys));
+        if let Some(keys) = self.keys.of(entry.command) {
+            told += &format!(" ({})", keys::told(&button.ctx, keys));
         }
         let button = button.on_hover_text(told).accessible_name(name);
         button.clicked().then_some(entry.command)
@@ -450,7 +454,7 @@ fn outer_definition(
 }
 
 /// The clips under one another as their groups are.
-fn clips(ui: &mut Ui, kept: &mut Kept, has_text: bool) -> Option<Command> {
+fn clips(ui: &mut Ui, keys: &Keys, kept: &mut Kept, has_text: bool) -> Option<Command> {
     let rows = match kept.rows() {
         Ok(rows) => rows,
         Err(problem) => {
@@ -467,11 +471,12 @@ fn clips(ui: &mut Ui, kept: &mut Kept, has_text: bool) -> Option<Command> {
             is_numbered.then_some(number)
         })
         .collect();
-    branch_of_clips(ui, rows, &numbers, 0..rows.len(), has_text)
+    branch_of_clips(ui, keys, rows, &numbers, 0..rows.len(), has_text)
 }
 
 fn branch_of_clips(
     ui: &mut Ui,
+    keys: &Keys,
     rows: &crate::saved::Rows,
     numbers: &[Option<usize>],
     range: std::ops::Range<usize>,
@@ -484,13 +489,15 @@ fn branch_of_clips(
         let item = &rows[at].item;
         if item.is_group {
             ui.menu_button(&item.name, |ui| {
-                chosen = branch_of_clips(ui, rows, numbers, at + 1..own.end, has_text).or(chosen);
+                chosen =
+                    branch_of_clips(ui, keys, rows, numbers, at + 1..own.end, has_text).or(chosen);
             });
         } else {
             let mut button = Button::new(&item.name);
-            let keys = numbers[at].and_then(|number| CLIPS.get(number - 1)?.keys);
-            if let Some(keys) = keys {
-                button = button.shortcut_text(ui.ctx().format_shortcut(&keys));
+            let own_keys =
+                numbers[at].and_then(|number| keys.of(Command::Format(Act::Numbered(number))));
+            if let Some(own) = own_keys {
+                button = button.shortcut_text(keys::told(ui.ctx(), own));
             }
             let button = ui.add_enabled(has_text, button);
             if button.on_hover_text(&item.texts[0]).clicked() {

@@ -28,6 +28,14 @@ pub fn read(text: &str, section: &str) -> Vec<Values> {
         .collect()
 }
 
+/// One value of a section.
+pub fn value(text: &str, section: &str, name: &str) -> Option<String> {
+    lines(text).filter(|(_, own)| *own == section).find_map(|(line, _)| {
+        let (key, value) = line.split_once('=')?;
+        (key.trim() == name).then(|| plain(value.trim()))
+    })
+}
+
 /// A list of texts with a name of its own, in whatever section it is.
 pub fn list(text: &str, name: &str) -> Vec<String> {
     let line = lines(text).find_map(|(line, _)| {

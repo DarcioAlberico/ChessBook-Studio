@@ -5,7 +5,7 @@ use std::ops::Range;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{Color32, FontId};
 
-use crate::highlight::{Language, Span, Token, spans};
+use crate::highlight::{Language, Span, spans};
 
 /// What each stretch of the text is, which only a change of the text makes anew.
 pub struct Colouring {
@@ -31,7 +31,8 @@ impl Colouring {
                 break;
             }
             let part = span.start.max(range.start)..span.end.min(range.end);
-            job.append(&text[part], 0.0, look.format(shade(*token, look.dark)));
+            let [red, green, blue] = look.colours[*token as usize];
+            job.append(&text[part], 0.0, look.format(Color32::from_rgb(red, green, blue)));
         }
         if job.sections.is_empty() {
             // Not even nothing has a height without a letter to take it from.
@@ -46,7 +47,7 @@ impl Colouring {
 pub struct Look {
     pub font: FontId,
     pub row_height: f32,
-    pub dark: bool,
+    pub colours: Colours,
 }
 
 impl Look {
@@ -56,15 +57,25 @@ impl Look {
     }
 }
 
-fn shade(token: Token, dark: bool) -> Color32 {
-    let (on_light, on_dark) = match token {
-        Token::Plain => (0x1f1f1f, 0xdcdcdc),
-        Token::Comment => (0x4d7a3a, 0x7fb069),
-        Token::Name => (0x1f4fbf, 0x7aa7ff),
-        Token::Key => (0x9a3412, 0xe8a87c),
-        Token::Value => (0x86198f, 0xd9a0e8),
-        Token::Special => (0x0f766e, 0x5fd0c5),
-    };
-    let [_, red, green, blue] = u32::to_be_bytes(if dark { on_dark } else { on_light });
-    Color32::from_rgb(red, green, blue)
-}
+/// One for each [`Token`], in their order.
+pub type Colours = [[u8; 3]; 6];
+
+/// The ones for a light window, and for a dark one.
+pub const USUAL: [Colours; 2] = [
+    [
+        [0x1f, 0x1f, 0x1f],
+        [0x4d, 0x7a, 0x3a],
+        [0x1f, 0x4f, 0xbf],
+        [0x9a, 0x34, 0x12],
+        [0x86, 0x19, 0x8f],
+        [0x0f, 0x76, 0x6e],
+    ],
+    [
+        [0xdc, 0xdc, 0xdc],
+        [0x7f, 0xb0, 0x69],
+        [0x7a, 0xa7, 0xff],
+        [0xe8, 0xa8, 0x7c],
+        [0xd9, 0xa0, 0xe8],
+        [0x5f, 0xd0, 0xc5],
+    ],
+];

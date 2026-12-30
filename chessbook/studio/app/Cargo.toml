@@ -11,6 +11,7 @@ eframe = { version = "0.38.0", features = ["persistence"] }
 # For the symbols on the buttons, which not every machine has a font for.
 egui = { version = "0.38.0", features = ["monochrome_emoji_fonts"] }
 fancy-regex = "0.22.0"
+fontdb = { version = "0.24.0", default-features = false, features = ["fs", "memmap"] }
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 resvg = { version = "0.50.0", default-features = false, features = ["text"] }
 rfd = "0.18.0"

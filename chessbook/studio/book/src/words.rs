@@ -20,10 +20,11 @@ pub struct Spelled<'a> {
 }
 
 /// The words between the tags. `joints` gives what a language has inside words
-/// besides letters.
+/// besides letters. Digits are letters too when `has_digits`.
 pub fn words<'a>(
     text: &'a str,
     language: &'a str,
+    has_digits: bool,
     joints: impl Fn(&str) -> &'a str,
 ) -> Vec<Spelled<'a>> {
     let mut words = Vec::new();
@@ -53,7 +54,7 @@ pub fn words<'a>(
             }
             Kind::Text => {
                 let start = part.range.start;
-                let found = in_text(&text[part.range], joints(present)).into_iter();
+                let found = in_text(&text[part.range], has_digits, joints(present)).into_iter();
                 words.extend(found.map(|word| Spelled {
                     range: start + word.start..start + word.end,
                     language: present,
@@ -65,7 +66,8 @@ pub fn words<'a>(
     words
 }
 
-fn in_text(text: &str, joints: &str) -> Vec<Range<usize>> {
+fn in_text(text: &str, has_digits: bool, joints: &str) -> Vec<Range<usize>> {
+    let is_letter = |letter: char| letter.is_alphabetic() || has_digits && letter.is_numeric();
     let mut words = Vec::new();
     let mut start = 0;
     let mut previous = ' ';
@@ -84,8 +86,8 @@ fn in_text(text: &str, joints: &str) -> Vec<Range<usize>> {
             || letter == SOFT_HYPHEN
             || joints.contains(letter);
         // A dot may end a word: "etc.".
-        let is_inside = letter.is_alphabetic()
-            || joins && (letter == '.' || previous.is_alphabetic() && next.is_alphabetic());
+        let is_inside =
+            is_letter(letter) || joins && (letter == '.' || is_letter(previous) && is_letter(next));
         if !is_inside {
             take(start, at);
             start = at + letter.len_utf8();
@@ -114,7 +116,7 @@ mod tests {
     use super::*;
 
     fn found<'a>(text: &'a str, joints: &'a str) -> Vec<&'a str> {
-        let words = words(text, "pt", |_| joints);
+        let words = words(text, "pt", false, |_| joints);
         words.into_iter().map(|word| &text[word.range]).collect()
     }
 
@@ -135,12 +137,16 @@ mod tests {
         }
         assert_eq!(found("etc. a.b", "."), ["etc.", "a.b"]);
         assert_eq!(found(&format!("a {}", "x".repeat(91)), ""), ["a"]);
+        let text = "o 2o lance: 1.e4 &#233; &nbsp;d5";
+        let words = words(text, "pt", true, |_| "").into_iter();
+        let words: Vec<_> = words.map(|word| &text[word.range]).collect();
+        assert_eq!(words, ["o", "2o", "lance", "1", "e4", "d5"]);
     }
 
     #[test]
     fn each_word_has_the_language_of_its_element() {
         let text = "um<p lang='en'>two<i xml:lang='fr'>trois</i><br/>four</p>cinco";
-        let words = words(text, "pt", |_| "");
+        let words = words(text, "pt", false, |_| "");
         let languages: Vec<_> = words.iter().map(|word| word.language).collect();
         assert_eq!(languages, ["pt", "en", "fr", "en", "pt"]);
         let new = respell(text, &words, "x", |_, language| language == "en").unwrap();

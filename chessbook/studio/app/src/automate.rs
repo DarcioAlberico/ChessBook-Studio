@@ -14,17 +14,25 @@ use crate::chess::{Job, News, texts_of_issues};
 use crate::dialogs::{Cover, Flaws, Lists, Log, Opened};
 use crate::plugins::{Ended, list_of_sigil};
 use crate::saved::named;
-use crate::{Command, Question, Studio};
+use crate::{Command, Entry, MANAGERS, Question, Studio, plain, show_entries};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     /// By its place in the list.
     Run(usize),
+    /// By the place of its button.
+    Quick(usize),
     Manage,
 }
 
 /// How many have a button.
 pub const QUICK: usize = 3;
+
+pub const LISTS_WITH_KEYS: [Entry; QUICK] = [
+    plain("Run Automate List 1", Command::Automation(Act::Quick(0))),
+    plain("Run Automate List 2", Command::Automation(Act::Quick(1))),
+    plain("Run Automate List 3", Command::Automation(Act::Quick(2))),
+];
 
 const PARAMETER: &str = "SetPluginParameter";
 const SEARCH: &str = "RunSavedSearchReplaceAll";
@@ -211,11 +219,7 @@ impl Studio {
             }
         }
         ui.separator();
-        if ui.button(self.words.get("Manage Automation Lists")).clicked() {
-            chosen = Some(Command::Automation(Act::Manage));
-            ui.close();
-        }
-        chosen
+        show_entries(ui, &self.words, &self.keys, &MANAGERS[1..], |_| true).or(chosen)
     }
 
     /// The buttons of the lists that have one.
@@ -246,6 +250,13 @@ impl Studio {
                 match read(&user, &name) {
                     Ok(lines) => self.begin_list(&name, lines),
                     Err(reason) => self.question = Some(Question::Notice(reason)),
+                }
+            }
+            Act::Quick(number) => {
+                let name = self.automation.quick().swap_remove(number);
+                let lists = lists(&self.plugins.user);
+                if let Some(place) = lists.iter().position(|list| *list == name) {
+                    self.do_automation(Act::Run(place));
                 }
             }
             Act::Manage => {

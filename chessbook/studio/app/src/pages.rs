@@ -13,11 +13,21 @@ pub const ORIGIN: &str = "http://book.localhost/";
 #[cfg(not(windows))]
 pub const ORIGIN: &str = "book://localhost/";
 
-/// Keeps the page to the book: no script runs and nothing is fetched from
-/// outside, as in Sigil unless its user says otherwise.
-pub const POLICY: &str = "default-src 'self' book: data: blob:; \
-     style-src 'self' book: data: 'unsafe-inline'; script-src 'none'; connect-src 'none'; \
-     frame-src 'self' book:; form-action 'none'";
+/// Keeps the page to the book, unless the user says otherwise: that it may
+/// fetch what is outside, or run the scripts it has.
+pub fn policy(is_online: bool, runs_scripts: bool) -> String {
+    let outside = if is_online { " https: http:" } else { "" };
+    let own = format!("'self' book: data: blob:{outside}");
+    let (scripts, connections) = if runs_scripts {
+        (format!("{own} 'unsafe-inline' 'unsafe-eval'"), own.as_str())
+    } else {
+        ("'none'".into(), "'none'")
+    };
+    format!(
+        "default-src {own}; style-src {own} 'unsafe-inline'; script-src {scripts}; \
+         connect-src {connections}; frame-src 'self' book:{outside}; form-action 'none'"
+    )
+}
 
 #[derive(Clone, Default)]
 pub struct Pages(Arc<Mutex<HashMap<String, File>>>);
@@ -75,6 +85,16 @@ pub fn link(address: &str) -> Link {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_keeps_to_the_book_unless_the_user_says_otherwise() {
+        let shut = policy(false, false);
+        assert!(shut.contains("script-src 'none'; connect-src 'none'") && !shut.contains("http"));
+        let online = policy(true, false);
+        assert!(online.contains("script-src 'none'") && online.contains("blob: https: http:;"));
+        let runs = policy(false, true);
+        assert!(runs.contains("script-src 'self' book:") && !runs.contains("http"));
+    }
 
     #[test]
     fn a_link_leads_to_the_file_whose_address_it_is() {

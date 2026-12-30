@@ -738,6 +738,7 @@ dependencies = [
  "egui",
  "egui_kittest",
  "fancy-regex",
+ "fontdb",
  "image",
  "resvg",
  "rfd",
@@ -1573,6 +1574,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
 dependencies = [
  "log",
+ "memmap2",
  "slotmap",
  "tinyvec",
 ]

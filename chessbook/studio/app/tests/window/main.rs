@@ -5,6 +5,7 @@ mod correction;
 mod formatting;
 mod history;
 mod plugins;
+mod preferences;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

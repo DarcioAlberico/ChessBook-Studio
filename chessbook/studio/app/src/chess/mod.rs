@@ -57,7 +57,7 @@ pub enum Act {
 }
 
 /// The keys are Sigil's.
-pub const DIAGRAMS: [Entry; 5] = [
+const DIAGRAMS: [Entry; 5] = [
     entry("Insert Diagram...", Command::Chess(Act::InsertDiagram), CTRL_SHIFT, Key::D),
     plain("Convert Selection to Diagram", Command::Chess(Act::SelectionToDiagram)),
     plain("Copy Position as FEN", Command::Chess(Act::CopyFen)),
@@ -83,6 +83,10 @@ const ANALYSIS: [Entry; 5] = [
     plain("Validate Chess", Command::Chess(Act::Validate)),
 ];
 const BOARD: [Entry; 1] = [plain("Flip Board", Command::Chess(Act::Flip))];
+
+pub fn entries() -> impl Iterator<Item = &'static Entry> {
+    DIAGRAMS.iter().chain(&GAMES).chain(&EXPORTS).chain(&ANALYSIS).chain(&BOARD)
+}
 
 /// What the program keeps of chess, whatever the book.
 #[derive(Default)]
@@ -163,8 +167,7 @@ impl Studio {
 
     /// The entries of the menu.
     pub(crate) fn chess_menu(&mut self, ui: &mut Ui) -> Option<Command> {
-        let entries = DIAGRAMS.iter().chain(&GAMES).chain(&EXPORTS).chain(&ANALYSIS).chain(&BOARD);
-        let acts: Vec<Act> = entries
+        let acts: Vec<Act> = entries()
             .filter_map(|entry| match entry.command {
                 Command::Chess(act) => Some(act),
                 _ => None,
@@ -172,17 +175,17 @@ impl Studio {
             .collect();
         let usable: Vec<Act> = acts.into_iter().filter(|act| self.can_chess(*act)).collect();
         let is_usable = |command| matches!(command, Command::Chess(act) if usable.contains(&act));
-        let words = &self.words;
-        let mut chosen = show_entries(ui, words, &DIAGRAMS, is_usable);
+        let (words, keys) = (&self.words, &self.keys);
+        let mut chosen = show_entries(ui, words, keys, &DIAGRAMS, is_usable);
         ui.separator();
-        chosen = show_entries(ui, words, &GAMES, is_usable).or(chosen);
+        chosen = show_entries(ui, words, keys, &GAMES, is_usable).or(chosen);
         ui.menu_button(words.get("Save Book As"), |ui| {
-            chosen = show_entries(ui, words, &EXPORTS, is_usable).or(chosen);
+            chosen = show_entries(ui, words, keys, &EXPORTS, is_usable).or(chosen);
         });
         ui.separator();
-        chosen = show_entries(ui, words, &ANALYSIS, is_usable).or(chosen);
+        chosen = show_entries(ui, words, keys, &ANALYSIS, is_usable).or(chosen);
         ui.separator();
-        chosen = show_entries(ui, words, &BOARD, is_usable).or(chosen);
+        chosen = show_entries(ui, words, keys, &BOARD, is_usable).or(chosen);
         ui.checkbox(&mut self.chess.is_shown, words.get("Show Chess Pane"));
         chosen
     }

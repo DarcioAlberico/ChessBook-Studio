@@ -59,7 +59,7 @@ pub use index::{Word, mark as mark_for_index};
 pub use kind::{Kind, media_type};
 pub use lexicon::{Lexicon, Packed, packed_lexicons};
 pub use made::{Page, Titles};
-pub use mend::{Mending, mend, prettify};
+pub use mend::{KEPT, Mending, kept_letter, mend, prettify};
 pub use package::{Item, Package};
 pub use report::{Anchor, Back, ClassUse, Makeup, SelectorUse, User};
 pub use sections::SPLIT_MARKER;

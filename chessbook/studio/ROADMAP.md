@@ -18,23 +18,22 @@ sai do C++ quando a etapa 10 fecha.
 | 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | feita |
 | 8. Relatórios e histórico | Relatórios, pontos de restauração, comparação | `Reports`, `ManageRepos`, `ChgViewer` | feita |
 | 9. Plugins e automação | Execução dos plugins em Python que já existem | `PluginRunner`, `EmbedPython`, `AutomateEditor` | feita |
-| 10. Troca | Preferências, atalhos, todos os idiomas, instalador, macOS e Linux; o C++ sai | o resto de `src/` | |
+| 10. Troca | Preferências, atalhos, todos os idiomas, instalador, macOS e Linux; o C++ sai | o resto de `src/` | em partes, abaixo |
 
 ## Limites da etapa 1
 
 - No Linux ainda não há pré-visualização: a do sistema precisa do GTK, que não
   convive com a janela.
 - Quando um menu ou uma pergunta passa por cima da página, ela some até ele fechar.
-- Nenhum script do livro roda e nada é buscado na internet; ainda não há como
-  permitir, como o Sigil permite nas preferências.
+- Nenhum script do livro roda e nada é buscado na internet, a não ser que o usuário
+  permita nas preferências.
 
 ## Limites da etapa 2
 
 - As expressões regulares não são as do PCRE. `\w`, `\d` e semelhantes valem
   sempre para todas as letras, sem a opção que o Sigil tem para isso, e comandos
   como `(*SKIP)` não existem.
-- As linhas quebram sempre na largura da janela; desligar isso é preferência da
-  etapa 10.
+- As linhas quebram na largura da janela, e isso pode ser desligado nas preferências.
 - Um leitor de tela lê o texto e a posição do cursor, mas não consegue movê-lo.
 
 ## Limites da etapa 3
@@ -109,8 +108,8 @@ sai do C++ quando a etapa 10 fecha.
 - A formatação muda o código e recusa o que deixaria uma tag sem o par: uma seleção
   que começa num parágrafo e acaba em outro não vira negrito. O Sigil aceita e deixa
   o código quebrado.
-- *Diminuir recuo* não tem tecla: a do Sigil (`Ctrl+Shift+M`) é também a de marcar o
-  texto selecionado, e aqui fica com essa.
+- *Diminuir recuo* vem sem tecla: a do Sigil (`Ctrl+Shift+M`) é também a de marcar o
+  texto selecionado, e aqui fica com essa. O usuário pode dar outra.
 - Os recortes e as buscas são os mesmos do Sigil, nos arquivos dele. Se outro
   programa mudou o arquivo enquanto o editor estava aberto, o programa avisa antes de
   gravar por cima.
@@ -168,5 +167,40 @@ sai do C++ quando a etapa 10 fecha.
   usuário, como no Sigil. A janela espera por ela, no máximo um minuto.
 - *Reformatar CSS* não muda os valores: `.9em` continua `.9em`, e o Sigil escreve
   `0.9em`. Uma folha com chaves ou comentários sem par fica como está.
-- Os botões das extensões e das listas não têm tecla. As teclas que o usuário escolhe
-  são da etapa 10.
+- Os botões das extensões e das listas vêm sem tecla. O usuário pode dar uma a cada um.
+
+## A etapa 10 em partes
+
+Ela é a maior de todas, e por isso vai em partes. Cada uma termina com o programa
+funcionando e com os seus testes, como as etapas.
+
+| Parte | O que entra | Estado |
+|---|---|---|
+| 10.1 Preferências e atalhos | Aparência, geral, idioma, entidades, ortografia e as teclas que o usuário escolhe; o que estava no Sigil é trazido | feita |
+| 10.2 Comandos que faltam | Salvar uma cópia, zoom, próxima aba e próximo arquivo, histórico da área de transferência, painel de clipes, clipes ARIA, *Neste arquivo* nas buscas, renomear com expressão regular, salvar um arquivo à parte, abrir com outro programa, modelos próprios, imprimir, ajuda | |
+| 10.3 Idiomas | Os outros idiomas do Sigil | |
+| 10.4 Instalador | O lançador das extensões e o Python junto do programa, sem precisar do Sigil; instalador para Windows | |
+| 10.5 macOS e Linux | A página do capítulo no Linux; o programa testado e empacotado nos dois | |
+| 10.6 O C++ sai | Só depois de o usuário aprovar | |
+
+## Limites da parte 10.1
+
+- As preferências do Sigil são trazidas uma vez, quando o programa novo ainda não tem as
+  suas. Depois, cada programa tem as próprias. Só vem o que o usuário tinha mudado.
+- As cores do código não são trazidas: o Sigil tem outra divisão delas. O conserto dos
+  capítulos ao abrir e ao salvar também não, e vem desligado.
+- O conserto ao abrir e ao salvar mexe só nos capítulos que nenhum leitor conseguiria
+  mostrar. O Sigil reescreve também outros.
+- Uma tecla é de um comando só. Dada a outro, o primeiro fica sem ela, e o programa diz
+  qual foi. Se no Sigil dois comandos tinham a mesma, ela não é trazida.
+- Uma tecla é uma combinação só; as de duas seguidas (`Ctrl+K, Ctrl+C`) não existem. As
+  de copiar, colar, recortar, desfazer e selecionar tudo não podem mudar.
+- A fonte da página é uma. O Sigil tem uma para cada família (com serifa e sem).
+- Com os scripts permitidos, os do livro rodam na página, mas não conseguem acionar os
+  comandos do programa.
+- As listas de palavras são as mesmas do Sigil, nos arquivos dele. Os dicionários de cada
+  idioma são escolhidos pelo idioma do texto, sem um dicionário principal.
+- Os idiomas da interface são o inglês e o português até a parte 10.3.
+- Não existem aqui: tamanho e tema dos ícones, o tema escuro antigo, a placa de vídeo, a
+  pasta temporária e a fonte dos caracteres especiais. O histórico da área de
+  transferência, o editor externo e a impressão são da parte 10.2.

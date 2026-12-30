@@ -1,6 +1,8 @@
 //! What the book says of itself: its title, who wrote it, its dates.
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
+use std::hash::Hash;
 use std::sync::LazyLock;
 
 use eframe::egui::{Align, Button, ComboBox, Context, Layout, ScrollArea, Ui, vec2};
@@ -16,6 +18,7 @@ pub struct Metadata {
     is_epub3: bool,
     selected: usize,
     custom: Option<Custom>,
+    language: String,
 }
 
 /// The name of what this program does not know, while the user writes it.
@@ -229,13 +232,15 @@ fn is_name(name: &str) -> bool {
 }
 
 impl Metadata {
-    pub fn new(book: &Book) -> Metadata {
+    /// `language` is the one of what is added.
+    pub fn new(book: &Book, language: String) -> Metadata {
         Metadata {
             // One that cannot be read has said so before.
             entries: book.metadata().unwrap_or_default(),
             is_epub3: book.package().is_epub3(),
             selected: 0,
             custom: None,
+            language,
         }
     }
 
@@ -249,9 +254,8 @@ impl Metadata {
 
     /// Adds an entry after the selected one, and selects it.
     fn add(&mut self, code: &str) {
-        let language = sys_locale::get_locale().unwrap_or("en".into());
         let place = (self.selected + 1).min(self.entries.len());
-        self.entries.insert(place, new_entry(code, self.is_epub3, &now(), &language));
+        self.entries.insert(place, new_entry(code, self.is_epub3, &now(), &self.language));
         self.selected = place;
     }
 
@@ -345,6 +349,31 @@ fn edit(
         field(ui, id, label, value, left);
         return;
     }
+    choose(ui, id, label, value, choices, words, left);
+}
+
+/// A language, by its code or its name.
+pub fn language_field(
+    ui: &mut Ui,
+    id: &str,
+    label: &str,
+    value: &mut String,
+    words: &Words,
+    width: f32,
+) {
+    choose(ui, id, label, value, &LANGUAGES, words, width);
+}
+
+/// A value with what it may be, in this width.
+fn choose(
+    ui: &mut Ui,
+    id: impl Hash + Debug + Copy,
+    label: &str,
+    value: &mut String,
+    choices: &[Known],
+    words: &Words,
+    left: f32,
+) {
     field(ui, id, label, value, 90.0);
     let present = choices.iter().find(|(code, _)| code == value);
     let present = present.map_or("…".to_string(), |(_, name)| translated(words, name));

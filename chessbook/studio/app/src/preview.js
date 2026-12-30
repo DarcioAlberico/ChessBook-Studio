@@ -1,21 +1,36 @@
 // Tells the editor what the user does in the page, and does in it what the
 // editor asks. The messages are read in preview.rs.
 (() => {
-    const tell = message => window.ipc.postMessage(message);
+    const isMac = !window.chrome?.webview;
+    // Taken before any script of the book runs, which could put another there.
+    const port = isMac ? window.webkit.messageHandlers.ipc : window.chrome.webview;
+    const send = port.postMessage.bind(port);
+    const tell = message => send($SECRET + message);
+    const keys = $KEYS;
+
+    const style = new CSSStyleSheet();
+    style.replaceSync($STYLE);
+    document.adoptedStyleSheets = [style];
 
     addEventListener('keydown', event => {
-        const name = { s: 'save', f: 'find' }[event.key.toLowerCase()];
-        if (name && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        if (!event.isTrusted || event.getModifierState('AltGraph')) return;
+        const written = ((isMac ? event.metaKey : event.ctrlKey) ? 'Ctrl+' : '')
+            + (isMac && event.ctrlKey ? 'Meta+' : '')
+            + (event.altKey ? 'Alt+' : '')
+            + (event.shiftKey ? 'Shift+' : '')
+            + (event.key.length === 1 ? event.key.toLowerCase() : event.key);
+        if (keys.includes(written)) {
             event.preventDefault();
-            tell(name);
+            tell('keys ' + written);
         }
-    });
+    }, true);
     // What follows is about the chapter, not a page inside it.
     if (self !== top) return;
 
     addEventListener('load', () => tell('ready'));
 
     addEventListener('click', event => {
+        if (!event.isTrusted) return;
         const link = event.target.closest('a');
         const href = link?.getAttribute('href')
             ?? link?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');

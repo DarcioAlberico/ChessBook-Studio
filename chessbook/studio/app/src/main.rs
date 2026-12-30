@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use chessbook_studio::{NAME, Studio};
+use chessbook_studio::{NAME, Studio, user_folder};
 use eframe::egui::{Vec2, ViewportBuilder, vec2};
 #[cfg(windows)]
 use eframe::{egui_wgpu::WgpuSetup, wgpu::Backends};
@@ -41,7 +41,7 @@ fn main() -> eframe::Result {
         Box::new(|creation| {
             let mut studio = Studio::default();
             if let Some(storage) = creation.storage {
-                studio.restore(storage);
+                studio.restore(storage, &user_folder());
             }
             if let Some(path) = std::env::args_os().nth(1) {
                 studio.start(&PathBuf::from(path));

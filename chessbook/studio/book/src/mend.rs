@@ -7,6 +7,7 @@ mod write;
 
 use std::ops::Range;
 
+use crate::escape::unescape;
 use crate::kind::Kind;
 use crate::links::{Language, links, splice};
 use crate::markup::{self, Kind as Part, attributes, parts};
@@ -20,6 +21,10 @@ const DEEPEST: usize = 400;
 
 const HEADER: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
 
+/// What is written as an entity when nobody says otherwise: the one letter that
+/// cannot be told from another by looking at it.
+pub const KEPT: &str = "&#160;";
+
 /// How a chapter is written again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mending {
@@ -30,19 +35,34 @@ pub enum Mending {
 }
 
 impl Book {
-    /// What every chapter that is not as it would be written becomes.
-    pub fn mended(&self, mending: Mending) -> Vec<(String, String)> {
+    /// What every chapter that is not as it would be written becomes. The
+    /// letters that these entities stand for are written as them.
+    pub fn mended(&self, mending: Mending, kept: &[String]) -> Vec<(String, String)> {
+        let is_epub3 = self.package().is_epub3();
         let chapters = self.paths().filter(|path| self.kind(path) == Kind::Chapter);
         let mended = chapters.filter_map(|path| {
             let text = self.text(path)?;
             let new = match mending {
-                Mending::Mend => mend(&text, self.package().is_epub3()),
+                Mending::Mend => mend(&text, is_epub3),
                 Mending::Prettify => {
                     let keeps_space = self.keeps_space(path, &text);
-                    prettify(&text, self.package().is_epub3(), keeps_space)
+                    prettify(&text, is_epub3, keeps_space)
                 }
             };
+            let new = with_entities(new, kept, is_epub3);
             (new != text).then(|| (path.to_string(), new))
+        });
+        mended.collect()
+    }
+
+    /// What the chapters that no reader can show become, and only those.
+    pub fn mended_broken(&self, kept: &[String]) -> Vec<(String, String)> {
+        let is_epub3 = self.package().is_epub3();
+        let broken = self.broken_chapters().into_iter();
+        let mended = broken.filter_map(|path| {
+            let text = self.text(&path)?;
+            let new = with_entities(mend(&text, is_epub3), kept, is_epub3);
+            (new != text).then_some((path, new))
         });
         mended.collect()
     }
@@ -90,8 +110,32 @@ fn again(text: &str, write: impl FnOnce(&Dom) -> String) -> String {
         return text.to_string();
     }
     let written = write(&dom);
-    // The one letter that cannot be told from another by looking at it.
-    format!("{HEADER}{}", written.trim_end_matches(dom::SPACE).replace('\u{A0}', "&#160;"))
+    format!("{HEADER}{}", written.trim_end_matches(dom::SPACE).replace('\u{A0}', KEPT))
+}
+
+/// The letter an entity is kept for. The ones of the markup itself are not to
+/// be written otherwise.
+pub fn kept_letter(entity: &str) -> Option<char> {
+    let name = entity.strip_prefix('&')?.strip_suffix(';')?;
+    let plain = unescape(entity);
+    let mut letters = plain.chars();
+    let letter = letters.next().filter(|_| letters.next().is_none() && !name.is_empty())?;
+    (!letter.is_ascii()).then_some(letter)
+}
+
+/// The text with its letters written as the entities the user keeps. EPUB 3 has
+/// no names for them, only numbers.
+fn with_entities(text: String, kept: &[String], is_epub3: bool) -> String {
+    let mut text = text.replace(KEPT, "\u{A0}");
+    for entity in kept {
+        let Some(letter) = kept_letter(entity) else { continue };
+        if !is_epub3 || entity.starts_with("&#") {
+            text = text.replace(letter, entity);
+        } else if letter == '\u{A0}' {
+            text = text.replace(letter, KEPT);
+        }
+    }
+    text
 }
 
 /// The most tags that are open at a time, but for the ones that the next of
@@ -264,6 +308,19 @@ mod tests {
     }
 
     #[test]
+    fn letters_are_written_as_the_entities_the_user_keeps() {
+        let write = |kept: &[&str], is_epub3| {
+            let kept: Vec<String> = kept.iter().map(ToString::to_string).collect();
+            with_entities("a&#160;b – é & \"".into(), &kept, is_epub3)
+        };
+        assert_eq!(write(&[KEPT], true), "a&#160;b – é & \"");
+        assert_eq!(write(&[], true), "a\u{A0}b – é & \"");
+        let names = ["&nbsp;", "&ndash;", "&#233;", "&amp;", "&quot;", "nada", "&;"];
+        assert_eq!(write(&names, false), "a&nbsp;b &ndash; &#233; & \"");
+        assert_eq!(write(&names, true), "a&#160;b – &#233; & \"");
+    }
+
+    #[test]
     fn a_drawing_keeps_its_names() {
         let drawing = "<svg:svg xmlns:svg=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\">\
             <svg:linearGradient id=\"g\"/><svg:image xlink:href=\"a.png\"/></svg:svg>";
@@ -303,9 +360,9 @@ mod tests {
             ("e.css", "p{white-space: pre}"),
         ];
         let book = Book::new(files.map(|(path, data)| (path.into(), data.into())).into());
-        let mended = book.mended(Mending::Mend);
+        let mended = book.mended(Mending::Mend, &[KEPT.into()]);
         assert_eq!(mended.iter().map(|(path, _)| path.as_str()).collect::<Vec<_>>(), ["b.xhtml"]);
-        let pretty = book.mended(Mending::Prettify);
+        let pretty = book.mended(Mending::Prettify, &[KEPT.into()]);
         assert!(pretty.iter().any(|(_, text)| text.contains("<p>a  b</p>")), "{pretty:?}");
     }
 }

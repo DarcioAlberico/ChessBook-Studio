@@ -67,8 +67,12 @@ impl Book {
 
     /// How many chapters no reader can show.
     pub fn broken(&self) -> usize {
+        self.broken_chapters().len()
+    }
+
+    pub(crate) fn broken_chapters(&self) -> Vec<String> {
         let is_broken = |path: &String| self.text(path).is_some_and(|it| misread(&it).is_some());
-        self.all_chapters().iter().filter(|path| is_broken(path)).count()
+        self.all_chapters().into_iter().filter(is_broken).collect()
     }
 
     /// The chapters in reading order, and the ones outside it after.

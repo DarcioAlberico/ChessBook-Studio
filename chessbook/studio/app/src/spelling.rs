@@ -17,6 +17,7 @@ use crate::dialogs::{Opened, Spelling};
 use crate::editor::Cursor;
 use crate::open::Open;
 use crate::plugins::Plugins;
+use crate::prefs::Preferences;
 use crate::saved::Shelves;
 use crate::{CTRL_ALT, Command, Entry, Studio, checkpoints, entry, plain};
 
@@ -36,7 +37,7 @@ const SHIPPED: [(&str, &[u8], &[u8]); 5] =
 
 /// Where the user's own dictionaries are, and their words.
 const LEXICONS: &str = "hunspell_dictionaries";
-const LEARNT: &str = "user_dictionaries/default";
+pub const LISTS: &str = "user_dictionaries";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Act {
@@ -65,7 +66,13 @@ pub struct Speller {
     folder: PathBuf,
     /// By name, such as `en_US`, each read when it is first needed.
     lexicons: BTreeMap<String, OnceCell<Option<Lexicon>>>,
+    /// The words of every list the user has heeded.
     learnt: BTreeSet<String>,
+    /// The one a word is taught to.
+    first_list: String,
+    /// The dictionary that says of every language which words are right.
+    second: String,
+    has_digits: bool,
     ignored: HashSet<String>,
     /// What was found of the words of each language.
     found: RefCell<HashMap<String, HashMap<String, bool>>>,
@@ -99,6 +106,14 @@ pub fn folder() -> PathBuf {
     data.join("sigil-ebook/sigil")
 }
 
+/// The words of one of the user's lists.
+pub fn read_list(folder: &Path, name: &str) -> Vec<String> {
+    let words = std::fs::read(folder.join(LISTS).join(name)).unwrap_or_default();
+    let words = String::from_utf8_lossy(&words);
+    let words = words.lines().map(str::trim).filter(|word| !word.is_empty());
+    words.map(str::to_string).collect()
+}
+
 /// `pt_BR` and `pt-br` are the same language.
 fn tag(language: &str) -> String {
     language.replace('_', "-").to_lowercase()
@@ -111,11 +126,11 @@ fn primary(tag: &str) -> &str {
 impl Speller {
     /// The one of a folder, where there may be dictionaries and words.
     pub fn new(folder: PathBuf) -> Speller {
-        let words = std::fs::read(folder.join(LEARNT)).unwrap_or_default();
-        let words = String::from_utf8_lossy(&words);
-        let words = words.lines().map(str::trim).filter(|word| !word.is_empty());
         let mut speller = Speller {
-            learnt: words.map(str::to_string).collect(),
+            learnt: BTreeSet::new(),
+            first_list: String::new(),
+            second: String::new(),
+            has_digits: false,
             folder,
             lexicons: BTreeMap::new(),
             ignored: HashSet::new(),
@@ -125,7 +140,27 @@ impl Speller {
             offered: None,
         };
         speller.look();
+        speller.heed(&Preferences::default());
         speller
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The names of the dictionaries there are.
+    pub fn names(&self) -> Vec<String> {
+        self.lexicons.keys().cloned().collect()
+    }
+
+    /// Goes by what the user prefers from now on.
+    pub fn heed(&mut self, own: &Preferences) {
+        let lists = own.lists.iter().chain([&own.first_list]);
+        self.learnt = lists.flat_map(|name| read_list(&self.folder, name)).collect();
+        self.first_list.clone_from(&own.first_list);
+        self.second.clone_from(&own.second_dictionary);
+        self.has_digits = own.spells_numbers;
+        self.change();
     }
 
     /// Sees which dictionaries there are.
@@ -199,12 +234,19 @@ impl Speller {
             return *found;
         }
         let is_right = self.lexicon(language).is_none_or(|lexicon| lexicon.has(word))
+            || self.is_right_in_second(word)
             || self.ignored.contains(word)
             || self.has_learnt(word);
         let mut found = self.found.borrow_mut();
         let words = found.entry(language.to_string()).or_default();
         words.insert(word.to_string(), is_right);
         is_right
+    }
+
+    fn is_right_in_second(&self, word: &str) -> bool {
+        let Some(lexicon) = self.lexicons.get(&self.second) else { return false };
+        let lexicon = lexicon.get_or_init(|| self.read(&self.second));
+        lexicon.as_ref().is_some_and(|lexicon| lexicon.has(word))
     }
 
     /// A word taught in small letters is also known at the start of a sentence
@@ -221,7 +263,9 @@ impl Speller {
 
     /// Every word of a chapter, with its language.
     pub fn words<'a>(&'a self, text: &'a str, language: &'a str) -> Vec<studio_book::Spelled<'a>> {
-        words(text, language, |language| self.lexicon(language).map_or("", Lexicon::joints))
+        words(text, language, self.has_digits, |language| {
+            self.lexicon(language).map_or("", Lexicon::joints)
+        })
     }
 
     /// Where the words that are wrong are.
@@ -252,7 +296,7 @@ impl Speller {
             return Ok(());
         }
         self.change();
-        let path = self.folder.join(LEARNT);
+        let path = self.folder.join(LISTS).join(&self.first_list);
         let explain = |error: std::io::Error| format!("{}: {error}", path.display());
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(explain)?;
@@ -374,6 +418,7 @@ impl Studio {
     /// automation lists.
     pub fn set_user_folder(&mut self, folder: &Path) {
         self.speller = Speller::new(folder.to_path_buf());
+        self.speller.heed(&self.preferences);
         self.saved = Shelves::new(folder);
         self.checkpoints = checkpoints::folder(folder);
         self.plugins = Plugins::new(folder);
@@ -482,6 +527,7 @@ impl Speller {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prefs::FIRST_LIST;
 
     /// A folder that goes away with the test.
     struct Folder(PathBuf);
@@ -545,7 +591,7 @@ mod tests {
         folder.add("pt_BR", "1\npeão\n");
         std::fs::create_dir_all(folder.0.join("user_dictionaries")).unwrap();
         // As Sigil left it, but for the end of the last line.
-        std::fs::write(folder.0.join(LEARNT), "gambito").unwrap();
+        std::fs::write(folder.0.join(LISTS).join(FIRST_LIST), "gambito").unwrap();
         let mut speller = Speller::new(folder.0.clone());
         assert!(!speller.is_right("zugzwang", "pt"));
         speller.learn("zugzwang").unwrap();
@@ -557,7 +603,7 @@ mod tests {
         assert!(!speller.is_right("zugZwang", "pt"));
         speller.forget();
         assert!(!speller.is_right("fianqueto", "pt"));
-        let words = std::fs::read_to_string(folder.0.join(LEARNT)).unwrap();
+        let words = std::fs::read_to_string(folder.0.join(LISTS).join(FIRST_LIST)).unwrap();
         assert_eq!(words, "gambito\nzugzwang\n");
         assert!(Speller::new(folder.0.clone()).is_right("zugzwang", "pt"));
     }

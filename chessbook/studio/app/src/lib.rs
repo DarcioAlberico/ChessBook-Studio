@@ -12,15 +12,18 @@ mod correct;
 mod dialogs;
 mod editor;
 mod find;
+mod fonts;
 mod format;
 mod functions;
 mod highlight;
 mod ini;
+mod keys;
 pub mod lang;
 mod open;
 mod outline;
 mod pages;
 mod plugins;
+pub mod prefs;
 mod preview;
 mod python;
 mod reports;
@@ -45,7 +48,7 @@ use studio_book::history::History;
 use studio_book::{Book, OpenError, Page, SaveError, Word, markup};
 
 use automate::Automation;
-use browser::{BOOK, Naming};
+use browser::Naming;
 use checkpoints::CHECKPOINTS;
 use chess::{Chess, is_pgn};
 use dialogs::{Functions, Keeper, Opened, Replacements};
@@ -53,16 +56,20 @@ use editor::{Cursor, Proof};
 use find::{Act, Find, Message, Search, select_all_of};
 use format::Manner;
 use functions::Found;
+use keys::Keys;
 use lang::Words;
 use open::{Open, Outcome};
 use pages::Link;
 use plugins::Plugins;
+use prefs::Preferences;
 use preview::{Event, Preview};
 use reports::Which;
 use saved::{Shelf, Shelves};
 use search::{Change, Finder};
 use spelling::{Answer, SPELLING, Speller};
 use tools::{OF_EPUB3, REFORMAT, TOOLS, Tool};
+
+pub use spelling::folder as user_folder;
 
 pub const NAME: &str = "ChessBook Studio";
 
@@ -84,6 +91,8 @@ const REPORT: &str = "report";
 /// And what the user chose of the plugins and of the automation lists.
 const PLUGINS: &str = "plugins";
 const LISTS: &str = "lists";
+/// And how the user likes the program.
+const PREFERRED: &str = "preferences";
 
 pub struct Studio {
     pub words: Words,
@@ -130,6 +139,12 @@ pub struct Studio {
     /// What the window is called now.
     title: String,
     leaving: bool,
+    preferences: Preferences,
+    keys: Keys,
+    /// How many times the preferences changed, and as of which one the window is
+    /// as they say.
+    adoptions: u64,
+    dressed: u64,
 }
 
 /// Shows a file dialog and gives what the user picked, if anything.
@@ -240,7 +255,9 @@ enum Next {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
-    New {
+    /// One of the version the user prefers.
+    New,
+    NewOf {
         is_epub3: bool,
     },
     Open,
@@ -274,6 +291,7 @@ enum Command {
     SaveSearch,
     Mark,
     GoToLine,
+    Preferences,
 }
 
 /// A command in a menu.
@@ -296,9 +314,10 @@ const CTRL_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
 const CTRL_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
 
 /// The keys are Sigil's.
-const FILE: [Entry; 7] = [
-    entry("New EPUB 3", Command::New { is_epub3: true }, CTRL, Key::N),
-    plain("New EPUB 2", Command::New { is_epub3: false }),
+const FILE: [Entry; 8] = [
+    entry("New", Command::New, CTRL, Key::N),
+    plain("New EPUB 2", Command::NewOf { is_epub3: false }),
+    plain("New EPUB 3", Command::NewOf { is_epub3: true }),
     entry("Open...", Command::Open, CTRL, Key::O),
     entry("Save", Command::Save, CTRL, Key::S),
     entry("Save As...", Command::SaveAs, CTRL_SHIFT, Key::S),
@@ -314,6 +333,8 @@ const EDIT: [Entry; 7] = [
     entry("Select All", Command::SelectAll, CTRL, Key::A),
     entry("Delete Line", Command::DeleteLine, CTRL, Key::D),
 ];
+const PREFERENCES: [Entry; 1] =
+    [entry("Preferences...", Command::Preferences, Modifiers::NONE, Key::F5)];
 const SEARCH: [Entry; 15] = [
     entry("Find and Replace...", Command::Find, CTRL, Key::F),
     entry("Find Next", Command::Search(Act::Next), CTRL, Key::G),
@@ -330,6 +351,11 @@ const SEARCH: [Entry; 15] = [
     plain("Python Function Replace...", Command::Functions),
     entry("Mark Selected Text", Command::Mark, CTRL_SHIFT, Key::M),
     entry("Go To Line...", Command::GoToLine, CTRL, Key::Slash),
+];
+
+const MANAGERS: [Entry; 2] = [
+    plain("Manage Plugins", Command::Plugins(plugins::Act::Manage)),
+    plain("Manage Automation Lists", Command::Automation(automate::Act::Manage)),
 ];
 
 /// What is in no menu of its own here.
@@ -377,6 +403,10 @@ impl Default for Studio {
             status: String::new(),
             title: String::new(),
             leaving: false,
+            preferences: Preferences::default(),
+            keys: Keys::new(&keys::Chosen::new()),
+            adoptions: 0,
+            dressed: 0,
         }
     }
 }
@@ -515,6 +545,7 @@ impl eframe::App for Studio {
         eframe::set_value(storage, REPORT, &self.report);
         eframe::set_value(storage, PLUGINS, &self.plugins.settings);
         eframe::set_value(storage, LISTS, &self.automation.quick);
+        eframe::set_value(storage, PREFERRED, &self.preferences);
         eframe::set_value(storage, SPELL, &(self.speller.is_shown, self.shows_every_word));
     }
 
@@ -531,8 +562,9 @@ impl eframe::App for Studio {
 }
 
 impl Studio {
-    /// Takes back what was stored when the program last closed.
-    pub fn restore(&mut self, storage: &dyn eframe::Storage) {
+    /// Takes back what was stored when the program last closed. `sigil` is where
+    /// the settings of Sigil are, for who opens the program for the first time.
+    pub fn restore(&mut self, storage: &dyn eframe::Storage, sigil: &Path) {
         self.find = eframe::get_value(storage, FIND).unwrap_or_default();
         let words: Vec<(String, String)> = eframe::get_value(storage, INDEX).unwrap_or_default();
         self.index = words.into_iter().map(|(pattern, entry)| Word { pattern, entry }).collect();
@@ -544,6 +576,10 @@ impl Studio {
         self.automation.quick = eframe::get_value(storage, LISTS).unwrap_or_default();
         if let Some((keeps_attributes, hides_buttons)) = eframe::get_value(storage, FORMAT) {
             self.manner = Manner { keeps_attributes, hides_buttons };
+        }
+        match eframe::get_value(storage, PREFERRED) {
+            Some(preferences) => self.adopt(preferences),
+            None => self.take_from_sigil(sigil),
         }
     }
 
@@ -567,6 +603,7 @@ impl Studio {
             Ok(book) => {
                 let notice = book.problem().map(str::to_string);
                 self.put(book, Some(path.to_path_buf()));
+                self.mend_if(self.preferences.mends_on_open);
                 self.warn_of_broken();
                 notice
             }
@@ -624,9 +661,15 @@ impl Studio {
         let Some(path) = path.or_else(|| open.path.clone()) else {
             return self.save_as(ctx);
         };
+        let mended = if self.preferences.mends_on_save { self.mend_broken() } else { 0 };
+        let Some(open) = &mut self.open else { return true };
         match open.book.save(&path) {
             Ok(()) => {
                 self.status = self.words.with("Saved: %1", &path.display().to_string());
+                if mended > 0 {
+                    let mended = self.words.with("Chapters mended: %1", &mended.to_string());
+                    self.status = format!("{} {mended}", self.status);
+                }
                 open.path = Some(path);
                 // It has the date of now.
                 open.follow(ctx, &BTreeMap::new());
@@ -647,7 +690,12 @@ impl Studio {
 
     fn run(&mut self, ctx: &Context, command: Command) {
         match command {
-            Command::New { is_epub3 } => self.go_on(ctx, Next::New { is_epub3 }),
+            Command::New => self.go_on(ctx, Next::New { is_epub3: self.preferences.is_epub3 }),
+            Command::NewOf { is_epub3 } => self.go_on(ctx, Next::New { is_epub3 }),
+            Command::Preferences => {
+                let dialog = dialogs::Preferences::new(&self.preferences, &self.speller);
+                self.dialog = Some(Opened::new(dialog));
+            }
             Command::Open => {
                 if let Some(path) = (self.ask)(&self.words, Ask::Open).pop() {
                     self.go_on(ctx, Next::Open(path));
@@ -945,6 +993,7 @@ impl Studio {
     /// The whole window but the page, which needs the real one.
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        self.dress(&ctx);
         let mut command = None;
         let is_asking = self.question.is_some()
             || self.line.is_some()
@@ -952,7 +1001,7 @@ impl Studio {
             || self.dialog.is_some()
             || self.automation.is_running();
         if !is_asking {
-            command = pressed(&ctx);
+            command = self.keys.pressed(&ctx);
             if self.find.shown
                 && !Popup::is_any_open(&ctx)
                 && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
@@ -975,14 +1024,16 @@ impl Studio {
                 && (self.open.is_none() || is_book(&book))
             {
                 self.go_on(&ctx, Next::Open(book.clone()));
-            } else if !dropped.is_empty() {
+            } else if !dropped.is_empty() && self.preferences.takes_drops {
                 self.add_existing(&ctx, dropped);
             }
         }
         for event in self.preview.events() {
             match event {
-                Event::Save => command = Some(Command::Save),
-                Event::Find => command = Some(Command::Find),
+                Event::Keys(keys) if !is_asking => {
+                    command = self.keys.by_page(&keys).or(command);
+                }
+                Event::Keys(_) => {}
                 Event::Follow(link) => self.follow(&ctx, link),
                 Event::Mark(mark) => self.go_in_page(&ctx, |text| markup::mark(text, &mark)),
                 Event::Spot { path, node } => {
@@ -1086,7 +1137,9 @@ impl Studio {
                 let words = &self.words;
                 MenuButton::new(words.get(title)).ui(ui, |ui| {
                     let enabled = |command| match command {
-                        Command::New { .. } | Command::Open | Command::Exit => true,
+                        Command::New | Command::NewOf { .. } | Command::Open | Command::Exit => {
+                            true
+                        }
                         Command::Save | Command::SaveAs => has_book,
                         Command::CloseTab => has_tab,
                         Command::Find
@@ -1099,17 +1152,22 @@ impl Studio {
                         Command::Redo => redo,
                         _ => has_text,
                     };
-                    chosen = show_entries(ui, words, entries, enabled).or(chosen);
-                    if title == "Search" {
-                        ui.separator();
-                        chosen = show_entries(ui, words, &format::PLACES, enabled).or(chosen);
-                    }
+                    let keys = &self.keys;
+                    chosen = show_entries(ui, words, keys, entries, enabled).or(chosen);
+                    let more = match title {
+                        "Edit" => &PREFERENCES[..],
+                        "Search" => &format::PLACES,
+                        _ => return,
+                    };
+                    ui.separator();
+                    let enabled = |command| command == Command::Preferences || enabled(command);
+                    chosen = show_entries(ui, words, keys, more, enabled).or(chosen);
                 });
             }
             let words = &self.words;
             if let Some(open) = &self.open {
                 MenuButton::new(words.get("Book")).ui(ui, |ui| {
-                    chosen = browser::menu(ui, words, open).or(chosen);
+                    chosen = browser::menu(ui, words, &self.keys, open).or(chosen);
                 });
             }
             if let Some(open) = &mut self.open {
@@ -1125,20 +1183,21 @@ impl Studio {
                         let place = TOOLS.iter().position(|entry| entry.command == command);
                         place.is_some_and(|place| usable[place])
                     };
-                    chosen = show_entries(ui, words, &TOOLS, is_usable).or(chosen);
+                    let keys = &self.keys;
+                    chosen = show_entries(ui, words, keys, &TOOLS, is_usable).or(chosen);
                     ui.menu_button(words.get("Reformat CSS"), |ui| {
-                        chosen = show_entries(ui, words, &REFORMAT, |_| true).or(chosen);
+                        chosen = show_entries(ui, words, keys, &REFORMAT, |_| true).or(chosen);
                     });
                     let is_epub3 = open.book.package().is_epub3();
                     ui.menu_button(words.get("Epub3 Tools"), |ui| {
-                        chosen = show_entries(ui, words, &OF_EPUB3, |_| is_epub3).or(chosen);
+                        chosen = show_entries(ui, words, keys, &OF_EPUB3, |_| is_epub3).or(chosen);
                     });
                     ui.separator();
                     let is_usable = |command| match command {
                         Command::Spell(act) => spelling::can(open, act),
                         _ => true,
                     };
-                    chosen = show_entries(ui, words, &SPELLING, is_usable).or(chosen);
+                    chosen = show_entries(ui, words, keys, &SPELLING, is_usable).or(chosen);
                     let label = words.get("Highlight Misspelled Words");
                     ui.checkbox(&mut self.speller.is_shown, label);
                 });
@@ -1147,14 +1206,17 @@ impl Studio {
                 let is_usable = |command| {
                     has_book || command == Command::Checkpoint(checkpoints::Act::Repositories)
                 };
-                chosen = show_entries(ui, &self.words, &CHECKPOINTS, is_usable).or(chosen);
+                chosen =
+                    show_entries(ui, &self.words, &self.keys, &CHECKPOINTS, is_usable).or(chosen);
             });
             MenuButton::new(self.words.get("Plugins")).ui(ui, |ui| {
                 chosen = self.plugins_menu(ui).or(chosen);
             });
-            MenuButton::new(self.words.get("Automation")).ui(ui, |ui| {
-                chosen = self.automation_menu(ui).or(chosen);
-            });
+            if !self.preferences.hides_automation {
+                MenuButton::new(self.words.get("Automation")).ui(ui, |ui| {
+                    chosen = self.automation_menu(ui).or(chosen);
+                });
+            }
             MenuButton::new(self.words.get("Chess")).ui(ui, |ui| {
                 chosen = self.chess_menu(ui).or(chosen);
             });
@@ -1172,7 +1234,9 @@ impl Studio {
             });
             ui.separator();
             chosen = self.plugin_buttons(ui).or(chosen);
-            chosen = self.automation_buttons(ui).or(chosen);
+            if !self.preferences.hides_automation {
+                chosen = self.automation_buttons(ui).or(chosen);
+            }
         });
         chosen
     }
@@ -1236,6 +1300,8 @@ impl Studio {
         let language = spelling::language(&open.book);
         let is_proved =
             self.speller.is_shown && open.book.kind(&path) == studio_book::Kind::Chapter;
+        let taste = self.taste(ui.theme());
+        let Some(open) = &mut self.open else { return None };
         let Some(editor) = open.editor() else {
             open.tabs[open.active].show(ui, &self.words);
             return None;
@@ -1245,7 +1311,8 @@ impl Studio {
         let speller = &self.speller;
         let find = |text: &str| speller.wrong(text, &language);
         let key = format!("{} {language}", speller.revision());
-        let response = editor.show(ui, &path, is_proved.then_some(Proof { key, find: &find }));
+        let response =
+            editor.show(ui, &path, &taste, is_proved.then_some(Proof { key, find: &find }));
         response.context_menu(|ui| {
             if is_proved {
                 let (text, at) = (editor.text(), editor.cursor().head);
@@ -1258,7 +1325,7 @@ impl Studio {
                 Command::Cut | Command::Copy => selected,
                 _ => true,
             };
-            chosen = show_entries(ui, &self.words, &EDIT, enabled);
+            chosen = show_entries(ui, &self.words, &self.keys, &EDIT, enabled);
         });
         if let Some((range, answer)) = answer {
             let word = editor.text()[range.clone()].to_string();
@@ -1288,6 +1355,7 @@ impl Studio {
 
     /// Has the page show the present chapter as it is, once the user pauses.
     fn refresh_page(&mut self, ctx: &Context, window: &eframe::EmbeddedViews) {
+        self.dress_page(ctx.theme());
         let Some(open) = &mut self.open else { return };
         let Some(path) = &open.page else { return };
         let revision = open.book.revision();
@@ -1486,51 +1554,16 @@ impl Studio {
     }
 }
 
-/// Every command that may have keys.
-fn all_entries() -> impl Iterator<Item = &'static Entry> {
-    let tables = [
-        &FILE[..],
-        &EDIT,
-        &SEARCH,
-        &BOOK,
-        &TOOLS,
-        &SPELLING,
-        &chess::DIAGRAMS,
-        &SHELVES,
-        &CHECKPOINTS,
-        &REFORMAT,
-        &OF_EPUB3,
-    ];
-    tables.into_iter().flatten().chain(format::entries())
-}
-
-/// The command whose keys were just pressed.
-fn pressed(ctx: &Context) -> Option<Command> {
-    let find = |longer: bool| {
-        all_entries().filter(|entry| !entry.command.is_of_the_field()).find(|entry| {
-            entry.keys.is_some_and(|keys| {
-                (keys.modifiers.shift || keys.modifiers.alt) == longer
-                    && ctx.input_mut(|input| input.consume_shortcut(&keys))
-            })
-        })
-    };
-    // The longer first, for the shorter would take them too.
-    find(true).or_else(|| find(false)).map(|entry| entry.command)
-}
-
 fn show_entries(
     ui: &mut Ui,
     words: &Words,
+    keys: &Keys,
     entries: &[Entry],
     enabled: impl Fn(Command) -> bool,
 ) -> Option<Command> {
     let mut chosen = None;
-    for Entry { label, command, keys } in entries {
-        // "Ctrl+/", which egui would write as "Ctrl+Slash".
-        let keys = keys.map(|keys| {
-            let key = keys.logical_key;
-            ui.ctx().format_shortcut(&keys).replace(key.name(), key.symbol_or_name())
-        });
+    for Entry { label, command, .. } in entries {
+        let keys = keys.of(*command).map(|keys| keys::told(ui.ctx(), keys));
         let mut button = Button::new(words.get(label));
         // An empty one would leave a space at the end of the name of the button.
         if let Some(keys) = keys {
@@ -1543,20 +1576,4 @@ fn show_entries(
         }
     }
     chosen
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_two_commands_have_the_same_keys() {
-        let mut taken: Vec<(KeyboardShortcut, &str)> = Vec::new();
-        for entry in all_entries() {
-            let Some(keys) = entry.keys else { continue };
-            let other = taken.iter().find(|(other, _)| *other == keys);
-            assert_eq!(other.map(|(_, label)| label), None, "{}", entry.label);
-            taken.push((keys, entry.label));
-        }
-    }
 }

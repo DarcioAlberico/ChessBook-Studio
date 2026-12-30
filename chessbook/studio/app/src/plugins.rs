@@ -18,17 +18,32 @@ use crate::chess::{Job, texture};
 use crate::dialogs::{Opened, Plugins as Manager, Runner};
 use crate::lang::Words;
 use crate::python::{Missing, Python, Scratch, run};
-use crate::{Command, Question, Studio, ini};
+use crate::{Command, Entry, MANAGERS, Question, Studio, ini, plain, show_entries};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     /// By its place in the list.
     Run(usize),
+    /// By the place of its button.
+    Quick(usize),
     Manage,
 }
 
 /// How many can be launched with one click.
 pub const QUICK: usize = 10;
+
+pub const PLUGINS_WITH_KEYS: [Entry; QUICK] = [
+    plain("Run Plugin 1", Command::Plugins(Act::Quick(0))),
+    plain("Run Plugin 2", Command::Plugins(Act::Quick(1))),
+    plain("Run Plugin 3", Command::Plugins(Act::Quick(2))),
+    plain("Run Plugin 4", Command::Plugins(Act::Quick(3))),
+    plain("Run Plugin 5", Command::Plugins(Act::Quick(4))),
+    plain("Run Plugin 6", Command::Plugins(Act::Quick(5))),
+    plain("Run Plugin 7", Command::Plugins(Act::Quick(6))),
+    plain("Run Plugin 8", Command::Plugins(Act::Quick(7))),
+    plain("Run Plugin 9", Command::Plugins(Act::Quick(8))),
+    plain("Run Plugin 10", Command::Plugins(Act::Quick(9))),
+];
 
 /// What the user chose, which is stored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -273,6 +288,14 @@ impl Studio {
                     self.question = Some(Question::Notice(reason));
                 }
             }
+            Act::Quick(number) => {
+                let name = self.plugins.quick().swap_remove(number);
+                let place = self.plugins.place(&name);
+                let place = place.filter(|place| self.can_run(&self.plugins.found[*place]));
+                if let Some(place) = place {
+                    self.do_plugins(ctx, Act::Run(place));
+                }
+            }
             Act::Manage => {
                 self.dialog = Some(Opened::new(Manager::new(&mut self.plugins)));
             }
@@ -319,7 +342,7 @@ impl Studio {
     pub(crate) fn blank(&self, is_epub3: bool) -> Book {
         Book::create(&Blank {
             is_epub3,
-            language: &sys_locale::get_locale().unwrap_or("en".into()),
+            language: &self.preferences.language_of_books(),
             title: self.words.get("[Title here]"),
             contents: self.words.get("Table of Contents"),
             landmarks: self.words.get("Landmarks"),
@@ -328,7 +351,7 @@ impl Studio {
     }
 
     fn about(&self, ctx: &Context, python: &Python, parameter: Option<&str>) -> About {
-        let language = sys_locale::get_locale().unwrap_or("en".into()).replace('-', "_");
+        let language = self.preferences.locale().replace('-', "_");
         let style = ctx.global_style();
         let visuals = &style.visuals;
         let font = TextStyle::Body.resolve(&style);
@@ -387,11 +410,7 @@ impl Studio {
             });
         }
         ui.separator();
-        if ui.button(self.words.get("Manage Plugins")).clicked() {
-            chosen = Some(Command::Plugins(Act::Manage));
-            ui.close();
-        }
-        chosen
+        show_entries(ui, &self.words, &self.keys, &MANAGERS[..1], |_| true).or(chosen)
     }
 
     /// The buttons of the ones that are launched with one click.

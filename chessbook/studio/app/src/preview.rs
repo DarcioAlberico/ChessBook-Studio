@@ -17,10 +17,9 @@ pub enum Event {
         path: Vec<usize>,
         node: Option<(usize, usize)>,
     },
-    /// Ctrl+S and Ctrl+F, which the web view receives when the page has the
-    /// keyboard.
-    Save,
-    Find,
+    /// The keys of a command, as [`crate::keys`] has them for the page. The web
+    /// view receives them when the page has the keyboard.
+    Keys(String),
 }
 
 /// What the script of the page says.
@@ -32,12 +31,15 @@ enum Message {
 }
 
 impl Message {
-    fn read(text: &str) -> Option<Message> {
+    /// Only what comes with the secret is of our script: one of the book could
+    /// speak too.
+    #[cfg_attr(not(any(windows, target_os = "macos", test)), expect(dead_code))]
+    fn read(secret: &str, text: &str) -> Option<Message> {
+        let text = text.strip_prefix(secret)?;
         let (name, rest) = text.split_once(' ').unwrap_or((text, ""));
         Some(Message::Event(match name {
             "ready" => return Some(Message::Ready),
-            "save" => Event::Save,
-            "find" => Event::Find,
+            "keys" => Event::Keys(rest.to_string()),
             "mark" => Event::Mark(rest.to_string()),
             "spot" => {
                 let mut parts = rest.split(' ');
@@ -54,8 +56,42 @@ impl Message {
 /// Runs in every page whatever the policy says of the book's own scripts.
 const SCRIPT: &str = include_str!("preview.js");
 
+/// How the page looks and what it may do.
+#[derive(Clone, Default)]
+pub struct Dress {
+    /// The rules for what the book says nothing of.
+    pub style: String,
+    /// The keys that are of the window.
+    pub keys: Vec<String>,
+    pub policy: String,
+    pub is_dark: bool,
+}
+
+/// A text in the script.
+#[cfg_attr(not(any(windows, target_os = "macos", test)), expect(dead_code))]
+fn quoted(text: &str) -> String {
+    let code = |unit: u16| match char::from_u32(unit.into()) {
+        Some(letter) if letter.is_ascii_alphanumeric() => letter.to_string(),
+        _ => format!("\\u{unit:04x}"),
+    };
+    format!("'{}'", text.encode_utf16().map(code).collect::<String>())
+}
+
+impl Dress {
+    #[cfg_attr(not(any(windows, target_os = "macos", test)), expect(dead_code))]
+    fn script(&self, secret: &str) -> String {
+        let keys: Vec<String> = self.keys.iter().map(|keys| quoted(keys)).collect();
+        SCRIPT
+            .replace("$SECRET", &quoted(secret))
+            .replace("$STYLE", &quoted(&self.style))
+            .replace("$KEYS", &format!("[{}]", keys.join(",")))
+    }
+}
+
 pub struct Preview {
     pub pages: Pages,
+    /// What it wears was made of.
+    pub worn: Option<(u64, bool)>,
     id: Id,
     shown: Option<Shown>,
     /// Whether the page came to be since it was last asked for.
@@ -77,6 +113,7 @@ impl Default for Preview {
     fn default() -> Preview {
         Preview {
             pages: Pages::default(),
+            worn: None,
             id: Id::unique("preview"),
             shown: None,
             ready: false,
@@ -88,6 +125,18 @@ impl Default for Preview {
 }
 
 impl Preview {
+    /// Has the page be another, for what it wears is part of it.
+    pub fn wear(&mut self, dress: Dress, worn: (u64, bool)) {
+        self.worn = Some(worn);
+        (self.shown, self.ready, self.place) = (None, false, None);
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            self.view = web::View::wearing(dress);
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        drop(dress);
+    }
+
     /// Whether `path` at `revision` is not what the page shows.
     pub fn is_behind(&self, path: &str, revision: u64) -> bool {
         self.shown.as_ref().is_none_or(|shown| shown.path != path || shown.revision != revision)
@@ -195,6 +244,7 @@ impl Preview {
 mod web {
     use std::borrow::Cow;
     use std::cell::Cell;
+    use std::hash::{BuildHasher, RandomState};
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::sync::{Arc, Mutex, PoisonError};
 
@@ -203,10 +253,11 @@ mod web {
     use wry::http::{Request, Response, StatusCode, header};
     use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
-    use super::{Event, Message, SCRIPT};
+    use super::{Dress, Event, Message};
     use crate::pages::{self, Link, Pages};
 
     pub struct View {
+        dress: Dress,
         page: Option<WebView>,
         /// Lives as long as the page does.
         context: Option<WebContext>,
@@ -222,6 +273,7 @@ mod web {
         fn default() -> View {
             let (sender, receiver) = channel();
             View {
+                dress: Dress::default(),
                 page: None,
                 context: None,
                 current: Arc::default(),
@@ -233,6 +285,10 @@ mod web {
     }
 
     impl View {
+        pub fn wearing(dress: Dress) -> View {
+            View { dress, ..View::default() }
+        }
+
         pub fn load(
             &mut self,
             ctx: &Context,
@@ -273,11 +329,18 @@ mod web {
             let (follow, follow_new, script) =
                 (tell(ctx, &self.sender), tell(ctx, &self.sender), tell(ctx, &self.sender));
             let (pages, current) = (pages.clone(), self.current.clone());
+            let policy = self.dress.policy.clone();
+            // Nobody can guess what the hashes of this run begin with.
+            let secret = format!("{:x} ", RandomState::new().hash_one(address));
+            let script_of_page = self.dress.script(&secret);
+            let back = if self.dress.is_dark { 30 } else { 255 };
             let page = WebViewBuilder::new_with_web_context(context)
-                .with_custom_protocol("book".into(), move |_, request| answer(&pages, &request))
-                .with_initialization_script(SCRIPT)
+                .with_custom_protocol("book".into(), move |_, request| {
+                    answer(&pages, &policy, &request)
+                })
+                .with_initialization_script(script_of_page)
                 .with_ipc_handler(move |request| {
-                    if let Some(message) = Message::read(request.body()) {
+                    if let Some(message) = Message::read(&secret, request.body()) {
                         script(message);
                     }
                 })
@@ -295,7 +358,7 @@ mod web {
                     NewWindowResponse::Deny
                 })
                 .with_download_started_handler(|_, _| false)
-                .with_background_color((255, 255, 255, 255))
+                .with_background_color((back, back, back, 255))
                 .with_focused(false)
                 .with_visible(false)
                 .with_url(address)
@@ -338,7 +401,11 @@ mod web {
         }
     }
 
-    fn answer(pages: &Pages, request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+    fn answer(
+        pages: &Pages,
+        policy: &str,
+        request: &Request<Vec<u8>>,
+    ) -> Response<Cow<'static, [u8]>> {
         let file = pages.file(request.uri().path());
         let status = if file.is_some() { StatusCode::OK } else { StatusCode::NOT_FOUND };
         let (media_type, data) = file.map_or(("text/plain".into(), Vec::new()), |file| {
@@ -347,7 +414,7 @@ mod web {
         Response::builder()
             .status(status)
             .header(header::CONTENT_TYPE, media_type)
-            .header(header::CONTENT_SECURITY_POLICY, pages::POLICY)
+            .header(header::CONTENT_SECURITY_POLICY, policy)
             .header(header::CACHE_CONTROL, "no-store")
             .body(Cow::Owned(data))
             .unwrap_or_default()
@@ -362,12 +429,35 @@ mod tests {
     fn what_the_page_says_is_understood() {
         let spot =
             |path: &[usize], node| Some(Message::Event(Event::Spot { path: path.to_vec(), node }));
-        assert_eq!(Message::read("spot 1.0.12 2 15"), spot(&[1, 0, 12], Some((2, 15))));
-        assert_eq!(Message::read("spot 1"), spot(&[1], None));
-        assert_eq!(Message::read("spot "), spot(&[], None));
-        assert_eq!(Message::read("spot x"), None);
-        assert_eq!(Message::read("mark a b"), Some(Message::Event(Event::Mark("a b".into()))));
-        assert_eq!(Message::read("ready"), Some(Message::Ready));
-        assert_eq!(Message::read("other"), None);
+        assert_eq!(Message::read("x ", "x spot 1.0.12 2 15"), spot(&[1, 0, 12], Some((2, 15))));
+        assert_eq!(Message::read("x ", "x spot 1"), spot(&[1], None));
+        assert_eq!(Message::read("x ", "x spot "), spot(&[], None));
+        assert_eq!(Message::read("x ", "x spot x"), None);
+        assert_eq!(
+            Message::read("x ", "x mark a b"),
+            Some(Message::Event(Event::Mark("a b".into())))
+        );
+        assert_eq!(Message::read("x ", "x ready"), Some(Message::Ready));
+        assert_eq!(Message::read("x ", "x other"), None);
+        let keys = Some(Message::Event(Event::Keys("Ctrl+ ".into())));
+        assert_eq!(Message::read("x ", "x keys Ctrl+ "), keys);
+        // A script of the book does not know the secret.
+        assert_eq!(Message::read("x ", "ready"), None);
+    }
+
+    #[test]
+    fn nothing_of_the_dress_breaks_the_script() {
+        let dress = Dress {
+            style: "p{font-family:\"d'é\"}".into(),
+            keys: vec!["Ctrl+\\".into(), "F3".into()],
+            ..Dress::default()
+        };
+        let script = dress.script("s ");
+        assert!(script.contains("'s\\u0020'"), "{script}");
+        for name in ["$SECRET", "$STYLE", "$KEYS"] {
+            assert!(!script.contains(name), "{name}");
+        }
+        assert!(script.contains("['Ctrl\\u002b\\u005c','F3']"), "{script}");
+        assert!(script.contains("d\\u0027\\u00e9\\u0022"), "{script}");
     }
 }

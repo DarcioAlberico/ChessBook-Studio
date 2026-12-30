@@ -14,6 +14,7 @@ use eframe::egui::{
 use studio_book::{Book, Hiding, Kind, Refusal, check_folder, path, renamed};
 
 use crate::dialogs::{Meaning, Opened};
+use crate::keys::Keys;
 use crate::lang::Words;
 use crate::open::Open;
 use crate::{Ask, Command, Entry, Question, Studio, entry, plain, select_all_of, show_entries};
@@ -123,9 +124,9 @@ fn is_style(book: &Book, path: &str) -> bool {
 }
 
 /// The entries of the menu of the files.
-pub fn menu(ui: &mut Ui, words: &Words, open: &Open) -> Option<Command> {
+pub fn menu(ui: &mut Ui, words: &Words, keys: &Keys, open: &Open) -> Option<Command> {
     let (book, files) = (&open.book, open.selection());
-    let mut chosen = show_entries(ui, words, &BOOK, |command| match command {
+    let mut chosen = show_entries(ui, words, keys, &BOOK, |command| match command {
         Command::Files(act) => can(book, &files, act),
         _ => true,
     });
@@ -173,7 +174,9 @@ impl Studio {
                     .open(shows.then_some(true));
                 let group = group.show(ui, |ui| {
                     for path in files {
-                        let mut name = RichText::new(path::name(path));
+                        let shown =
+                            if self.preferences.has_full_paths { path } else { path::name(path) };
+                        let mut name = RichText::new(shown);
                         if active.as_deref() == Some(path) {
                             name = name.strong();
                         }
@@ -223,7 +226,9 @@ impl Studio {
                         if shows && open.selected.first().is_some_and(|it| it == path) {
                             row.scroll_to_me(None);
                         }
-                        row.context_menu(|ui| command = menu(ui, &self.words, open).or(command));
+                        row.context_menu(|ui| {
+                            command = menu(ui, &self.words, &self.keys, open).or(command)
+                        });
                     }
                 });
                 open_if_asked(ui, group.header_response.id);

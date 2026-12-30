@@ -457,7 +457,83 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
         "uma DLL ou um ponto de entrada não foi encontrado",
     ),
     ("unhandled .NET exception", "exceção do .NET não tratada"),
+    ("Menu", "Menu"),
+    ("Press the keys...", "Aperte as teclas..."),
+    ("New keys...", "Novas teclas..."),
+    ("Reset", "Voltar ao de costume"),
+    ("These keys are now of: %1", "Estas teclas são agora de: %1"),
+    ("No longer has keys: %1", "Ficou sem teclas: %1"),
+    (
+        "These lists will be deleted when you press OK: %1",
+        "Estas listas serão excluídas quando você apertar OK: %1",
+    ),
+    ("Lists of your words", "Listas das suas palavras"),
+    ("new words go here", "as novas vão para esta"),
+    ("Name of the list", "Nome da lista"),
+    ("Add List", "Adicionar lista"),
+    ("Remove List", "Remover lista"),
+    ("Teach new words to it", "Pôr nela as palavras novas"),
+    ("Add Word", "Adicionar palavra"),
+    ("Change Word", "Trocar palavra"),
+    ("Remove Word", "Remover palavra"),
+    ("As the system", "Como o sistema"),
+    ("Light", "Claro"),
+    ("Dark", "Escuro"),
+    ("Comments", "Comentários"),
+    ("Tags", "Tags"),
+    ("Attributes", "Atributos"),
+    ("Values", "Valores"),
+    ("Entities", "Entidades"),
+    ("Theme", "Tema"),
+    ("Interface font", "Fonte da interface"),
+    ("Source font", "Fonte do código"),
+    ("Page font", "Fonte da página"),
+    (
+        "The page has this font only where the book does not say another.",
+        "A página só tem esta fonte onde o livro não pede outra.",
+    ),
+    ("Dark page when the window is dark", "Página escura quando a janela é escura"),
+    ("Wrap long lines in the source", "Quebrar as linhas longas do código"),
+    ("Make Insertion Cursor Double Width", "Cursor de texto com o dobro da largura"),
+    ("Colors of the source", "Cores do código"),
+    ("Usual colors", "Cores de costume"),
+    (
+        "Allow scripts only for books that you trust.",
+        "Permita scripts só em livros em que você confia.",
+    ),
+    (
+        "Leave it empty for the language of the system.",
+        "Deixe em branco para usar o idioma do sistema.",
+    ),
+    (
+        "These letters are written as entities when a chapter is mended.",
+        "Estas letras são escritas como entidades quando um capítulo é reparado.",
+    ),
+    ("Entity", "Entidade"),
+    (
+        "This is not an entity of one letter, such as &#160; or &mdash;.",
+        "Isto não é a entidade de uma letra, como &#160; ou &mdash;.",
+    ),
+    ("Usual ones", "As de costume"),
+    ("EPUB 3 has only the ones with numbers.", "O EPUB 3 só tem as que são números."),
+    ("The usual one", "A de costume"),
+    ("size", "tamanho"),
+    ("Chapters mended: %1", "Capítulos reparados: %1"),
+    ("Clip %1", "Recorte %1"),
+    ("Run Plugin %1", "Executar a extensão %1"),
+    ("Run Automate List %1", "Executar a lista de automação %1"),
+    (
+        "These keys are for writing. Use them with Ctrl or Alt.",
+        "Estas teclas servem para escrever. Use-as com Ctrl ou Alt.",
+    ),
+    (
+        "These keys always do the same in a text and cannot be changed.",
+        "Estas teclas fazem sempre o mesmo num texto e não podem mudar.",
+    ),
 ];
+
+/// The locales there are words for, and what each language calls itself.
+pub const LANGUAGES: [(&str, &str); 2] = [("en", "English"), ("pt_BR", "Português")];
 
 /// Translates the English words the code uses, which are Sigil's without the
 /// `&` of their keyboard mnemonics.
@@ -483,6 +559,11 @@ impl Words {
 
     pub fn system() -> Words {
         Words::new(&sys_locale::get_locale().unwrap_or_default())
+    }
+
+    /// The ones of a locale, or of the system if none is chosen.
+    pub fn chosen(locale: &str) -> Words {
+        if locale.is_empty() { Words::system() } else { Words::new(locale) }
     }
 
     pub fn get<'a>(&'a self, english: &'a str) -> &'a str {

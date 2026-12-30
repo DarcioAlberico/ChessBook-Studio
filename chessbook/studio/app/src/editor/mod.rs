@@ -18,6 +18,7 @@ use eframe::epaint::text::ByteRangeExt;
 use studio_book::markup;
 
 pub use buffer::Cursor;
+pub use colour::{Colours, USUAL};
 
 use crate::highlight::Language;
 use buffer::{Act, Buffer};
@@ -41,6 +42,7 @@ pub struct Editor {
     mark: Option<Range<usize>>,
     /// The tag the cursor is in and the one that goes with it.
     pair: [Option<Range<usize>>; 2],
+    pairs_tags: bool,
     /// The first line taken by the numbers, while they are being dragged over.
     numbers_from: Option<usize>,
     reveal: Option<Reveal>,
@@ -53,6 +55,19 @@ pub struct Editor {
     wrong: Vec<Range<usize>>,
     proved: Option<(u64, String)>,
 }
+
+/// How the user likes a source to look.
+pub struct Taste {
+    pub colours: Colours,
+    /// Whether what does not fit in the window goes on in the next row.
+    pub wraps: bool,
+    /// Whether the tag of the cursor is marked, and the one that goes with it.
+    pub pairs_tags: bool,
+}
+
+/// How wide a row may be when they do not end with the window. A file may be
+/// one line, and all of a row is laid out to draw a part of it.
+const WIDEST: f32 = 20_000.0;
 
 /// Who finds the words that are wrong in a text.
 pub struct Proof<'a> {
@@ -105,6 +120,7 @@ impl Editor {
             told: 0,
             wrong: Vec::new(),
             proved: None,
+            pairs_tags: true,
         }
     }
 
@@ -302,37 +318,51 @@ impl Editor {
 
     /// Shows the file, for which a screen reader says `name`, with the words
     /// that are wrong marked if there is who finds them.
-    pub fn show(&mut self, ui: &mut Ui, name: &str, proof: Option<Proof>) -> Response {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        name: &str,
+        taste: &Taste,
+        proof: Option<Proof>,
+    ) -> Response {
         let font = TextStyle::Monospace.resolve(ui.style());
         let (row_height, digit) = ui.fonts_mut(|fonts| {
             (fonts.row_height(&font).round(), fonts.glyph_width(&font, '0').max(1.0))
         });
-        let look = Look { font, row_height, dark: ui.visuals().dark_mode };
+        let look = Look { font, row_height, colours: taste.colours };
         let digits = self.buffer.line_count().ilog10() + 1;
         let gutter = (digit * digits as f32 + 2.0 * MARGIN).round();
-        ScrollArea::vertical()
-            .id_salt(self.id)
+        ScrollArea::new([!taste.wraps, true])
+            .id_salt((self.id, taste.wraps))
             .auto_shrink(false)
             .show_viewport(ui, |ui, sight| {
                 let origin = ui.max_rect().min;
                 let whole = Rect::from_min_size(origin + sight.min.to_vec2(), sight.size());
                 let text = pos2(origin.x + gutter + MARGIN, origin.y);
-                let place = Placed { text, whole, digit };
+                let place = Placed { text, whole, digit, gutter };
                 // A cell is left for the cursor at the end of a full row.
-                let width = ui.available_width() - gutter - MARGIN - digit;
+                let width = if taste.wraps {
+                    ui.available_width() - gutter - MARGIN - digit
+                } else {
+                    WIDEST
+                };
                 let response = ui.interact(whole, self.id, Sense::click_and_drag());
                 self.fit(ui, width, &look);
                 self.take_keys(ui, width, &look, &place);
                 self.take_pointer(ui, &response, &place);
                 let now = (self.revision(), self.cursor());
-                if self.drawn != now {
+                if self.drawn != now || self.pairs_tags != taste.pairs_tags {
+                    self.pairs_tags = taste.pairs_tags;
                     self.drawn = now;
                     self.moved_at = ui.input(|input| input.time);
                     self.reveal.get_or_insert(Reveal::Near);
                     self.pair_tags();
                 }
-                let rows = self.layout().rows.len();
-                ui.set_height(rows as f32 * row_height);
+                let rows = &self.layout().rows;
+                ui.set_height(rows.len() as f32 * row_height);
+                if !taste.wraps {
+                    ui.set_width(gutter + MARGIN + rows.widest() + digit);
+                }
                 self.scroll(ui, &place);
                 self.prove(proof);
                 self.paint(ui, &place, name);
@@ -627,7 +657,7 @@ impl Editor {
                 Some(from) => self.select_lines(from, line),
                 None => self.select(Cursor { anchor: cursor.anchor, head: at }),
             }
-            if !place.whole.y_range().contains(pointer.y) {
+            if !place.whole.contains(pointer) {
                 self.reveal = Some(Reveal::Near);
                 ui.request_repaint();
             }
@@ -650,7 +680,7 @@ impl Editor {
     fn pair_tags(&mut self) {
         let head = self.cursor().head;
         self.pair = match self.language {
-            Language::Xml => markup::pair(self.text(), head)
+            Language::Xml if self.pairs_tags => markup::pair(self.text(), head)
                 .map_or([None, None], |(tag, other)| [Some(tag), other]),
             _ => [None, None],
         };
@@ -658,10 +688,14 @@ impl Editor {
 
     fn scroll(&mut self, ui: &Ui, place: &Placed) {
         let Some(reveal) = self.reveal.take() else { return };
-        let caret = self.caret(ui, place);
+        let mut caret = self.caret(ui, place);
+        let sight = place.whole.with_min_x(place.whole.left() + place.gutter);
+        let is_in_sight = sight.contains(caret.center());
+        // The numbers cover what is behind them.
+        caret.min.x -= place.gutter + MARGIN;
         match reveal {
             Reveal::Near => ui.scroll_to_rect(caret, None),
-            Reveal::Centre if !place.whole.y_range().contains(caret.center().y) => {
+            Reveal::Centre if !is_in_sight => {
                 ui.scroll_to_rect(caret, Some(Align::Center));
             }
             Reveal::Centre => {}
@@ -675,8 +709,10 @@ impl Editor {
         let painter = ui.painter();
         let focused = ui.memory(|memory| memory.has_focus(self.id));
 
-        let numbers = place.whole.with_max_x(place.text.x - MARGIN);
+        let numbers = place.whole.with_max_x(place.whole.left() + place.gutter);
         painter.rect_filled(numbers, 0.0, visuals.faint_bg_color);
+        let beside = painter.clip_rect().intersect(place.whole.with_min_x(numbers.right()));
+        let source = &painter.with_clip_rect(beside);
         let cursor = self.cursor();
         let head_row = layout.rows.at(cursor.head);
         let first = ((place.whole.top() - place.text.y) / height).max(0.0) as usize;
@@ -692,13 +728,13 @@ impl Editor {
             }
             let soft = visuals.widgets.inactive.bg_fill;
             for range in self.mark.iter().chain(self.pair.iter().flatten()) {
-                self.fill(painter, &band, range, soft);
+                self.fill(source, &band, range, soft);
             }
             let selection = visuals.selection.bg_fill;
             let selection = if focused { selection } else { selection.gamma_multiply(0.6) };
-            self.fill(painter, &band, &cursor.range(), selection);
+            self.fill(source, &band, &cursor.range(), selection);
             if let Some(composing) = &self.composing {
-                self.underline(painter, &band, composing, visuals.text_color());
+                self.underline(source, &band, composing, visuals.text_color());
             }
 
             let start = layout.rows.range(row).start;
@@ -711,15 +747,15 @@ impl Editor {
                     layout.look.font.clone(),
                     colour,
                 );
-                let x = place.text.x - 2.0 * MARGIN - number.size().x;
+                let x = numbers.right() - MARGIN - number.size().x;
                 painter.galley(pos2(x, top), number, colour);
             }
-            painter.galley(pos2(place.text.x, top), galley.clone(), visuals.text_color());
+            source.galley(pos2(place.text.x, top), galley.clone(), visuals.text_color());
             let shown_here = layout.rows.range(row);
             let from = self.wrong.partition_point(|word| word.end <= shown_here.start);
             let wrong = self.wrong[from..].iter();
             for word in wrong.take_while(|word| word.start < shown_here.end) {
-                self.wave(painter, &band, word, visuals.error_fg_color);
+                self.wave(source, &band, word, visuals.error_fg_color);
             }
             shown.push(row);
         }
@@ -729,7 +765,7 @@ impl Editor {
             // Only the window the user is typing in has a cursor to blink.
             if ui.input(|input| input.focused) {
                 let since = ui.input(|input| input.time) - self.moved_at;
-                visuals::paint_text_cursor(ui, painter, caret, since);
+                visuals::paint_text_cursor(ui, source, caret, since);
             }
             let global = ui.ctx().layer_transform_to_global(ui.layer_id()).unwrap_or_default();
             ui.output_mut(|output| {
@@ -842,11 +878,13 @@ struct Placed {
     whole: Rect,
     /// How wide a letter is.
     digit: f32,
+    /// How wide the numbers are, which stay when the text goes sideways.
+    gutter: f32,
 }
 
 impl Placed {
     fn is_over_numbers(&self, pointer: Pos2) -> bool {
-        pointer.x < self.text.x - MARGIN
+        pointer.x < self.whole.left() + self.gutter
     }
 }
 

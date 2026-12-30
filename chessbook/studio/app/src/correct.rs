@@ -21,7 +21,7 @@ impl Studio {
     /// undone in its editor.
     pub(crate) fn mend(&mut self, ctx: &Context, mending: Mending) {
         let Some(open) = &mut self.open else { return };
-        let mended = open.book.mended(mending);
+        let mended = open.book.mended(mending, &self.preferences.entities);
         for (path, new) in &mended {
             open.rewrite(path, new);
         }
@@ -30,6 +30,28 @@ impl Studio {
             0 => self.words.get("There was nothing to change in the chapters.").into(),
             count => self.words.with("Chapters changed: %1", &count.to_string()),
         };
+    }
+
+    /// Does so only with the ones that no reader can show, and says how many
+    /// they were.
+    pub(crate) fn mend_broken(&mut self) -> usize {
+        let Some(open) = &mut self.open else { return 0 };
+        let mended = open.book.mended_broken(&self.preferences.entities);
+        for (path, new) in &mended {
+            open.rewrite(path, new);
+        }
+        // Nothing is being typed that the page would have to wait for.
+        open.settle(0.0);
+        mended.len()
+    }
+
+    /// Mends them if the user has it done now, and says so.
+    pub(crate) fn mend_if(&mut self, is_wanted: bool) {
+        let count = if is_wanted { self.mend_broken() } else { 0 };
+        if count > 0 {
+            let said = self.words.with("Chapters mended: %1", &count.to_string());
+            self.status = format!("{} {said}", self.status).trim().to_string();
+        }
     }
 
     /// What is said after something of the chapters no reader can show.
@@ -47,7 +69,7 @@ impl Studio {
     /// sheet to be validated.
     pub(crate) fn validate_styles(&mut self, ctx: &Context) -> Result<(), String> {
         let Some(book) = self.book() else { return Ok(()) };
-        let Some(page) = page(book, &self.words) else {
+        let Some(page) = page(book, &self.words, &self.preferences.css_levels) else {
             let nothing = "This EPUB does not contain any CSS stylesheets to validate.";
             return Err(self.words.get(nothing).into());
         };
@@ -71,8 +93,8 @@ fn escape(text: &str) -> String {
 }
 
 /// The page, with a form for each style sheet, if there is one.
-fn page(book: &Book, words: &Words) -> Option<String> {
-    let profile = if book.package().version.starts_with('3') { "css3" } else { "css21" };
+fn page(book: &Book, words: &Words, levels: &[String; 2]) -> Option<String> {
+    let profile = &levels[usize::from(book.package().version.starts_with('3'))];
     let form = |path: &str| {
         let text = book.text(path)?;
         Some(format!(
@@ -109,15 +131,16 @@ mod tests {
             let files = sheets.iter().copied().chain([("livro.opf", opf.as_str())]);
             Book::new(files.map(|(path, data)| (path.into(), data.into())).collect())
         };
+        let levels = ["css21", "css3"].map(String::from);
         let sheets = [("a.css", "p{content:'</textarea>'}"), ("O/b&c.css", "")];
-        let page = page(&book("3.0", &sheets), &Words::default()).unwrap();
+        let page = page(&book("3.0", &sheets), &Words::default(), &levels).unwrap();
         assert_eq!(page.matches("<form ").count(), 2);
         assert!(page.contains("\np{content:'&lt;/textarea&gt;'}</textarea>"));
         assert!(page.contains("<button>O/b&amp;c.css</button>") && page.contains("\"css3\""));
         assert!(!page.contains("<script"));
-        let old = super::page(&book("2.0", &sheets), &Words::default()).unwrap();
+        let old = super::page(&book("2.0", &sheets), &Words::default(), &levels).unwrap();
         assert!(old.contains("\"css21\""));
-        assert_eq!(super::page(&book("3.0", &[]), &Words::default()), None);
+        assert_eq!(super::page(&book("3.0", &[]), &Words::default(), &levels), None);
     }
 
     #[test]

@@ -35,7 +35,7 @@
 - A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
   nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
-### Interface nova em Rust (nove primeiras etapas)
+### Interface nova em Rust (nove etapas e o começo da décima)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
@@ -109,6 +109,12 @@
 - Reformatar as folhas de estilo, em várias linhas ou uma linha por regra.
 - Reestruturar o livro no padrão do Sigil e usar as extensões padrão de arquivo, com os
   links corrigidos.
+- Preferências (F5): tema, fontes, cores do código, quebra de linha, versão dos livros
+  novos, conserto ao abrir e ao salvar, recursos da internet e scripts na página, idioma,
+  entidades preservadas e listas de palavras. Na primeira vez, o que você tinha mudado no
+  Sigil é trazido.
+- Atalhos: dá para escolher as teclas de cada comando, dos recortes, das extensões e das
+  listas de automação. Elas valem também com o cursor na página.
 - *Ferramentas de EPUB 3*: atualizar as propriedades do manifesto, gerar ou remover o
   NCX e o Guide, e pôr o Nav na ordem de leitura ou tirar.
 

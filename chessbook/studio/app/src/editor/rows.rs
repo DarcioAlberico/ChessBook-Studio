@@ -32,6 +32,7 @@ pub struct Rows {
     /// Where each row begins. There is always one.
     starts: Vec<usize>,
     end: usize,
+    widest: f32,
 }
 
 impl Rows {
@@ -44,6 +45,7 @@ impl Rows {
         mut measure: impl FnMut(char) -> f32,
     ) -> Rows {
         let mut starts = vec![0];
+        let mut widest: f32 = 0.0;
         let mut row = 0;
         // How far the present row goes, and where it may be broken: the place
         // and how far the row went until there.
@@ -70,11 +72,17 @@ impl Rows {
                 }
             }
             x += wide;
+            widest = widest.max(x);
             if is_space {
                 gap = Some((at + letter.len_utf8(), x));
             }
         }
-        Rows { starts, end: text.len() }
+        Rows { starts, end: text.len(), widest }
+    }
+
+    /// How far the longest goes.
+    pub fn widest(&self) -> f32 {
+        self.widest
     }
 
     pub fn len(&self) -> usize {
