@@ -17,7 +17,7 @@ use studio_book::{Blank, Book, Kind, Layout};
 use crate::chess::{Job, texture};
 use crate::dialogs::{Opened, Plugins as Manager, Runner};
 use crate::lang::Words;
-use crate::python::{Missing, Python, Scratch, run};
+use crate::python::{self, Missing, Python, Scratch, run};
 use crate::{Command, Entry, MANAGERS, Question, Studio, ini, plain, show_entries};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +68,8 @@ pub struct Ended {
 pub struct Plugins {
     pub settings: Settings,
     pub user: PathBuf,
+    /// Where the program is, which some plugins may have come with.
+    program: PathBuf,
     found: Vec<Plugin>,
     /// When the folder last changed, as of the last look.
     seen: Option<Option<SystemTime>>,
@@ -88,6 +90,7 @@ impl Plugins {
         Plugins {
             settings: Settings::default(),
             user: user.to_path_buf(),
+            program: python::own_folder().unwrap_or_default(),
             found: Vec::new(),
             seen: None,
             of_sigil: list_of_sigil(user, "plugin_user_map"),
@@ -102,7 +105,7 @@ impl Plugins {
         let changed = std::fs::metadata(folder).and_then(|folder| folder.modified()).ok();
         if self.seen != Some(changed) {
             self.seen = Some(changed);
-            self.found = plugins(&self.user);
+            self.found = plugins(&self.user, &self.program);
             self.icons.clear();
         }
         &self.found
@@ -481,6 +484,12 @@ impl Studio {
     /// is not to be its own.
     pub fn set_sigil(&mut self, sigil: &str, python: &str) {
         (self.plugins.settings.sigil, self.plugins.settings.python) = (sigil.into(), python.into());
+    }
+
+    /// Has the plugins that came with the program be in this folder.
+    pub fn set_program_folder(&mut self, folder: &Path) {
+        self.plugins.program = folder.to_path_buf();
+        self.plugins.renew();
     }
 }
 

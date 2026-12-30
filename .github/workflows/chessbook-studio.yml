@@ -6,12 +6,18 @@ on:
       - 'chessbook/studio/**'
       - 'chessbook/rust/**'
       - 'src/Resource_Files/ts/**'
+      - 'src/Resource_Files/python3lib/**'
+      - 'src/Resource_Files/plugin_launchers/**'
+      - 'chessbook/plugins/TranslateBook/**'
       - '.github/workflows/chessbook-studio.yml'
   pull_request:
     paths:
       - 'chessbook/studio/**'
       - 'chessbook/rust/**'
       - 'src/Resource_Files/ts/**'
+      - 'src/Resource_Files/python3lib/**'
+      - 'src/Resource_Files/plugin_launchers/**'
+      - 'chessbook/plugins/TranslateBook/**'
   workflow_dispatch:
 
 jobs:
@@ -26,3 +32,37 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+
+  installer:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Its Python is the one that goes in the installer.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: choco upgrade innosetup -y --no-progress
+      - run: python -m pip install -r chessbook/studio/installer/requirements.txt
+      - run: python chessbook/studio/installer/package.py --output dist
+      # The check also says when something of another Python was used.
+      - name: Install, check and uninstall
+        shell: pwsh
+        run: |
+          $folder = "$env:RUNNER_TEMP\installed"
+          $setup = (Get-Item dist\*-Setup.exe).FullName
+          $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $done = Start-Process $setup ($quiet + '/CURRENTUSER', "/DIR=$folder") -Wait -PassThru
+          if ($done.ExitCode) { throw "The installer ended with $($done.ExitCode)" }
+          python chessbook/studio/installer/package.py --check $folder
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $done = Start-Process "$folder\unins000.exe" $quiet -Wait -PassThru
+          if ($done.ExitCode) { throw "The uninstaller ended with $($done.ExitCode)" }
+          # It goes on for a moment, to delete itself.
+          Start-Sleep 5
+          if (Test-Path "$folder\Lib") { throw 'The uninstaller left files behind' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChessBookStudio-Windows
+          path: dist/*-Setup.exe
+          retention-days: 14

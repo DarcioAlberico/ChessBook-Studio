@@ -1,5 +1,7 @@
 //! The plugins: one that runs, and the list of the ones there are.
 
+use std::path::PathBuf;
+
 use eframe::egui::{Button, ComboBox, Context, Grid, ScrollArea, TextEdit, Ui};
 use studio_book::Book;
 use studio_book::plugin::{About, Finding, Plugin, Reply, Role, Severity, install};
@@ -117,7 +119,9 @@ impl Runner {
         let findings = reply.findings.iter().filter(is_flaw).count();
         studio.plugins.ended = Some(Ended { is_success: true, findings });
         self.closes = role == Role::Validation || self.plugin.ends_alone || self.is_automated;
-        studio.status = if self.plugin.name == TRANSLATOR {
+        // The user may have given it up, and it says so.
+        let is_translated = self.plugin.name == TRANSLATOR && !reply.modified.is_empty();
+        studio.status = if is_translated {
             let said = "Book translated in memory. Save it to keep the translation.";
             studio.words.get(said).to_string()
         } else {
@@ -233,6 +237,7 @@ enum Asked {
 }
 
 pub struct Plugins {
+    user: PathBuf,
     rows: Vec<Plugin>,
     chosen: Option<usize>,
     settings: Settings,
@@ -244,6 +249,7 @@ impl Plugins {
     pub fn new(plugins: &mut plugins::Plugins) -> Plugins {
         plugins.renew();
         Plugins {
+            user: plugins.user.clone(),
             rows: plugins.found().to_vec(),
             chosen: None,
             settings: plugins.settings.clone(),
@@ -314,13 +320,21 @@ impl Dialog for Plugins {
         });
         let chosen = self.chosen.and_then(|chosen| self.rows.get(chosen));
         ui.label(chosen.map_or("", |plugin| plugin.description.as_str()));
+        let is_theirs = |plugin: &Plugin| plugin.is_of(&self.user);
         ui.horizontal(|ui| {
             for (label, asked, is_usable) in [
                 ("Add Plugin", Asked::Add, true),
-                ("Remove Plugin", Asked::Remove, chosen.is_some()),
-                ("Remove All", Asked::RemoveAll, !self.rows.is_empty()),
+                ("Remove Plugin", Asked::Remove, chosen.is_some_and(is_theirs)),
+                ("Remove All", Asked::RemoveAll, self.rows.iter().any(is_theirs)),
             ] {
-                if ui.add_enabled(is_usable, Button::new(words.get(label))).clicked() {
+                let button = ui.add_enabled(is_usable, Button::new(words.get(label)));
+                let is_kept = asked == Asked::Remove && chosen.is_some();
+                let button = if is_kept {
+                    button.on_disabled_hover_text(words.get("It came with the program."))
+                } else {
+                    button
+                };
+                if button.clicked() {
                     self.asked = Some(asked);
                 }
             }
@@ -365,7 +379,9 @@ impl Dialog for Plugins {
                 let chosen = self.chosen.and_then(|chosen| self.rows.get(chosen));
                 chosen.cloned().into_iter().collect()
             }
-            Asked::RemoveAll => self.rows.clone(),
+            Asked::RemoveAll => {
+                self.rows.iter().filter(|plugin| plugin.is_of(&self.user)).cloned().collect()
+            }
         };
         let names: Vec<&String> = going.iter().map(|plugin| &plugin.name).collect();
         let text = "Are you sure you want to remove the plugins listed below, for Sigil too?\n\

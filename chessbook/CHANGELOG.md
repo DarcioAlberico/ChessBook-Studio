@@ -101,7 +101,7 @@
   as duas versões lado a lado, com as palavras diferentes marcadas.
 - Menu *Extensões*: os plugins do Sigil rodam no programa novo, com o texto do que fazem
   aparecendo na hora e um botão para parar. Dá para adicionar, remover e pôr até dez
-  deles em botões. É preciso ter o Sigil no computador.
+  deles em botões.
 - *Traduzir livro...*, no menu *Xadrez*, com o plugin `TranslateBook`.
 - Menu *Automação*: listas de ferramentas, plugins e buscas salvas que rodam uma depois
   da outra, com um registro no fim. São as mesmas listas do Sigil.
@@ -131,6 +131,9 @@
 - Menu *Ajuda*.
 - A interface nos 20 idiomas do Sigil. O que ele não traduz, como quase todas as janelas
   do xadrez, aparece em inglês fora do português.
+- Instalador para Windows, com o Python junto: as extensões, a automação e as funções em
+  Python rodam sem o Sigil no computador, e a tradução do livro já vem instalada. Ele
+  instala só para o seu usuário, não pede senha de administrador e não mexe no Sigil.
 - *Ferramentas de EPUB 3*: atualizar as propriedades do manifesto, gerar ou remover o
   NCX e o Guide, e pôr o Nav na ordem de leitura ou tirar.
 

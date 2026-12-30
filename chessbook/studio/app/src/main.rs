@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use chessbook_studio::{NAME, Studio, user_folder};
-use eframe::egui::{Vec2, ViewportBuilder, vec2};
+use eframe::egui::{IconData, Vec2, ViewportBuilder, vec2};
 #[cfg(windows)]
 use eframe::{egui_wgpu::WgpuSetup, wgpu::Backends};
 
@@ -19,13 +19,20 @@ fn mend(window: ViewportBuilder) -> ViewportBuilder {
     ViewportBuilder { position: None, ..window }.with_inner_size(SIZE)
 }
 
+fn icon() -> IconData {
+    let picture =
+        include_bytes!("../../../../src/Resource_Files/icon/app_icons_alt/app_icon_256.png");
+    eframe::icon_data::from_png_bytes(picture).unwrap_or_default()
+}
+
 fn main() -> eframe::Result {
     #[cfg_attr(not(windows), expect(unused_mut))]
     let mut options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title(NAME)
             .with_inner_size(SIZE)
-            .with_min_inner_size(MIN_SIZE),
+            .with_min_inner_size(MIN_SIZE)
+            .with_icon(icon()),
         window_builder: Some(Box::new(mend)),
         ..Default::default()
     };

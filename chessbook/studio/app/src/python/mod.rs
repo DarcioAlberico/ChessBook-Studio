@@ -63,11 +63,17 @@ fn is_sigil(folder: &Path) -> bool {
     folder.join(LAUNCHER).is_file()
 }
 
+/// The folder of this program, which has what is needed of Sigil when it was
+/// installed.
+pub fn own_folder() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
+}
+
 /// Where Sigil may be, the likeliest first.
 fn places() -> Vec<PathBuf> {
     let mut places = Vec::new();
-    if let Some(own) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
-        places.push(own.to_path_buf());
+    if let Some(own) = own_folder() {
+        places.push(own.clone());
         // Where this project builds it.
         places.extend(own.ancestors().map(|folder| folder.join("build-native-vs/bin")));
     }
@@ -170,6 +176,8 @@ impl Python {
             let qt = if qt.join("platforms").is_dir() { qt } else { self.sigil.clone() };
             command
                 .env("PYTHONHOME", &self.sigil)
+                // What the user has for another Python is not for this one.
+                .env("PYTHONNOUSERSITE", "1")
                 .env("QT_QPA_PLATFORM_PLUGIN_PATH", qt.join("platforms"))
                 .env("QT_PLUGIN_PATH", qt)
                 .env("QT_QPA_PLATFORM", "windows")

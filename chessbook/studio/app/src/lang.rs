@@ -417,6 +417,7 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
     ),
     ("The Python %1 does not exist.", "O Python %1 não existe."),
     ("Folder of Sigil", "Pasta do Sigil"),
+    ("It came with the program.", "Ela veio com o programa."),
     ("Found by itself when empty", "Se ficar vazio, é encontrado sozinho"),
     (
         "Are you sure you want to remove the plugins listed below, for Sigil too?\nThis action \

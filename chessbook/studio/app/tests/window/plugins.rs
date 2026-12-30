@@ -416,6 +416,65 @@ fn the_files_go_where_sigil_would_have_them() {
 }
 
 /// Copies a folder that has no others in it.
+#[test]
+fn a_plugin_that_came_with_the_program_runs_and_stays() {
+    let said = "def run(bk):\n    print('vim junto')\n    return 0\n";
+    let program = Folder::new("vemjunto-programa");
+    plugin(&program, "Junto", "edit", "", said);
+    let Some(mut desk) = desk("vemjunto", |user| plugin(user, "Meu", "edit", "", said)) else {
+        return;
+    };
+    let window = &mut desk.window;
+    window.state_mut().set_program_folder(&program.0);
+    window.run();
+    menu(window, "Plugins", "Manage Plugins");
+    let is_offered = |window: &Window| {
+        let button = window.get_by_role_and_label(Role::Button, "Remove Plugin");
+        !button.accesskit_node().is_disabled()
+    };
+    window.get_by_label_contains("Junto, 0.1, Ana").click();
+    window.run();
+    assert!(!is_offered(window));
+    window.get_by_label_contains("Meu, 0.1, Ana").click();
+    window.run();
+    assert!(is_offered(window));
+    button(window, "Remove All");
+    assert!(!has(window, "\n    Junto"));
+    button(window, "Remove");
+    assert!(!desk.user.0.join("plugins/Meu").exists());
+    assert!(program.0.join("plugins/Junto").is_dir());
+    button(window, "OK");
+    choose_plugin(window, "Edit", "Junto");
+    tap(window, "Run Plugin");
+    wait(window, "the end", |window| has(window, "Status: finished"));
+    assert!(message(window).contains("vim junto"), "{}", message(window));
+}
+
+#[test]
+fn a_translation_is_told_of_only_when_there_is_one() {
+    let code = "def run(bk):\n\
+                \tprefs = bk.getPrefs()\n\
+                \tif prefs.get('again'):\n\
+                \t\tfor id, href in bk.text_iter():\n\
+                \t\t\tbk.writefile(id, bk.readfile(id).replace('rei', 'king'))\n\
+                \tprefs['again'] = True\n\
+                \tbk.savePrefs(prefs)\n\
+                \treturn 0\n";
+    let prepare = |user: &Folder| plugin(user, "TranslateBook", "edit", "", code);
+    let Some(mut desk) = desk("tradutor", prepare) else {
+        return;
+    };
+    let window = &mut desk.window;
+    for is_translated in [false, true] {
+        choose_plugin(window, "Edit", "TranslateBook");
+        tap(window, "Run Plugin");
+        wait(window, "the end", |window| has(window, "Status: finished"));
+        tap(window, "Close");
+        assert_eq!(has(window, "Book translated in memory."), is_translated);
+        assert_eq!(is_modified(window), is_translated);
+    }
+}
+
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for file in std::fs::read_dir(from).unwrap().flatten() {

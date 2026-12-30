@@ -150,15 +150,20 @@ impl Plugin {
         files.find(|file| file.is_file())
     }
 
+    /// Whether it is the user's, and not one that came with the program.
+    pub fn is_of(&self, user: &Path) -> bool {
+        self.folder.starts_with(user)
+    }
+
     pub fn remove(&self) -> Result<(), String> {
         fs::remove_dir_all(&self.folder).map_err(|error| error.to_string())
     }
 }
 
-/// The plugins of the user, by name.
-pub fn plugins(user: &Path) -> Vec<Plugin> {
+/// The plugins in a folder, by name.
+fn read_all(folder: &Path) -> BTreeMap<String, Plugin> {
     let mut found: BTreeMap<String, Plugin> = BTreeMap::new();
-    let folders = fs::read_dir(user.join(FOLDER)).into_iter().flatten().flatten();
+    let folders = fs::read_dir(folder).into_iter().flatten().flatten();
     for plugin in folders.filter_map(|folder| Plugin::read(&folder.path())) {
         // A copy kept beside it has the same name.
         let is_own = plugin.folder.file_name() == Some(OsStr::new(&plugin.name));
@@ -166,6 +171,14 @@ pub fn plugins(user: &Path) -> Vec<Plugin> {
             found.insert(plugin.name.clone(), plugin);
         }
     }
+    found
+}
+
+/// The plugins of the user and the ones that came with the program, whose
+/// folder is `program`, by name. The user's own takes the place of the other.
+pub fn plugins(user: &Path, program: &Path) -> Vec<Plugin> {
+    let mut found = read_all(&program.join(FOLDER));
+    found.extend(read_all(&user.join(FOLDER)));
     let mut plugins: Vec<Plugin> = found.into_values().collect();
     plugins.sort_by_cached_key(|plugin| plugin.name.to_lowercase());
     plugins
@@ -596,13 +609,24 @@ mod tests {
         user.write("plugins/C/plugin.xml", &about("C", "<engine>perl</engine>"));
         user.write("plugins/D/plugin.xml", "<plugin>");
         user.write("plugins_prefs/Zeta/plugin.png", "x");
-        let found = plugins(&user.0);
+        let found = plugins(&user.0, Path::new("nada"));
         let names: Vec<_> = found.iter().map(|it| (it.name.as_str(), it.starts_alone)).collect();
         assert_eq!(names, [("alfa", false), ("Zeta", true)]);
         assert!(found[0].folder.ends_with("alfa"));
         assert!(found[1].icon(&user.0).unwrap().ends_with("Zeta/plugin.png"));
         assert_eq!(found[0].icon(&user.0), None);
-        assert!(plugins(Path::new("nada")).is_empty());
+        assert!(plugins(Path::new("nada"), Path::new("nada")).is_empty());
+    }
+
+    #[test]
+    fn the_plugins_of_the_program_give_way_to_the_users() {
+        let (user, program) = (Folder::new("dono"), Folder::new("programa"));
+        user.write("plugins/Torre/plugin.xml", &about("Torre", ""));
+        program.write("plugins/Torre/plugin.xml", &about("Torre", ""));
+        program.write("plugins/Rei/plugin.xml", &about("Rei", ""));
+        let found = plugins(&user.0, &program.0);
+        let names: Vec<_> = found.iter().map(|it| (it.name.as_str(), it.is_of(&user.0))).collect();
+        assert_eq!(names, [("Rei", false), ("Torre", true)]);
     }
 
     #[test]
@@ -626,7 +650,7 @@ mod tests {
         assert_eq!((plugin.name.as_str(), plugin.script().is_file()), ("Torre", true));
         assert_eq!(install(&user.0, &source), Err(Unfit::Taken));
         plugin.remove().unwrap();
-        assert!(plugins(&user.0).is_empty());
+        assert!(plugins(&user.0, Path::new("nada")).is_empty());
 
         let out = pack("Bispo.zip", &[("Bispo/plugin.xml", &good), ("../fora.py", "")]);
         assert_eq!(install(&user.0, &out), Err(Unfit::NotPlugin));

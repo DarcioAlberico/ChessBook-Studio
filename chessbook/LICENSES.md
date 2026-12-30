@@ -112,6 +112,18 @@ Os dicionários de alemão, espanhol, francês e inglês que já vêm com o Sigi
 dentro do programa. As licenças deles (GPL, LGPL e MPL, conforme o idioma) estão em
 [About.txt](../src/Resource_Files/dictionaries/About.txt).
 
+### O instalador da interface nova
+
+Leva o Python (PSF-2.0, com as licenças do que vem dentro dele), as bibliotecas do
+lançador das extensões (`sigilgumbo`, Apache-2.0; `hunspell`, GPL, LGPL ou MPL) e os
+pacotes de [requirements.txt](studio/installer/requirements.txt), com as versões de lá.
+São os da tabela de pacotes Python, sem `numpy` e `fonttools`, mais `urllib3` (MIT) e
+`webencodings` (BSD). O PySide6 é usado sob a LGPL-3.0: as bibliotecas do Qt são arquivos
+separados, que podem ser trocados.
+
+A pasta `licenses` do programa instalado tem os textos, inclusive os de cada biblioteca
+Rust. Os dos pacotes Python ficam com eles, em `Lib/site-packages`.
+
 ### Fontes
 
 **Nenhuma fonte de xadrez é embarcada no instalador.** Ver

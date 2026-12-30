@@ -144,11 +144,11 @@ sai do C++ quando a etapa 10 fecha.
 
 ## Limites da etapa 9
 
-- Os plugins precisam de um Sigil no computador: o programa usa o lançador, as
-  bibliotecas e o Python dele. A pasta é encontrada sozinha ou escolhida em *Gerenciar
-  Extensões*. Levar tudo isso junto é da etapa 10.
-- Os plugins do ChessBook só rodam com o Sigil deste projeto. No Sigil oficial falta o
-  núcleo de xadrez, e o plugin avisa.
+- O programa instalado (parte 10.4) tem o lançador, as bibliotecas e o Python dele.
+  Compilado e rodado do código-fonte, precisa de um Sigil no computador para os plugins:
+  a pasta é encontrada sozinha ou escolhida em *Gerenciar Extensões*.
+- Os plugins do ChessBook rodam no programa instalado e no Sigil deste projeto. No Sigil
+  oficial falta o núcleo de xadrez, e o plugin avisa.
 - As extensões, as listas de automação e as funções de substituição são as mesmas do
   Sigil, nos arquivos dele. O que se adiciona ou remove num programa muda no outro. Os
   botões de execução rápida começam iguais aos do Sigil e depois são de cada um.
@@ -177,7 +177,7 @@ funcionando e com os seus testes, como as etapas.
 | 10.1 Preferências e atalhos | Aparência, geral, idioma, entidades, ortografia e as teclas que o usuário escolhe; o que estava no Sigil é trazido | feita |
 | 10.2 Comandos que faltam | Salvar uma cópia, zoom, próxima aba e próximo arquivo, histórico da área de transferência, painel de clipes, clipes ARIA, *Neste arquivo* nas buscas, renomear com expressão regular, salvar um arquivo à parte, abrir com outro programa, modelos próprios, imprimir, ajuda | feita |
 | 10.3 Idiomas | Os outros idiomas do Sigil | feita |
-| 10.4 Instalador | O lançador das extensões e o Python junto do programa, sem precisar do Sigil; instalador para Windows | |
+| 10.4 Instalador | O lançador das extensões e o Python junto do programa, sem precisar do Sigil; instalador para Windows | feita |
 | 10.5 macOS e Linux | A página do capítulo no Linux; o programa testado e empacotado nos dois | |
 | 10.6 O C++ sai | Só depois de o usuário aprovar | |
 
@@ -235,3 +235,19 @@ funcionando e com os seus testes, como as etapas.
   árabe dentro do editor de código aparece com as palavras invertidas.
 - Uma letra que nenhuma fonte do computador tem aparece como um quadrado.
 - O idioma muda ao fechar as preferências. O português de Portugal usa o do Brasil.
+
+## Limites da parte 10.4
+
+- O instalador é só para Windows de 64 bits, a partir do Windows 10 versão 1809. Ele não
+  tem assinatura digital, e o Windows pode avisar que o autor é desconhecido.
+- A página do capítulo precisa do WebView2, que vem com o Windows 11 e com quase todo
+  Windows 10. O instalador avisa quando ele falta, mas não o instala.
+- O Python que vai junto tem os pacotes que o Sigil dá aos plugins, menos o navegador do
+  Qt (QtWebEngine), que é maior que o programa inteiro. Um plugin que mostra páginas numa
+  janela própria não roda nele; com a pasta do Sigil em *Gerenciar Extensões*, roda.
+- Das extensões do ChessBook, só a tradução do livro vem junto: o que as outras fazem o
+  programa faz sozinho. Ela não pode ser removida. Uma cópia dela na pasta do usuário
+  vale no lugar da que veio.
+- As extensões, os dicionários e as listas do usuário continuam na pasta do Sigil, e a
+  desinstalação não mexe nela.
+- O programa não procura versões novas: para atualizar, é preciso rodar o instalador novo.

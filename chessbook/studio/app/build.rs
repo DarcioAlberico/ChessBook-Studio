@@ -1,5 +1,5 @@
 //! Packs what Sigil's translations say, without where each text is used,
-//! which is most of what is in them.
+//! which is most of what is in them, and gives the program its icon.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -12,6 +12,8 @@ use flate2::{Compression, write::DeflateEncoder};
 
 /// Where they are, seen from here.
 const FOLDER: &str = "../../../src/Resource_Files/ts";
+const ICON: &str = "../../../src/Resource_Files/icon/app_icons_alt/app.ico";
+const NAME: &str = "ChessBook Studio";
 
 /// A text without what says its key in a menu: the `&` before a letter, or the
 /// whole `(&F)` of a language whose own letters are no keys.
@@ -44,8 +46,19 @@ fn messages(path: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What Windows shows of the program: its icon, and its name and version.
+fn dress() {
+    println!("cargo::rerun-if-changed={ICON}");
+    let mut resource = winresource::WindowsResource::new();
+    resource.set_icon(ICON).set("ProductName", NAME).set("FileDescription", NAME);
+    resource.compile().unwrap();
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    if env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        dress();
+    }
     println!("cargo::rerun-if-changed={FOLDER}");
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut places: Vec<PathBuf> =
