@@ -1,8 +1,9 @@
 """Checks that the Python beside the program has all that the plugins need.
 
-    python3.exe check.py
+    python3 check.py FOLDER
 
-It is to be run by that Python, and says what is wrong or that all is well.
+It is to be run by that Python, which is in the folder, and says what is wrong or
+that all is well.
 
 Copyright (C) 2026 ChessBook Studio contributors.
 Licensed under the GNU General Public License v3 or later.
@@ -14,7 +15,13 @@ import json
 import sys
 from pathlib import Path
 
-HOME = Path(sys.executable).resolve().parent
+HOME = Path(sys.argv[1]).resolve()
+
+#: The libraries of the launcher, and what Qt calls the windows of the system.
+GUMBO, HUNSPELL, WINDOWS = {
+    "win32": ("sigilgumbo.dll", "hunspell.dll", {"windows"}),
+    "darwin": ("lib/libsigilgumbo.dylib", "lib/libhunspell.dylib", {"cocoa"}),
+}.get(sys.platform, ("libsigilgumbo.so", "libhunspell.so", {"xcb", "wayland"}))
 
 STANDARD = "asyncio bz2 ctypes decimal hashlib lzma multiprocessing sqlite3 ssl tkinter xml.etree"
 PACKAGES = (
@@ -37,11 +44,11 @@ def strangers():
 
 def launcher():
     """The parser and the dictionaries that every plugin is given."""
-    ctypes.CDLL(str(HOME / "sigilgumbo.dll"))
+    ctypes.CDLL(str(HOME / GUMBO))
     sys.path.insert(0, str(HOME / "plugin_launchers" / "python"))
     from pluginhunspell import HunspellChecker
 
-    spelling = HunspellChecker(str(HOME / "hunspell.dll"))
+    spelling = HunspellChecker(str(HOME / HUNSPELL))
     words = HOME / "hunspell_dictionaries" / "en_US"
     spelling.loadDictionary(f"{words}.aff", f"{words}.dic")
     assert spelling.check("bishop") and not spelling.check("bishpo"), "the dictionary is wrong"
@@ -52,7 +59,7 @@ def windows():
     from PySide6 import QtGui, QtWidgets
 
     application = QtWidgets.QApplication([])
-    assert application.platformName() == "windows", application.platformName()
+    assert application.platformName() in WINDOWS, application.platformName()
     formats = {bytes(it).decode() for it in QtGui.QImageReader.supportedImageFormats()}
     assert {"svg", "jpeg", "png", "webp"} <= formats, formats
     QtWidgets.QMessageBox().winId()

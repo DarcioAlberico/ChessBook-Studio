@@ -24,13 +24,15 @@ mod highlight;
 mod ini;
 mod keys;
 pub mod lang;
+#[cfg(target_os = "macos")]
+pub mod mac;
 mod open;
 mod outline;
 mod outside;
-mod pages;
+pub mod pages;
 mod plugins;
 pub mod prefs;
-mod preview;
+pub mod preview;
 mod print;
 mod python;
 mod reports;
@@ -43,6 +45,7 @@ mod table;
 mod templates;
 mod tools;
 mod view;
+mod web;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -87,6 +90,7 @@ use view::{Pane, Way, Zooms};
 
 pub use outside::Launching;
 pub use spelling::folder as user_folder;
+pub use web::for_the_page;
 
 pub const NAME: &str = "ChessBook Studio";
 
@@ -407,7 +411,11 @@ const FILE: [Entry; 13] = [
     plain("Print Page...", Command::Print { is_source: false }),
     entry("Close Tab", Command::CloseTab, CTRL, Key::W),
     entry("Close Book", Command::Close, CTRL_SHIFT, Key::W),
-    plain("Exit", Command::Exit),
+    if cfg!(target_os = "macos") {
+        entry("Exit", Command::Exit, CTRL, Key::Q)
+    } else {
+        plain("Exit", Command::Exit)
+    },
 ];
 const EDIT: [Entry; 8] = [
     entry("Undo", Command::Undo, CTRL, Key::Z),
@@ -1185,6 +1193,19 @@ impl Studio {
         }
     }
 
+    /// Does what the system asked for.
+    #[cfg(target_os = "macos")]
+    fn mind_system(&mut self, ctx: &Context) {
+        let (files, quits) = mac::take(ctx);
+        // Only one book is open at a time.
+        if quits {
+            self.go_on(ctx, Next::Exit);
+        } else if let Some(path) = files.into_iter().next() {
+            let is_games = is_pgn(&path.to_string_lossy());
+            self.go_on(ctx, if is_games { Next::Import(path) } else { Next::Open(path) });
+        }
+    }
+
     /// The whole window but the page, which needs the real one.
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
@@ -1205,6 +1226,8 @@ impl Studio {
                 self.hide_find(&ctx);
             }
             self.mind_outside(&ctx, false);
+            #[cfg(target_os = "macos")]
+            self.mind_system(&ctx);
             let dropped: Vec<PathBuf> = ctx.input(|input| {
                 input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect()
             });

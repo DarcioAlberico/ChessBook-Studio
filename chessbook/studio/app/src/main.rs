@@ -26,7 +26,6 @@ fn icon() -> IconData {
 }
 
 fn main() -> eframe::Result {
-    #[cfg_attr(not(windows), expect(unused_mut))]
     let mut options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title(NAME)
@@ -42,18 +41,39 @@ fn main() -> eframe::Result {
     if let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         setup.instance_descriptor.backends = Backends::from_env().unwrap_or(Backends::DX12);
     }
-    eframe::run_native(
-        NAME,
-        options,
-        Box::new(|creation| {
-            let mut studio = Studio::default();
-            if let Some(storage) = creation.storage {
-                studio.restore(storage, &user_folder());
-            }
-            if let Some(path) = std::env::args_os().nth(1) {
-                studio.start(&PathBuf::from(path));
-            }
-            Ok(Box::new(studio))
-        }),
-    )
+    chessbook_studio::for_the_page(&mut options);
+    run(options)
+}
+
+fn studio(creation: &eframe::CreationContext) -> Studio {
+    let mut studio = Studio::default();
+    if let Some(storage) = creation.storage {
+        studio.restore(storage, &user_folder());
+    }
+    if let Some(path) = std::env::args_os().nth(1) {
+        studio.start(&PathBuf::from(path));
+    }
+    studio
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run(options: eframe::NativeOptions) -> eframe::Result {
+    eframe::run_native(NAME, options, Box::new(|creation| Ok(Box::new(studio(creation)))))
+}
+
+/// The loop is made here for the system to be listened to before it runs, which
+/// is when the file that opened the program is told.
+#[cfg(target_os = "macos")]
+fn run(options: eframe::NativeOptions) -> eframe::Result {
+    use winit::platform::macos::EventLoopBuilderExtMacOS;
+    // The menu of the library quits without asking about the changes.
+    let events =
+        winit::event_loop::EventLoop::with_user_event().with_default_menu(false).build()?;
+    chessbook_studio::mac::listen();
+    let app = Box::new(|creation: &eframe::CreationContext| {
+        Ok(Box::new(studio(creation)) as Box<dyn eframe::App>)
+    });
+    let mut program = eframe::create_native(NAME, options, app, &events);
+    events.run_app(&mut program)?;
+    Ok(())
 }

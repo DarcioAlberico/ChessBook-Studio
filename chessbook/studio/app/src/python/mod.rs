@@ -22,8 +22,12 @@ const QT: &str = "6.8.2";
 /// How often a program that says nothing is looked at.
 const LOOK: Duration = Duration::from_millis(100);
 
+/// The Python that comes with this program, where it is not the one of Sigil.
+const OWN: &str = "python/bin/python3";
+
 /// What of the environment is of another Python.
-const FOREIGN: [&str; 21] = [
+const FOREIGN: [&str; 22] = [
+    "PYTHONHOME",
     "PYTHONPATH",
     "PYTHONOPTIMIZE",
     "PYTHONDEBUG",
@@ -64,9 +68,12 @@ fn is_sigil(folder: &Path) -> bool {
 }
 
 /// The folder of this program, which has what is needed of Sigil when it was
-/// installed.
+/// installed. On a Mac that is not where the program itself is.
 pub fn own_folder() -> Option<PathBuf> {
-    std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
+    let program = std::env::current_exe().ok()?;
+    let folder = program.parent()?;
+    let is_packed = cfg!(target_os = "macos") && folder.ends_with("Contents/MacOS");
+    if is_packed { folder.parent() } else { Some(folder) }.map(Path::to_path_buf)
 }
 
 /// Where Sigil may be, the likeliest first.
@@ -119,7 +126,7 @@ impl Python {
             }
             return Ok(Python { sigil, program, is_bundled: false });
         }
-        let own = ["python3.exe", "Frameworks/Python.framework/Versions/Current/bin/python3"];
+        let own = [OWN, "python3.exe", "Frameworks/Python.framework/Versions/Current/bin/python3"];
         let own = own.iter().map(|name| sigil.join(name)).find(|path| path.is_file());
         Ok(match own {
             Some(program) => Python { sigil, program, is_bundled: true },
@@ -147,19 +154,20 @@ impl Python {
             let prefix = self.sigil.parent().and_then(Path::parent);
             prefix.map(|prefix| prefix.join("lib/sigil"))
         };
-        let has_none = !self.sigil.join("sigilgumbo.dll").is_file();
+        let has_none = !["sigilgumbo.dll", "libsigilgumbo.so"]
+            .iter()
+            .any(|name| self.sigil.join(name).is_file());
         beside.filter(|it| has_none && it.is_dir()).unwrap_or_else(|| self.sigil.clone())
     }
 
     /// Python with nothing to run yet.
     fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
-        command.arg(match (self.is_bundled, cfg!(windows)) {
-            (true, true) => "-Bu",
-            (true, false) => "-EBu",
-            // Nor is it to write in a folder that is not of its own.
-            (false, _) => "-Bu",
-        });
+        let is_own = self.is_bundled && self.program.ends_with(OWN);
+        // The one of Sigil knows its place, and takes nothing from outside. None
+        // is to write in a folder that is not of its own.
+        let is_shut = self.is_bundled && !is_own && !cfg!(windows);
+        command.arg(if is_shut { "-EBu" } else { "-Bu" });
         let libraries = self.libraries();
         let before = |first: PathBuf, name: &str| -> OsString {
             let others = std::env::var_os(name).unwrap_or_default();
@@ -167,23 +175,24 @@ impl Python {
             let all: Vec<PathBuf> = std::iter::once(first).chain(others).collect();
             std::env::join_paths(all).unwrap_or_default()
         };
-        if self.is_bundled && cfg!(windows) {
+        if is_own || self.is_bundled && cfg!(windows) {
             for name in FOREIGN {
                 command.env_remove(name);
             }
+            // What the user has for another Python is not for this one.
+            command.env("PYTHONNOUSERSITE", "1").env("PYTHONPATH", self.sigil.join(LIBRARY));
+        }
+        if self.is_bundled && cfg!(windows) {
             // Its own Qt, if it has one: that of Sigil may be another.
             let qt = self.sigil.join("Lib/site-packages/PySide6/plugins");
             let qt = if qt.join("platforms").is_dir() { qt } else { self.sigil.clone() };
             command
                 .env("PYTHONHOME", &self.sigil)
-                // What the user has for another Python is not for this one.
-                .env("PYTHONNOUSERSITE", "1")
                 .env("QT_QPA_PLATFORM_PLUGIN_PATH", qt.join("platforms"))
                 .env("QT_PLUGIN_PATH", qt)
                 .env("QT_QPA_PLATFORM", "windows")
-                .env("PATH", before(self.sigil.clone(), "PATH"))
-                .env("PYTHONPATH", self.sigil.join(LIBRARY));
-        } else {
+                .env("PATH", before(self.sigil.clone(), "PATH"));
+        } else if !is_own {
             command.env("PYTHONPATH", before(self.sigil.join(LIBRARY), "PYTHONPATH"));
             if cfg!(target_os = "linux") {
                 command.env("LD_LIBRARY_PATH", before(libraries, "LD_LIBRARY_PATH"));
@@ -358,6 +367,24 @@ pub mod tests {
     fn a_folder_without_the_launcher_is_not_of_sigil() {
         let folder = env!("CARGO_MANIFEST_DIR");
         assert_eq!(Python::find(folder, "").unwrap_err().1, folder);
+    }
+
+    #[test]
+    fn the_python_beside_the_program_is_its_own() {
+        let scratch = Scratch::new().unwrap();
+        let folder = scratch.folder("programa").unwrap();
+        for name in [LAUNCHER, OWN, "libsigilgumbo.so"] {
+            let path = folder.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let python = Python::find(&folder.to_string_lossy(), "").unwrap();
+        assert_eq!((python.program(), python.libraries()), (&*folder.join(OWN), folder.clone()));
+        let command = python.say("");
+        assert_eq!(command.get_args().next().unwrap(), "-Bu");
+        let given = |name: &str| command.get_envs().find(|(own, _)| *own == name).unwrap().1;
+        assert_eq!(given("PYTHONPATH").unwrap(), folder.join(LIBRARY).as_os_str());
+        assert_eq!((given("PYTHONSTARTUP"), given("PYTHONNOUSERSITE")), (None, Some("1".as_ref())));
     }
 
     #[test]
