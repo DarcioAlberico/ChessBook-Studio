@@ -35,7 +35,7 @@
 - A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
   nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
-### Interface nova em Rust (sete primeiras etapas)
+### Interface nova em Rust (oito primeiras etapas)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
@@ -90,6 +90,15 @@
 - Recortes e buscas salvas, em grupos, os mesmos do Sigil. Dá para importar e exportar
   em INI, CSV ou texto, e rodar um grupo inteiro de buscas.
 - Antes de substituir tudo, ver cada troca e escolher quais fazer.
+- Relatórios (Ctrl+Shift+R) dos arquivos, imagens, estilos, classes, links, caracteres
+  e buscas salvas, e também das partidas, dos diagramas, da notação e das fontes de
+  xadrez. Dá para filtrar, ordenar, salvar em CSV e ir ao lugar no texto.
+- Excluir as imagens, os vídeos, os áudios e os estilos que nada no livro usa. O
+  programa mostra a lista e pergunta antes.
+- Pontos de verificação do livro, os mesmos do Sigil: criar, descrever, restaurar, ver
+  o registro e remover.
+- Comparar o livro com um ponto de verificação: quais arquivos mudaram e, em cada um,
+  as duas versões lado a lado, com as palavras diferentes marcadas.
 
 ### Travadas ao abrir e ao fechar
 

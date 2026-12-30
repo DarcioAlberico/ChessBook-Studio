@@ -2,6 +2,8 @@
 //! contents and the others about the book as a whole.
 
 mod anchor;
+mod checkpoints;
+mod comparison;
 mod contents;
 mod cover;
 mod flaws;
@@ -12,6 +14,7 @@ mod look;
 mod meaning;
 mod metadata;
 mod replacements;
+mod reports;
 mod shelf;
 mod spelling;
 
@@ -22,6 +25,8 @@ use crate::Studio;
 use crate::lang::Words;
 
 pub use anchor::Anchor;
+pub use checkpoints::{Checkpoints, Log, Repositories};
+pub use comparison::Comparison;
 pub use contents::Contents;
 pub use cover::Cover;
 pub use flaws::Flaws;
@@ -31,6 +36,7 @@ pub use insert::Insert;
 pub use meaning::Meaning;
 pub use metadata::Metadata;
 pub use replacements::Replacements;
+pub use reports::Reports;
 pub use shelf::Keeper;
 pub use spelling::Spelling;
 
@@ -98,7 +104,8 @@ impl Studio {
         let (mut accepted, mut cancelled) = (false, false);
         let modal = Modal::new(Id::unique("dialog")).show(ctx, |ui| {
             ui.set_width(dialog.width().min(ctx.content_rect().width() - 80.0));
-            ui.strong(words.get(dialog.title()));
+            // Some are called as the entry of the menu is.
+            ui.strong(words.get(dialog.title()).trim_end_matches("..."));
             ui.separator();
             dialog.show(ui, words, self.open.as_ref().map(|open| &open.book));
             ui.add_space(8.0);

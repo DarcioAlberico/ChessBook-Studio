@@ -16,7 +16,7 @@ use crate::dialogs::{Opened, Spelling};
 use crate::editor::Cursor;
 use crate::open::Open;
 use crate::saved::Shelves;
-use crate::{CTRL_ALT, Command, Entry, Studio, entry, plain};
+use crate::{CTRL_ALT, Command, Entry, Studio, checkpoints, entry, plain};
 
 macro_rules! shipped {
     ($name:literal) => {
@@ -367,11 +367,12 @@ pub fn can(open: &Open, act: Act) -> bool {
 }
 
 impl Studio {
-    /// Has the dictionaries, the words, the clips and the searches of the user
-    /// be in this folder.
+    /// Has the dictionaries, the words, the clips, the searches and the
+    /// checkpoints of the user be in this folder.
     pub fn set_user_folder(&mut self, folder: &Path) {
         self.speller = Speller::new(folder.to_path_buf());
         self.saved = Shelves::new(folder);
+        self.checkpoints = checkpoints::folder(folder);
     }
 
     pub(crate) fn spell(&mut self, ctx: &Context, act: Act) {

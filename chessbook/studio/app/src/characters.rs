@@ -32,6 +32,15 @@ fn read(line: &'static str) -> Option<Character> {
     Some(Character { new, shown, entity: next().unwrap_or(""), name: next().unwrap_or("") })
 }
 
+/// The entity of a letter and what it is, in English.
+pub fn named(letter: char) -> Option<(&'static str, &'static str)> {
+    let mut own = [0; 4];
+    let own: &str = letter.encode_utf8(&mut own);
+    let is_it = |it: &Character| it.new == own || it.new == format!("&#{};", letter as u32);
+    let found = LIST.lines().filter_map(read).find(is_it)?;
+    Some((found.entity, found.name))
+}
+
 impl Studio {
     /// Stays open while the user writes.
     pub(crate) fn show_characters(&mut self, ctx: &Context) {

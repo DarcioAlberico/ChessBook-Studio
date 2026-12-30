@@ -5,6 +5,7 @@
 
 mod browser;
 mod characters;
+mod checkpoints;
 mod chess;
 mod correct;
 mod dialogs;
@@ -18,6 +19,7 @@ mod open;
 mod outline;
 mod pages;
 mod preview;
+mod reports;
 mod saved;
 mod search;
 mod spelling;
@@ -34,9 +36,11 @@ use eframe::egui::{
     Modal, Modifiers, Panel, Popup, ScrollArea, TextEdit, Ui, ViewportCommand,
     containers::menu::MenuButton,
 };
+use studio_book::history::History;
 use studio_book::{Blank, Book, OpenError, Page, SaveError, Word, markup};
 
 use browser::{BOOK, Naming};
+use checkpoints::CHECKPOINTS;
 use chess::{Chess, is_pgn};
 use dialogs::{Keeper, Opened, Replacements};
 use editor::{Cursor, Proof};
@@ -46,6 +50,7 @@ use lang::Words;
 use open::{Open, Outcome};
 use pages::Link;
 use preview::{Event, Preview};
+use reports::Which;
 use saved::{Shelf, Shelves};
 use spelling::{Answer, SPELLING, Speller};
 use tools::{TOOLS, Tool};
@@ -65,6 +70,8 @@ const CHESS: &str = "chess";
 const SPELL: &str = "spelling";
 /// And how the text is formatted.
 const FORMAT: &str = "format";
+/// And which report was last seen.
+const REPORT: &str = "report";
 
 pub struct Studio {
     pub words: Words,
@@ -82,6 +89,8 @@ pub struct Studio {
     naming: Option<Naming>,
     /// The dialog in front, if there is one.
     dialog: Option<Opened>,
+    /// The folder of the checkpoints of every book.
+    checkpoints: PathBuf,
     /// What the index looks for.
     index: Vec<Word>,
     chess: Chess,
@@ -95,6 +104,8 @@ pub struct Studio {
     shows_characters: bool,
     /// Whether the list of words has the right ones too.
     shows_every_word: bool,
+    /// The report last looked at.
+    report: Which,
     /// The line to go to, while the user is asked for it.
     line: Option<String>,
     /// Whether the editor gets the keyboard once no question is in front.
@@ -147,6 +158,11 @@ enum Question {
         files: Vec<String>,
         text: String,
     },
+    /// Whether to take selectors out of the style sheets.
+    Drop {
+        selectors: Vec<(String, usize)>,
+        text: String,
+    },
     /// Whether files on disk replace the ones of the book.
     Replace {
         sources: Vec<PathBuf>,
@@ -162,6 +178,16 @@ enum Question {
     /// Whether to write over a page there is.
     Remake {
         page: Page,
+        text: String,
+    },
+    /// Whether to have the book be as in a checkpoint.
+    Restore {
+        name: String,
+        text: String,
+    },
+    /// Whether to remove the checkpoints of some books, by their identifiers.
+    Forget {
+        ids: Vec<String>,
         text: String,
     },
     /// Whether to write in a folder that has files.
@@ -203,6 +229,7 @@ enum Command {
     Search(Act),
     Files(browser::Act),
     Tool(Tool),
+    Checkpoint(checkpoints::Act),
     Chess(chess::Act),
     Spell(spelling::Act),
     Format(format::Act),
@@ -297,6 +324,7 @@ impl Default for Studio {
             find: Find::default(),
             naming: None,
             dialog: None,
+            checkpoints: checkpoints::folder(&spelling::folder()),
             index: Vec::new(),
             chess: Chess::default(),
             speller: Speller::default(),
@@ -305,6 +333,7 @@ impl Default for Studio {
             origins: Vec::new(),
             shows_characters: false,
             shows_every_word: false,
+            report: Which::default(),
             line: None,
             back_to_text: false,
             status: String::new(),
@@ -431,6 +460,7 @@ impl eframe::App for Studio {
         eframe::set_value(storage, CHESS, &self.chess.kept());
         let Manner { keeps_attributes, hides_buttons } = self.manner;
         eframe::set_value(storage, FORMAT, &(keeps_attributes, hides_buttons));
+        eframe::set_value(storage, REPORT, &self.report);
         eframe::set_value(storage, SPELL, &(self.speller.is_shown, self.shows_every_word));
     }
 
@@ -452,6 +482,7 @@ impl Studio {
         self.chess.restore(eframe::get_value(storage, CHESS).unwrap_or_default());
         (self.speller.is_shown, self.shows_every_word) =
             eframe::get_value(storage, SPELL).unwrap_or_default();
+        self.report = eframe::get_value(storage, REPORT).unwrap_or_default();
         if let Some((keeps_attributes, hides_buttons)) = eframe::get_value(storage, FORMAT) {
             self.manner = Manner { keeps_attributes, hides_buttons };
         }
@@ -588,6 +619,7 @@ impl Studio {
             Command::Search(act) => self.search(ctx, act),
             Command::Files(act) => self.manage(ctx, act),
             Command::Tool(tool) => self.use_tool(ctx, tool),
+            Command::Checkpoint(act) => self.do_checkpoint(ctx, act),
             Command::Chess(act) => self.do_chess(ctx, act),
             Command::Spell(act) => self.spell(ctx, act),
             Command::Format(act) => self.format(ctx, act),
@@ -985,6 +1017,12 @@ impl Studio {
                     ui.checkbox(&mut self.speller.is_shown, label);
                 });
             }
+            MenuButton::new(self.words.get("Checkpoints")).ui(ui, |ui| {
+                let is_usable = |command| {
+                    has_book || command == Command::Checkpoint(checkpoints::Act::Repositories)
+                };
+                chosen = show_entries(ui, &self.words, &CHECKPOINTS, is_usable).or(chosen);
+            });
             MenuButton::new(self.words.get("Chess")).ui(ui, |ui| {
                 chosen = self.chess_menu(ui).or(chosen);
             });
@@ -1206,9 +1244,12 @@ impl Studio {
         let text = match question {
             Question::Notice(text)
             | Question::Delete { text, .. }
+            | Question::Drop { text, .. }
             | Question::Replace { text, .. }
             | Question::Merge { text, .. }
             | Question::Remake { text, .. }
+            | Question::Restore { text, .. }
+            | Question::Forget { text, .. }
             | Question::Fill { text, .. } => text.as_str(),
             Question::Sort(_) => {
                 self.words.get("Are you sure you want to sort the selected files alphanumerically?")
@@ -1220,12 +1261,14 @@ impl Studio {
         let buttons: &[&str] = match question {
             Question::Notice(_) => &["Close"],
             Question::Unsaved(_) => &["Save", "Don't Save", "Cancel"],
-            Question::Delete { .. } => &["Delete", "Cancel"],
+            Question::Delete { .. } | Question::Drop { .. } => &["Delete", "Cancel"],
             Question::Replace { .. } => &["Replace", "Don't Replace", "Cancel"],
             Question::Sort(_) => &["Sort", "Cancel"],
             Question::Merge { .. } => &["Merge", "Cancel"],
             Question::Remake { .. } => &["Replace", "Cancel"],
             Question::Fill { .. } => &["Continue", "Cancel"],
+            Question::Restore { .. } => &["Restore", "Cancel"],
+            Question::Forget { .. } => &["Remove", "Cancel"],
         };
         let mut pressed = None;
         let modal = Modal::new(Id::unique("question")).show(ctx, |ui| {
@@ -1252,6 +1295,9 @@ impl Studio {
                 }
             }
             (Question::Delete { files, .. }, Some("Delete")) => self.delete(ctx, &files),
+            (Question::Drop { selectors, .. }, Some("Delete")) => {
+                self.drop_selectors(ctx, &selectors);
+            }
             (Question::Replace { sources, .. }, Some(answer @ ("Replace" | "Don't Replace"))) => {
                 self.import(ctx, &sources, answer == "Replace");
             }
@@ -1265,6 +1311,15 @@ impl Studio {
                 self.question = done.err().map(Question::Notice);
             }
             (Question::Fill { folder, .. }, Some("Continue")) => self.write_folder(&folder),
+            (Question::Restore { name, .. }, Some("Restore")) => {
+                let done = self.restore_checkpoint(ctx, &name);
+                self.question = done.err().map(Question::Notice);
+            }
+            (Question::Forget { ids, .. }, Some("Remove")) => {
+                let ones = ids.iter().map(|id| History::new(&self.checkpoints, id).remove());
+                let failed: Vec<String> = ones.filter_map(Result::err).collect();
+                self.question = (!failed.is_empty()).then(|| Question::Notice(failed.join("\n")));
+            }
             _ => {}
         }
         ctx.request_repaint();
@@ -1273,7 +1328,17 @@ impl Studio {
 
 /// Every command that may have keys.
 fn all_entries() -> impl Iterator<Item = &'static Entry> {
-    let tables = [&FILE[..], &EDIT, &SEARCH, &BOOK, &TOOLS, &SPELLING, &chess::DIAGRAMS, &SHELVES];
+    let tables = [
+        &FILE[..],
+        &EDIT,
+        &SEARCH,
+        &BOOK,
+        &TOOLS,
+        &SPELLING,
+        &chess::DIAGRAMS,
+        &SHELVES,
+        &CHECKPOINTS,
+    ];
     tables.into_iter().flatten().chain(format::entries())
 }
 

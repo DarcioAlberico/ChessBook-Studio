@@ -209,7 +209,7 @@ fn place(rows: &mut Rows, name: &str, texts: [String; 3]) {
 }
 
 /// The entries with their whole names, and the groups that have none.
-fn named(rows: &Rows) -> Vec<(String, &Saved)> {
+pub fn named(rows: &Rows) -> Vec<(String, &Saved)> {
     let mut named = Vec::new();
     let mut groups: Vec<&str> = Vec::new();
     for (at, Row { depth, item }) in rows.iter().enumerate() {

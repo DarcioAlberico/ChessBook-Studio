@@ -2,32 +2,6 @@
 
 use super::*;
 
-/// Where the user keeps the clips and the searches, which goes away with the
-/// test.
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new(name: &str) -> Folder {
-        let path = std::env::temp_dir().join(format!("studio-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
-        Folder(path)
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.0.join(name), text).unwrap();
-    }
-
-    fn read(&self, name: &str) -> String {
-        std::fs::read_to_string(self.0.join(name)).unwrap()
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 const CLIPS: &str = "sigil_clips_v6.ini";
 const SEARCHES: &str = "sigil_searches_v6.ini";
 
@@ -50,13 +24,6 @@ fn select(window: &mut Window, text: &str) {
     look_for(window, text, "");
     press(window, CTRL, Key::G);
     press(window, NONE, Key::Escape);
-}
-
-fn menu(window: &mut Window, title: &str, label: &str) {
-    button(window, title);
-    // Some have a button too, which is drawn before.
-    window.get_all_by_role_and_label(Role::Button, label).last().unwrap().click();
-    window.run();
 }
 
 #[test]

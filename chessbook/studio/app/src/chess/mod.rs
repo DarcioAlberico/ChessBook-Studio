@@ -29,6 +29,8 @@ use crate::dialogs::Opened;
 use crate::open::Open;
 use crate::{Ask, CTRL_SHIFT, Command, Entry, Question, Studio, entry, plain, show_entries};
 
+pub use check::texts;
+pub use core::{Job, News, ask};
 pub use game::is_pgn;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

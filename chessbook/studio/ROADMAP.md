@@ -16,7 +16,7 @@ sai do C++ quando a etapa 10 fecha.
 | 5. Xadrez | Tabuleiro, lista de lances, assistente de importação de PGN, inserir diagrama, motor, análise, reconhecimento | `src/Chess` | feita |
 | 6. Correção | Verificação do código, reparo de XHTML, validação, ortografia | `Parsers`, `CleanSource`, `SpellcheckEditor`, `ValidationResultsView` | feita |
 | 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | feita |
-| 8. Relatórios e histórico | Relatórios, pontos de restauração, comparação | `Reports`, `ManageRepos`, `ChgViewer` | |
+| 8. Relatórios e histórico | Relatórios, pontos de restauração, comparação | `Reports`, `ManageRepos`, `ChgViewer` | feita |
 | 9. Plugins e automação | Execução dos plugins em Python que já existem | `PluginRunner`, `EmbedPython`, `AutomateEditor` | |
 | 10. Troca | Preferências, atalhos, todos os idiomas, instalador, macOS e Linux; o C++ sai | o resto de `src/` | |
 
@@ -126,3 +126,24 @@ sai do C++ quando a etapa 10 fecha.
 - *Arquivo...* põe uma imagem, um vídeo ou um áudio de cada vez.
 - Faltam os recortes e os papéis ARIA, o histórico da área de transferência e o menu
   *Arquivo atual* das buscas.
+
+## Limites da etapa 8
+
+- Os pontos de verificação são os mesmos do Sigil, na pasta `repo` dele: um programa
+  restaura o que o outro criou. O programa novo só entende os repositórios que o Sigil
+  faz. Se encontrar um de outro tipo, avisa e não mexe.
+- Criar um ponto não muda o livro nem a data dele. O Sigil atualiza a data. A exceção é
+  um livro sem identificador UUID, que ganha um, porque é por ele que os pontos são
+  guardados.
+- Restaurar muda o livro aberto, e o arquivo no disco só muda ao salvar. O Sigil abre
+  uma cópia à parte. Depois de restaurar, não dá para desfazer nos arquivos abertos;
+  quem quer poder voltar cria um ponto antes.
+- No Linux, a hora de um ponto pode sair no fuso UTC em vez do fuso do lugar.
+- Criar, restaurar e comparar esperam o disco, com a janela parada. Num livro de 120 MB,
+  o primeiro ponto levou 6 segundos, os seguintes menos de 1, e ler um ponto 3.
+- A comparação é sempre com o livro aberto, como no Sigil. A busca dentro dela olha os
+  dois lados; no Sigil, escolhe-se um.
+- As colunas dos relatórios têm largura fixa. O nome inteiro aparece ao parar o mouse
+  nele, e a linha escolhida aparece inteira embaixo da lista.
+- Para excluir estilos sem uso, todos os capítulos precisam estar com o código certo. Um
+  seletor que o programa não entende conta como usado e nunca é excluído sozinho.

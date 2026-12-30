@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use crate::links::splice;
+
 /// A declaration and its two parts, without the blanks around them.
 struct Declaration {
     whole: Range<usize>,
@@ -145,6 +147,106 @@ fn selectors(css: &str) -> Vec<(usize, String)> {
     found
 }
 
+/// A rule: the selectors before its braces, each by itself, and the whole.
+pub(crate) struct Rule {
+    pub selectors: Vec<Range<usize>>,
+    pub whole: Range<usize>,
+}
+
+/// What may have rules like any other inside it.
+const GROUPS: [&str; 5] = ["@media", "@supports", "@layer", "@container", "@document"];
+
+/// What a pair of braces is of.
+#[derive(PartialEq)]
+enum Block {
+    Group,
+    Rule(Range<usize>),
+    /// Such as the steps of an animation, which are no selectors.
+    Other,
+}
+
+/// The rules of a sheet, but for the ones inside another.
+pub(crate) fn rules(css: &str) -> Vec<Rule> {
+    let masked = mask(css);
+    let mut rules = Vec::new();
+    let mut open = Vec::new();
+    let mut start = 0;
+    for (at, sign) in masked.match_indices(['{', '}', ';']) {
+        if sign == "{" {
+            let head = trim(&masked, start..at);
+            let said = masked[head.clone()].to_ascii_lowercase();
+            open.push(if GROUPS.iter().any(|group| said.starts_with(group)) {
+                Block::Group
+            } else if said.is_empty()
+                || said.starts_with('@')
+                || open.iter().any(|block| *block != Block::Group)
+            {
+                Block::Other
+            } else {
+                Block::Rule(head)
+            });
+        } else if sign == "}"
+            && let Some(Block::Rule(head)) = open.pop()
+        {
+            let mut place = head.start;
+            let selectors = masked[head.clone()].split(',').map(|one| {
+                let own = trim(&masked, place..place + one.len());
+                place += one.len() + 1;
+                own
+            });
+            rules.push(Rule { selectors: selectors.collect(), whole: head.start..at + 1 });
+        }
+        start = at + 1;
+    }
+    rules
+}
+
+/// A selector as it is written, but for the comments and the ends of line.
+pub(crate) fn plain(selector: &str) -> String {
+    let mut plain = String::new();
+    let mut rest = selector;
+    while let Some((before, comment)) = rest.split_once("/*") {
+        plain.push_str(before);
+        plain.push(' ');
+        rest = comment.split_once("*/").map_or("", |(_, after)| after);
+    }
+    plain.push_str(rest);
+    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The selector that begins at `at`.
+pub(crate) fn selector_at(css: &str, at: usize) -> String {
+    let masked = mask(css);
+    let end = masked[at..].find(['{', ',']).map_or(css.len(), |end| at + end);
+    plain(&css[at..end])
+}
+
+/// The sheet without the selectors that begin at these places, and without the
+/// rules that have no other.
+pub(crate) fn without(css: &str, gone: &[usize]) -> String {
+    let mut changes = Vec::new();
+    for Rule { selectors, whole } in rules(css) {
+        let left: Vec<&str> = selectors
+            .iter()
+            .filter(|it| !gone.contains(&it.start))
+            .map(|it| &css[it.clone()])
+            .collect();
+        if left.is_empty() {
+            let start = css[..whole.start].trim_end().len();
+            // The first takes what comes after it instead.
+            let rest = &css[whole.end..];
+            let after = if start == 0 { rest.len() - rest.trim_start().len() } else { 0 };
+            changes.push((start..whole.end + after, String::new()));
+        } else if left.len() < selectors.len() {
+            let between = &css[selectors[0].end..selectors[1].start];
+            let joint = if between.contains("/*") { ", " } else { between };
+            changes
+                .push((selectors[0].start..selectors[selectors.len() - 1].end, left.join(joint)));
+        }
+    }
+    splice(css, changes)
+}
+
 /// The name and the classes of a selector of one element, if it says no more.
 fn parts(selector: &str) -> Option<(&str, Vec<&str>)> {
     let is_more = |letter: char| letter.is_whitespace() || ">+~#:[*_(".contains(letter);
@@ -239,5 +341,34 @@ mod tests {
         assert_eq!(find("p", "perto", true), Some("div."));
         assert_eq!(find("i", "b", true), Some("i.a."));
         assert_eq!(find("h9", "", true), None);
+    }
+
+    #[test]
+    fn the_selectors_are_told_from_what_only_looks_like_them() {
+        let css = "@import 'p.css';\nh1, /* a, b */ p:not(.x, .y) > b { a: 'x{' }\n\
+            @media print { i { c: d } }\n@keyframes k { from { e: f } }\n\
+            @font-face { g: h }\nq { r: s; &:hover { t: u } }\nz { v";
+        let found: Vec<_> = rules(css)
+            .into_iter()
+            .flat_map(|rule| rule.selectors)
+            .map(|it| plain(&css[it]))
+            .collect();
+        assert_eq!(found, ["h1", "p:not(.x, .y) > b", "i", "q"]);
+        assert_eq!(plain("a /* b */\n  c"), "a c");
+        assert_eq!(selector_at(css, css.find("q {").unwrap()), "q");
+    }
+
+    #[test]
+    fn selectors_go_and_the_rules_left_without_any_go_with_them() {
+        let css = "a { b: c }\n\nh1,\nh2,\nh3 { d: e }\n\n/* do i */\ni { f: g }\nu { h: j }\n";
+        let gone = |ones: &[&str]| {
+            let places: Vec<_> = ones.iter().map(|one| css.find(one).unwrap()).collect();
+            without(css, &places)
+        };
+        assert_eq!(gone(&["h2"]), css.replace("h2,\n", ""));
+        assert_eq!(gone(&["h1", "h3"]), css.replace("h1,\nh2,\nh3", "h2"));
+        assert_eq!(gone(&["a {"]), css.replace("a { b: c }\n\n", ""));
+        assert_eq!(gone(&["i {"]), css.replace("\ni { f: g }", ""));
+        assert_eq!(gone(&[]), css);
     }
 }

@@ -306,21 +306,24 @@ impl Studio {
                 }
                 self.explain(done);
             }
-            Act::Delete => match open.book.check_removal(&files) {
-                Ok(()) => {
-                    let mut text = self.words.get(DELETE).to_string();
-                    text.push_str(&list(&files));
-                    let linking = open.book.linking_to(&files);
-                    if !linking.is_empty() {
-                        text.push_str("\n\n");
-                        text.push_str(self.words.get("These files still have links to them:"));
-                        text.push_str(&list(&linking));
-                    }
-                    self.question = Some(Question::Delete { files, text });
-                }
-                refused => self.explain(refused),
-            },
+            Act::Delete => self.ask_to_delete(files),
         }
+    }
+
+    pub(crate) fn ask_to_delete(&mut self, files: Vec<String>) {
+        let Some(open) = &self.open else { return };
+        if let refused @ Err(_) = open.book.check_removal(&files) {
+            return self.explain(refused);
+        }
+        let mut text = self.words.get(DELETE).to_string();
+        text.push_str(&list(&files));
+        let linking = open.book.linking_to(&files);
+        if !linking.is_empty() {
+            text.push_str("\n\n");
+            text.push_str(self.words.get("These files still have links to them:"));
+            text.push_str(&list(&linking));
+        }
+        self.question = Some(Question::Delete { files, text });
     }
 
     /// Adds files from disk, asking first whether to replace the ones the book
@@ -503,7 +506,7 @@ const MERGE: &str =
     "Are you sure you want to merge the selected files?\nThis action cannot be reversed.";
 const REPLACE: &str = "The book already has these files. Do you want to replace them?";
 
-fn list(files: &[impl AsRef<str>]) -> String {
+pub(crate) fn list(files: &[impl AsRef<str>]) -> String {
     let mut text: String =
         files.iter().take(NAMED).map(|path| format!("\n    {}", path.as_ref())).collect();
     if files.len() > NAMED {

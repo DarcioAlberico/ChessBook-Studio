@@ -12,10 +12,13 @@ mod built;
 mod check;
 pub mod contents;
 mod create;
+mod diff;
 mod escape;
 mod files;
 mod fonts;
 pub mod format;
+mod git;
+pub mod history;
 mod import;
 mod index;
 mod kind;
@@ -28,7 +31,9 @@ pub mod metadata;
 mod opf;
 mod package;
 pub mod path;
+mod report;
 mod sections;
+mod selector;
 mod semantics;
 mod style;
 pub mod text;
@@ -43,6 +48,7 @@ pub use archive::OpenError;
 pub use built::Built;
 pub use check::{Flaw, check};
 pub use create::{Blank, now};
+pub use diff::{Line, Pair, diff};
 pub use escape::escape;
 pub use files::{Refusal, check_folder, check_name, renamed};
 pub use fonts::Hiding;
@@ -52,11 +58,13 @@ pub use lexicon::{Lexicon, Packed, packed_lexicons};
 pub use made::{Page, Titles};
 pub use mend::{Mending, mend, prettify};
 pub use package::{Item, Package};
+pub use report::{Anchor, Back, ClassUse, Makeup, SelectorUse, User};
 pub use sections::SPLIT_MARKER;
 pub use semantics::Meaning;
 pub use style::definition;
 pub use words::{Spelled, respell, words};
 
+#[derive(Clone)]
 pub struct Book {
     files: BTreeMap<String, File>,
     /// The fonts to be hidden on disk. Here nothing is.

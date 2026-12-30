@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use eframe::egui::{Context, Key};
 use studio_book::{Book, Kind, Mending, Page, Refusal, SPLIT_MARKER, Titles, Word, path};
 
-use crate::dialogs::{Contents, Cover, Headings, Index, Mark, Metadata, Opened};
+use crate::dialogs::{Contents, Cover, Headings, Index, Mark, Metadata, Opened, Reports};
 use crate::editor::Cursor;
 use crate::open::Open;
 use crate::{CTRL, CTRL_ALT, CTRL_SHIFT, Command, Entry, Question, Studio, entry, plain};
@@ -29,10 +29,13 @@ pub enum Tool {
     Mend,
     Check,
     Styles,
+    UnusedMedia,
+    UnusedSelectors,
+    Reports,
 }
 
 /// The keys are Sigil's.
-pub const TOOLS: [Entry; 16] = [
+pub const TOOLS: [Entry; 19] = [
     entry(
         "Metadata Editor...",
         Command::Tool(Tool::Metadata),
@@ -64,6 +67,9 @@ pub const TOOLS: [Entry; 16] = [
         Key::F7,
     ),
     plain("Validate Stylesheets With W3C", Command::Tool(Tool::Styles)),
+    plain("Delete Unused Media Files...", Command::Tool(Tool::UnusedMedia)),
+    plain("Delete Unused Stylesheet Selectors...", Command::Tool(Tool::UnusedSelectors)),
+    entry("Reports...", Command::Tool(Tool::Reports), CTRL_SHIFT, Key::R),
 ];
 
 /// Whether a tool can be used now.
@@ -165,6 +171,12 @@ impl Studio {
                 Ok(())
             }
             Tool::Styles => self.validate_styles(ctx),
+            Tool::UnusedMedia => self.delete_unused_media(),
+            Tool::UnusedSelectors => self.delete_unused_selectors(),
+            Tool::Reports => {
+                self.dialog = Some(Opened::new(Reports::new(self.report)));
+                Ok(())
+            }
         };
         if let Err(reason) = done {
             self.question = Some(Question::Notice(reason));

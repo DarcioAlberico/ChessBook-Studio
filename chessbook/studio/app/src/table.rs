@@ -50,11 +50,23 @@ pub fn head(ui: &mut Ui, words: &Words, columns: &[Column]) -> Option<usize> {
         let response = ui.interact(part, ui.scope_id().with(("column", index)), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
         write(ui, part, name, true);
-        if response.clicked() {
+        // There may be no room for the whole of it.
+        if response.on_hover_text(name).clicked() {
             chosen = Some(index);
         }
     }
     chosen
+}
+
+/// What the columns come to, under a list.
+pub fn foot(ui: &mut Ui, columns: &[Column], texts: &[String]) {
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let name = texts.iter().filter(|text| !text.is_empty()).cloned().collect::<Vec<_>>().join(", ");
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+    for (part, text) in parts(rect, columns).zip(texts) {
+        write(ui, part, text, true);
+    }
 }
 
 /// One row. `tick` is there for the rows that can be ticked.

@@ -28,19 +28,19 @@ pub struct Check {
     is_going: bool,
 }
 
+/// The texts of the files of a kind, as the core takes them.
+pub fn texts(book: &Book, kind: Kind) -> Vec<Value> {
+    let paths = book.paths().filter(|path| book.kind(path) == kind);
+    paths.filter_map(|path| Some(json!({"bookpath": path, "text": &*book.text(path)?}))).collect()
+}
+
 /// The book as the core checks one.
 fn request(book: &Book) -> Value {
-    let of_kind = |kind: Kind| -> Vec<Value> {
-        let paths = book.paths().filter(|path| book.kind(path) == kind);
-        paths
-            .filter_map(|path| Some(json!({"bookpath": path, "text": &*book.text(path)?})))
-            .collect()
-    };
     let project = book.paths().find(|path| Role::of(path) == Role::Project);
     let project = project.and_then(|path| book.text(path)).unwrap_or_default();
     json!({
-        "documents": of_kind(Kind::Chapter),
-        "stylesheets": of_kind(Kind::Style),
+        "documents": texts(book, Kind::Chapter),
+        "stylesheets": texts(book, Kind::Style),
         "files": book.paths().collect::<Vec<_>>(),
         "declared_licences": declared_licences(&project),
     })

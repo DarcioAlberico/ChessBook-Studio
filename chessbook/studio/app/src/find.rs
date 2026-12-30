@@ -47,6 +47,13 @@ const SCOPES: [(Scope, &str); 12] = [
     (Scope::SelectedOthers, "Selected Misc XML Files"),
 ];
 
+impl Scope {
+    /// In English.
+    pub fn name(self) -> &'static str {
+        SCOPES.iter().find(|(scope, _)| *scope == self).map_or("", |(_, name)| name)
+    }
+}
+
 const MODES: [(Mode, &str); 3] =
     [(Mode::Normal, "Normal"), (Mode::CaseSensitive, "Case Sensitive"), (Mode::Regex, "Regex")];
 
@@ -204,6 +211,12 @@ impl Find {
         let Find { query, replacement, scope, wrap, .. } = self;
         let (query, replacement) = (query.clone(), replacement.clone());
         Search { query, replacement, scope: *scope, wrap: *wrap }
+    }
+
+    /// Has the panel be about a text, just as it is, in all the chapters.
+    pub fn look_for(&mut self, text: &str) {
+        self.query = Query { text: text.into(), mode: Mode::CaseSensitive, ..Query::default() };
+        (self.scope, self.wrap) = (Scope::Chapters, true);
     }
 
     /// Shows the panel with what it has.

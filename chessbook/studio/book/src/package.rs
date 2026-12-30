@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, HashMap};
 
 use roxmltree::{Document, Node, ParsingOptions};
 
-use crate::{fonts, path, text};
+use crate::{fonts, history, path, text};
 
 pub(crate) const CONTAINER: &str = "META-INF/container.xml";
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Package {
     pub version: String,
     pub title: String,
@@ -22,11 +22,13 @@ pub struct Package {
     pub(crate) identifier: String,
     /// The digits of the first identifier that is a UUID.
     pub(crate) uuid: Option<String>,
+    /// The same as Sigil takes it, which is what the checkpoints are kept by.
+    pub(crate) book_id: Option<String>,
     /// Where in `items` each file is.
     pub(crate) places: HashMap<String, usize>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub id: String,
     pub path: String,
@@ -91,6 +93,7 @@ impl Package {
         }
         Ok(Package {
             identifier: identifier.map(text).unwrap_or_default(),
+            book_id: identifiers().find_map(|node| history::book_id(node.text()?)),
             uuid: identifiers().find_map(|node| fonts::uuid(node.text()?)),
             places,
             version: root.attribute("version").unwrap_or_default().to_string(),

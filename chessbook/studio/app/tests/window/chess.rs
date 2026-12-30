@@ -31,7 +31,7 @@ impl Drop for Scrap {
 
 /// Goes on until something is there: work beside the window takes its time, and
 /// a window that shows so never comes to rest.
-fn wait(window: &mut Window, what: &str, is_there: impl Fn(&Window) -> bool) {
+pub fn wait(window: &mut Window, what: &str, is_there: impl Fn(&Window) -> bool) {
     let start = Instant::now();
     while !is_there(window) {
         assert!(start.elapsed() < Duration::from_secs(60), "never came: {what}");
@@ -42,7 +42,7 @@ fn wait(window: &mut Window, what: &str, is_there: impl Fn(&Window) -> bool) {
 }
 
 /// Lets what moves come to rest, but for what goes on as long as some work does.
-fn settle(window: &mut Window) {
+pub fn settle(window: &mut Window) {
     for _ in 0..8 {
         if window.run_ok().is_some() {
             return;
@@ -56,7 +56,7 @@ fn wait_for_book(window: &mut Window) {
     assert!(has(window, "Built 2 game(s) into"));
 }
 
-fn has(window: &Window, label: &str) -> bool {
+pub fn has(window: &Window, label: &str) -> bool {
     window.query_all_by_label_contains(label).next().is_some()
 }
 
