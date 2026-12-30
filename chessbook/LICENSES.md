@@ -122,7 +122,11 @@ São os da tabela de pacotes Python, sem `numpy` e `fonttools`, mais `urllib3` (
 separados, que podem ser trocados.
 
 A pasta `licenses` do programa instalado tem os textos, inclusive os de cada biblioteca
-Rust. Os dos pacotes Python ficam com eles, em `Lib/site-packages`.
+Rust. Os dos pacotes Python ficam com eles, em `site-packages`.
+
+Os pacotes para Linux e Mac levam o mesmo, com o Python do projeto
+python-build-standalone. No Linux, a página do capítulo usa o GTK e o WebKitGTK
+(LGPL-2.1) do sistema, que não vão no pacote.
 
 ### Fontes
 

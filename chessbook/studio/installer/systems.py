@@ -94,6 +94,9 @@ class System:
             "PYTHONIOENCODING": "UTF-8",
         }
 
+    def check(self, home: Path) -> None:
+        """What only this system can say of it."""
+
     def finish(self, folder: Path, version: str) -> None:
         """What is to be done when all is there."""
 
@@ -211,6 +214,19 @@ StartupWMClass=chessbook-studio
 
 
 class Linux(System):
+    def check(self, home: Path) -> None:
+        """Qt does not say which library it did not find."""
+        missing = {}
+        for path in [home / self.program, home / self.python, *home.rglob("*.so*")]:
+            if path.is_file() and not path.is_symlink():
+                told = subprocess.run(["ldd", path], capture_output=True, text=True).stdout
+                for line in told.splitlines():
+                    if "not found" in line:
+                        missing.setdefault(line.split()[0], path.name)
+        if missing:
+            told = ", ".join(f"{name} (of {user})" for name, user in missing.items())
+            raise SystemExit(f"This system lacks {told}")
+
     def pack(self, folder: Path, output: Path, version: str) -> None:
         machine = platform.machine()
         name = f"ChessBookStudio-{version}-Linux-{machine}"

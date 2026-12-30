@@ -134,6 +134,9 @@
 - Instalador para Windows, com o Python junto: as extensões, a automação e as funções em
   Python rodam sem o Sigil no computador, e a tradução do livro já vem instalada. Ele
   instala só para o seu usuário, não pede senha de administrador e não mexe no Sigil.
+- Linux e Mac: um pacote `.deb` e um arquivo `.tar.xz`, e uma imagem `.dmg` para cada
+  processador da Apple, também com o Python junto. No Linux, a página do capítulo agora
+  aparece. No Mac, um livro abre pelo Finder, e sair pergunta antes pelas mudanças.
 - *Ferramentas de EPUB 3*: atualizar as propriedades do manifesto, gerar ou remover o
   NCX e o Guide, e pôr o Nav na ordem de leitura ou tirar.
 

@@ -1,0 +1,38 @@
+name: Teste da pagina no Linux
+on:
+  push:
+    branches: [etapa-10-macos-linux]
+jobs:
+  page:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            chessbook/studio/target
+          key: pagina-${{ github.sha }}
+          restore-keys: pagina-
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxkbcommon-x11-0 mesa-vulkan-drivers openbox xdotool xvfb x11-utils imagemagick
+      - run: cargo test --locked --test page --no-run
+        working-directory: chessbook/studio
+      - working-directory: chessbook/studio
+        env:
+          STUDIO_REAL_WINDOW: 1
+        run: |
+          mkdir shots
+          cat > run.sh <<'X'
+          openbox &
+          (n=100; while [ $n -lt 170 ]; do import -window root shots/$n.png; xwininfo -root -tree > shots/$n.txt; n=$((n+1)); sleep 1; done) &
+          cargo test --locked --test page
+          X
+          xvfb-run -a -s '-screen 0 1280x800x24' sh run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: chessbook/studio/shots
+          retention-days: 3

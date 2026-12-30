@@ -95,7 +95,7 @@ jobs:
           sudo apt-get install -y desktop-file-utils imagemagick openbox wmctrl
           # For the check that comes before the package is made.
           sudo apt-get install -y libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-            libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python chessbook/studio/installer/package.py --output dist
 
       # The checks also say when something of another Python was used.
@@ -117,6 +117,20 @@ jobs:
       - name: Install, check and use it on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a -s '-screen 0 1280x800x24' sh chessbook/studio/installer/try_linux.sh dist
+      # On a system with nothing more than what the package asks for.
+      - name: Install and check it on bare systems
+        if: runner.os == 'Linux'
+        run: |
+          for system in ubuntu:24.04 debian:13; do
+            docker run --rm -v "$PWD:/work" -w /work "$system" sh -exc '
+              apt-get update -q
+              apt-get install -qy ./dist/*.deb
+              home=/usr/lib/chessbook-studio
+              ldd $home/chessbook-studio
+              apt-get install -qy --no-install-recommends xauth xvfb
+              xvfb-run -a $home/python/bin/python3 -B \
+                chessbook/studio/installer/package.py --check $home'
+          done
       - name: Install, check and use it on a Mac
         if: runner.os == 'macOS'
         run: sh chessbook/studio/installer/try_mac.sh dist

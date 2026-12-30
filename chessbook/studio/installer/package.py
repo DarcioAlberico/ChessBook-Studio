@@ -47,7 +47,7 @@ QT_PLUGINS = {
     *("wayland-shell-integration", "xcbglintegrations"),
 }
 #: Of those, the ones for machines without windows or without a keyboard.
-QT_BARE = ("eglfs", "linuxfb", "minimalegl", "virtualkeyboard", "vkkhrdisplay", "vnc")
+QT_BARE = ("brcm", "eglfs", "linuxfb", "minimalegl", "virtualkeyboard", "vkkhrdisplay", "vnc")
 
 
 def build_program(system: System, work: Path, folder: Path) -> None:
@@ -190,6 +190,7 @@ def compile_python(system: System, home: Path) -> None:
 
 def check(system: System, folder: Path) -> None:
     home = system.home(folder)
+    system.check(home)
     run(home / system.python, "-B", HERE / "check.py", home, env=system.environment(home))
 
 

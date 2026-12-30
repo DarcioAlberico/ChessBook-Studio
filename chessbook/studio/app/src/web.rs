@@ -91,11 +91,10 @@ mod system {
     use gtk::glib::{MainContext, Priority, Propagation};
     use gtk::prelude::*;
     use webkit2gtk::{PrintOperation, PrintOperationExt, PrintOperationResponse};
-    use wry::raw_window_handle::{
-        HandleError, HasWindowHandle, RawWindowHandle, WindowHandle, XlibWindowHandle,
-    };
-    use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewExtUnix};
+    use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
     use x11rb::protocol::xproto::{ConnectionExt, InputFocus};
+    use x11rb::rust_connection::RustConnection;
     use x11rb::{CURRENT_TIME, connection::Connection};
 
     /// How long the thread of GTK may take to answer.
@@ -109,8 +108,9 @@ mod system {
         view: WebView,
         /// Lives as long as the page does.
         _context: WebContext,
-        /// The window it is in.
-        parent: Parent,
+        /// The window of GTK it fills, which is inside the one of the program.
+        window: gtk::Window,
+        parent: u32,
         /// Whether the keyboard is of the page.
         listens: Cell<bool>,
     }
@@ -119,15 +119,29 @@ mod system {
         static HELD: RefCell<HashMap<u64, Rc<Held>>> = RefCell::default();
     }
 
-    /// The window of the program, which outlives the page.
-    #[derive(Clone, Copy)]
-    struct Parent(XlibWindowHandle);
-
-    impl HasWindowHandle for Parent {
-        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-            // SAFETY: the window only goes away after the pages in it.
-            Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Xlib(self.0)) })
+    /// What asks the server itself for what GTK has no word for.
+    fn server<T>(ask: impl FnOnce(&RustConnection) -> Option<T>) -> Option<T> {
+        thread_local! {
+            static SERVER: Option<RustConnection> =
+                x11rb::connect(None).ok().map(|(server, _)| server);
         }
+        // It is another connection, and has to know the windows of the first.
+        gdk::Display::default()?.sync();
+        SERVER.with(|server| ask(server.as_ref()?))
+    }
+
+    fn number_of(widget: &impl IsA<gtk::Widget>) -> Option<u32> {
+        widget.window()?.downcast::<X11Window>().ok()?.xid().try_into().ok()
+    }
+
+    /// A window for the page. The window manager leaves one of this kind alone, and
+    /// GTK has it be as large as it is told.
+    fn window_in(parent: u32) -> Option<gtk::Window> {
+        let window = gtk::Window::new(gtk::WindowType::Popup);
+        window.realize();
+        let own = number_of(&window)?;
+        server(|server| server.reparent_window(own, parent, 0, 0).ok()?.check().ok())?;
+        Some(window)
     }
 
     /// Sees that GTK runs.
@@ -172,7 +186,9 @@ mod system {
         ) -> Result<Page, String> {
             static MADE: AtomicU64 = AtomicU64::new(0);
             let parent = match window.window_handle().map(|handle| handle.as_raw()) {
-                Ok(RawWindowHandle::Xlib(parent)) => Parent(parent),
+                Ok(RawWindowHandle::Xlib(parent)) => {
+                    u32::try_from(parent.window).map_err(|error| error.to_string())?
+                }
                 Ok(_) => return Err("it needs X11 or XWayland".into()),
                 Err(error) => return Err(error.to_string()),
             };
@@ -181,9 +197,12 @@ mod system {
             wait(move || {
                 let mut context = WebContext::new(folder);
                 let page = dress(WebViewBuilder::new_with_web_context(&mut context));
-                let view = page.build_as_child(&parent).map_err(|error| error.to_string())?;
+                let window = window_in(parent).ok_or("the page cannot be put in the window")?;
+                let view = page.build_gtk(&window).map_err(|error| error.to_string())?;
                 let web = view.webview();
-                let held = Held { view, _context: context, parent, listens: Cell::new(false) };
+                web.realize();
+                let listens = Cell::new(false);
+                let held = Held { view, _context: context, window, parent, listens };
                 held.listen(false);
                 HELD.with_borrow_mut(|all| all.insert(number, Rc::new(held)));
                 // A click takes the keyboard to where it is.
@@ -260,9 +279,16 @@ mod system {
     impl Held {
         fn put(&self, place: Option<Rect>) {
             if let Some(place) = place {
-                let _ = self.view.set_bounds(place);
+                let scale = self.window.scale_factor().into();
+                let (x, y) = place.position.to_logical::<i32>(scale).into();
+                let (width, height) = place.size.to_logical::<i32>(scale).into();
+                self.window.move_(x, y);
+                self.window.resize(width.max(1), height.max(1));
+                let _ = self.view.set_visible(true);
+                self.window.show();
+            } else {
+                self.window.hide();
             }
-            let _ = self.view.set_visible(place.is_some());
             // It could not have the keyboard while it was hidden.
             if place.is_some() && self.listens.get() {
                 self.enter();
@@ -299,29 +325,25 @@ mod system {
         /// To the page, or back to the window if the page has it. GTK only asks
         /// this of the window manager, which knows nothing of a window in another.
         fn give_keyboard(&self, to_page: bool) {
-            let own = self.view.webview().window().and_then(|it| it.downcast::<X11Window>().ok());
-            let Some(own) = own.and_then(|window| u32::try_from(window.xid()).ok()) else { return };
-            let Ok(parent) = u32::try_from(self.parent.0.window) else { return };
-            if let Some(display) = gdk::Display::default() {
-                display.sync();
-            }
-            thread_local! {
-                static SERVER: Option<x11rb::rust_connection::RustConnection> =
-                    x11rb::connect(None).ok().map(|(server, _)| server);
-            }
-            SERVER.with(|server| {
-                let Some(server) = server else { return };
-                let present = server.get_input_focus().ok().and_then(|it| it.reply().ok());
-                let is_here = present.is_some_and(|present| present.focus == own);
-                let target = match (to_page, is_here) {
+            let Some(own) = number_of(&self.view.webview()) else { return };
+            server(|server| {
+                let present = server.get_input_focus().ok()?.reply().ok()?.focus;
+                let target = match (to_page, present == own) {
                     (true, false) => own,
-                    (false, true) => parent,
-                    _ => return,
+                    (false, true) => self.parent,
+                    _ => return None,
                 };
                 // One that is not in sight is refused it, which is no harm.
                 let _ = server.set_input_focus(InputFocus::PARENT, target, CURRENT_TIME);
-                let _ = server.flush();
+                server.flush().ok()
             });
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            // SAFETY: nobody else has it, and the page lets go of what is in it.
+            unsafe { self.window.destroy() };
         }
     }
 }
