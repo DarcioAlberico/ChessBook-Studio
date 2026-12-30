@@ -251,7 +251,6 @@ fn a_list_does_its_steps_in_order() {
         if !is_whole {
             assert!(is_modified(window));
             // The search finds nothing the second time.
-            window.state_mut().set_user_folder(&desk.user.0);
             let list = list.replace("nada\n", "damas\n");
             desk.user.write("automateTudo.txt", &list);
         }
