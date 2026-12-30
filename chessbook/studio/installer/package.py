@@ -46,8 +46,8 @@ QT_PLUGINS = {
     *("platforminputcontexts", "platformthemes", "wayland-decoration-client"),
     *("wayland-shell-integration", "xcbglintegrations"),
 }
-#: The ones for machines that have no windows.
-QT_BARE = ("eglfs", "linuxfb", "minimalegl", "vkkhrdisplay", "vnc")
+#: Of those, the ones for machines without windows or without a keyboard.
+QT_BARE = ("eglfs", "linuxfb", "minimalegl", "virtualkeyboard", "vkkhrdisplay", "vnc")
 
 
 def build_program(system: System, work: Path, folder: Path) -> None:

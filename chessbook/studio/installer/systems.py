@@ -138,8 +138,10 @@ class Windows(System):
             is_of_tests = path.name.startswith(("_test", "_ctypes_test"))
             if path.suffix in (".pyd", ".dll") and not is_of_tests:
                 shutil.copy2(path, home / "DLLs")
-        for name in ("tcl8", "tcl8.6", "tk8.6"):
-            copy(base / "tcl" / name, home / "tcl" / name, "demos", "tzdata")
+        # Which there are changes with the version. Beside them are the libraries.
+        for pattern in ("tcl[0-9]*", "tk[0-9]*"):
+            for path in filter(Path.is_dir, (base / "tcl").glob(pattern)):
+                copy(path, home / "tcl" / path.name, "demos", "tzdata")
 
     def environment(self, home: Path) -> dict[str, str]:
         kept = ("SystemRoot", "SystemDrive", "TEMP", "TMP")
