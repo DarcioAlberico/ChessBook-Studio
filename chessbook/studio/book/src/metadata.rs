@@ -69,6 +69,13 @@ struct Place {
 }
 
 impl Book {
+    /// The metadata as they are written.
+    pub fn metadata_source(&self) -> String {
+        let source = self.opf_text();
+        let whole = Tree::xml(&source).find("metadata").map(|metadata| metadata.whole.clone());
+        whole.map_or(String::new(), |whole| source[whole].to_string())
+    }
+
     pub fn metadata(&self) -> Result<Vec<Entry>, Refusal> {
         self.check_package()?;
         let source = self.opf_text();

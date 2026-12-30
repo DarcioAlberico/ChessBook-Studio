@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::Context;
 use studio_book::history::{History, Kept};
 
-use crate::dialogs::{Checkpoints, Comparison, Log, Opened, Repositories};
+use crate::dialogs::{Checkpoints, Comparison, Log, Opened, REPOSITORY, Repositories};
 use crate::{Command, Entry, Question, Studio, plain};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,7 +54,7 @@ impl Studio {
         Some(History::new(&self.checkpoints, self.book()?.id()?))
     }
 
-    fn create_checkpoint(&mut self, ctx: &Context) -> Result<(), String> {
+    pub(crate) fn create_checkpoint(&mut self, ctx: &Context) -> Result<(), String> {
         if self.open.is_none() {
             return Ok(());
         }
@@ -87,7 +87,7 @@ impl Studio {
             return Err(self.words.get("The book has no checkpoints yet.").into());
         };
         self.dialog = Some(match act {
-            Act::Log => Opened::new(Log::new(history.log()?)),
+            Act::Log => Opened::new(Log::new(REPOSITORY, history.log()?)),
             _ => Opened::new(Checkpoints::new(act, found)),
         });
         Ok(())

@@ -4,7 +4,7 @@
 use crate::contents::{Entry, Target};
 use crate::escape::escape;
 use crate::files::New;
-use crate::tree::Tree;
+use crate::tree::{Element, Tree};
 use crate::{Book, Kind, Refusal, opf, path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,7 +232,13 @@ impl Book {
                 return properties.to_string();
             };
             let others = properties.split_whitespace().filter(|it| !SPECIAL.contains(it));
-            others.chain(found.iter().copied()).collect::<Vec<_>>().join(" ")
+            let mut words: Vec<&str> = others.collect();
+            for word in found {
+                if !words.contains(word) {
+                    words.push(word);
+                }
+            }
+            words.join(" ")
         });
         if source != self.opf_text() {
             self.write_opf(source);
@@ -265,6 +271,8 @@ fn has(words: &str, word: &str) -> bool {
     words.split_whitespace().any(|it| it == word)
 }
 
+/// These go when the chapter has them no longer. Another may be there for what
+/// is in a sheet.
 const SPECIAL: [&str; 3] = ["mathml", "scripted", "svg"];
 
 /// Which of them a chapter has.
@@ -281,7 +289,18 @@ fn special(tree: &Tree) -> Vec<&'static str> {
             }
         })
     };
-    SPECIAL.iter().filter(is_there).copied().collect()
+    let mut found: Vec<&str> = SPECIAL.iter().filter(is_there).copied().collect();
+    if tree.elements.iter().any(|element| element.prefix == "epub:" && element.name == "switch") {
+        found.push("switch");
+    }
+    let is_far = |element: &Element| {
+        let address = tree.value(element, "src").unwrap_or_default();
+        address.starts_with("//") || address.contains("://")
+    };
+    if tree.elements.iter().any(is_far) {
+        found.push("remote-resources");
+    }
+    found
 }
 
 /// These are Sigil's.

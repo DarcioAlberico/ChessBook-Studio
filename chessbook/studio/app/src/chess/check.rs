@@ -48,8 +48,12 @@ fn request(book: &Book) -> Value {
 
 impl Check {
     pub fn new(book: &Book) -> Check {
+        Check { request: Some(request(book)), ..Check::empty() }
+    }
+
+    fn empty() -> Check {
         Check {
-            request: Some(request(book)),
+            request: None,
             job: None,
             issues: Vec::new(),
             said: String::new(),
@@ -157,7 +161,21 @@ impl Dialog for Check {
     }
 }
 
+/// What was found, a line for each thing.
+pub fn texts_of_issues(words: &Words, reply: &Value) -> String {
+    let mut check = Check::empty();
+    check.take(words, reply);
+    let lines = check.issues.iter().map(|issue| format!("\n{}", issue.texts.join("\t")));
+    check.said + &lines.collect::<String>()
+}
+
 impl Studio {
+    /// Begins to check the chess of the open book.
+    pub(crate) fn check_chess(&self, ctx: &Context) -> Option<Job<Result<Value, String>>> {
+        let request = request(self.book()?);
+        Some(Job::start(ctx, move |teller| teller.tell(ask("validate_book", &request))))
+    }
+
     pub(crate) fn validate_chess(&mut self) {
         let dialog = self.book().map(Check::new);
         self.dialog = dialog.map(Opened::new);

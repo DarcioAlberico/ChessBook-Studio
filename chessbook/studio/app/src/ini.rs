@@ -28,6 +28,28 @@ pub fn read(text: &str, section: &str) -> Vec<Values> {
         .collect()
 }
 
+/// A list of texts with a name of its own, in whatever section it is.
+pub fn list(text: &str, name: &str) -> Vec<String> {
+    let line = lines(text).find_map(|(line, _)| {
+        let (key, value) = line.split_once('=')?;
+        (key.trim() == name).then_some(value)
+    });
+    let mut items = vec![String::new()];
+    let (mut is_quoted, mut is_escaped) = (false, false);
+    for letter in line.unwrap_or_default().chars() {
+        if letter == ',' && !is_quoted {
+            items.push(String::new());
+            continue;
+        }
+        is_quoted ^= letter == '"' && !is_escaped;
+        is_escaped = letter == '\\' && !is_escaped;
+        if let Some(item) = items.last_mut() {
+            item.push(letter);
+        }
+    }
+    items.iter().map(|item| plain(item.trim())).collect()
+}
+
 /// `text` with these for the entries of a section. The other sections stay.
 pub fn write(text: &str, section: &str, entries: &[Vec<(&str, &str)>]) -> String {
     let mut new = String::new();
@@ -139,6 +161,13 @@ fn coded(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_texts_is_read_as_qt_writes_it() {
+        let text = "[a]\nx=1\n[b]\nnomes=, Um, \"Dois, tr\\xeas\", ";
+        assert_eq!(list(text, "nomes"), ["", "Um", "Dois, três", ""]);
+        assert_eq!(list(text, "nada"), [""]);
+    }
 
     #[test]
     fn the_entries_come_back_as_they_went() {

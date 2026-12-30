@@ -4,6 +4,7 @@ mod chess;
 mod correction;
 mod formatting;
 mod history;
+mod plugins;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

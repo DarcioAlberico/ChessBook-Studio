@@ -14,7 +14,7 @@ struct Declaration {
 
 /// `css` with what is only text to it out of sight, each byte in its place: the
 /// comments blank, and the strings and what is in parentheses filled.
-fn mask(css: &str) -> String {
+pub(crate) fn mask(css: &str) -> String {
     let mut masked = String::with_capacity(css.len());
     let hide = |text: &str, sign: &str, masked: &mut String| {
         masked.push_str(&sign.repeat(text.len()));

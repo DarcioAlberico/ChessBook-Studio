@@ -113,7 +113,7 @@ fn flaw(text: &str, at: usize, message: &'static str, values: [&str; 2]) -> Flaw
 }
 
 /// Why XML does not take the text, if it does not.
-fn misread(text: &str) -> Option<Flaw> {
+pub(crate) fn misread(text: &str) -> Option<Flaw> {
     let options = ParsingOptions { allow_dtd: true, ..ParsingOptions::default() };
     let plain = without_entities(text);
     let error = Document::parse_with_options(&plain, options).err()?;

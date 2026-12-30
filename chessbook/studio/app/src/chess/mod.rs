@@ -29,8 +29,9 @@ use crate::dialogs::Opened;
 use crate::open::Open;
 use crate::{Ask, CTRL_SHIFT, Command, Entry, Question, Studio, entry, plain, show_entries};
 
-pub use check::texts;
+pub use check::{texts, texts_of_issues};
 pub use core::{Job, News, ask};
+pub use drawing::picture as texture;
 pub use game::is_pgn;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,6 +42,7 @@ pub enum Act {
     Import,
     ExportPgn,
     Rebuild,
+    Translate,
     ExportPage,
     ExportFolder,
     ReadDiagram,
@@ -62,11 +64,12 @@ pub const DIAGRAMS: [Entry; 5] = [
     plain("Read Diagram from Image...", Command::Chess(Act::ReadDiagram)),
     plain("Read All Diagrams in Book...", Command::Chess(Act::ReadAll)),
 ];
-const GAMES: [Entry; 4] = [
+const GAMES: [Entry; 5] = [
     plain("Import PGN...", Command::Chess(Act::Import)),
     plain("Export PGN...", Command::Chess(Act::ExportPgn)),
     plain("Book Style...", Command::Chess(Act::Style)),
     plain("Rebuild Book from PGN", Command::Chess(Act::Rebuild)),
+    plain("Translate Book...", Command::Chess(Act::Translate)),
 ];
 const EXPORTS: [Entry; 2] = [
     plain("Single HTML File...", Command::Chess(Act::ExportPage)),
@@ -203,6 +206,7 @@ impl Studio {
             }
             Act::ExportPgn => self.export_pgn(),
             Act::Rebuild => self.rebuild_book(false),
+            Act::Translate => self.run_named(ctx, crate::dialogs::TRANSLATOR),
             Act::Style => self.rebuild_book(true),
             Act::ExportPage => self.export_page(),
             Act::ExportFolder => self.export_folder(),

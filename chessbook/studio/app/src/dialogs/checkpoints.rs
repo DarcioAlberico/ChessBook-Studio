@@ -101,18 +101,22 @@ impl Dialog for Checkpoints {
     }
 }
 
-/// Everything that was kept of a book, only to be read.
-pub struct Log(String);
+/// The title of the log of what was kept of a book.
+pub const REPOSITORY: &str = "Repository Log";
+
+/// Something long that is only to be read.
+pub struct Log(&'static str, String);
 
 impl Log {
-    pub fn new(text: String) -> Log {
-        Log(text)
+    /// `title` is in English.
+    pub fn new(title: &'static str, text: String) -> Log {
+        Log(title, text)
     }
 }
 
 impl Dialog for Log {
     fn title(&self) -> &'static str {
-        "Repository Log"
+        self.0
     }
 
     fn accept_label(&self) -> Option<&'static str> {
@@ -123,9 +127,9 @@ impl Dialog for Log {
         let height = (ui.ctx().content_rect().height() - 180.0).max(120.0);
         let scroll = ScrollArea::both().max_height(height).auto_shrink([false, true]);
         scroll.show(ui, |ui| {
-            let text = &mut self.0.as_str();
+            let text = &mut self.1.as_str();
             let text = TextEdit::multiline(text).code_editor().desired_width(f32::INFINITY);
-            ui.add(text).accessible_name(words.get("Repository Log"));
+            ui.add(text).accessible_name(words.get(self.0));
         });
     }
 
@@ -225,7 +229,7 @@ impl Dialog for Repositories {
         let chosen = self.chosen.and_then(|chosen| self.rows.get(chosen));
         if asked == Asked::Log {
             if let Some(Known { id, .. }) = chosen {
-                self.log = Some(Log::new(History::new(&self.folder, id).log()?));
+                self.log = Some(Log::new(REPOSITORY, History::new(&self.folder, id).log()?));
             }
             return Ok(());
         }

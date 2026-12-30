@@ -32,10 +32,21 @@ pub enum Tool {
     UnusedMedia,
     UnusedSelectors,
     Reports,
+    Restructure,
+    StandardNames,
+    /// Each rule in a line of its own, or in several.
+    Reformat {
+        is_one_line: bool,
+    },
+    Properties,
+    Ncx,
+    DropNcx,
+    /// Whether the navigation is read, and in its turn.
+    ReadNav(Option<bool>),
 }
 
 /// The keys are Sigil's.
-pub const TOOLS: [Entry; 19] = [
+pub const TOOLS: [Entry; 21] = [
     entry(
         "Metadata Editor...",
         Command::Tool(Tool::Metadata),
@@ -70,6 +81,22 @@ pub const TOOLS: [Entry; 19] = [
     plain("Delete Unused Media Files...", Command::Tool(Tool::UnusedMedia)),
     plain("Delete Unused Stylesheet Selectors...", Command::Tool(Tool::UnusedSelectors)),
     entry("Reports...", Command::Tool(Tool::Reports), CTRL_SHIFT, Key::R),
+    plain("Restructure Epub to Sigil Norm", Command::Tool(Tool::Restructure)),
+    plain("Use Standard File Extensions", Command::Tool(Tool::StandardNames)),
+];
+
+pub const REFORMAT: [Entry; 2] = [
+    plain("Multiple Lines Per Style", Command::Tool(Tool::Reformat { is_one_line: false })),
+    plain("Single Line Per Style", Command::Tool(Tool::Reformat { is_one_line: true })),
+];
+
+pub const OF_EPUB3: [Entry; 6] = [
+    plain("Update Manifest Properties", Command::Tool(Tool::Properties)),
+    plain("Generate NCX/Guide for epub2 e-readers", Command::Tool(Tool::Ncx)),
+    plain("Remove the NCX and Guide", Command::Tool(Tool::DropNcx)),
+    plain("Remove Nav from Reading Order", Command::Tool(Tool::ReadNav(None))),
+    plain("Add Nav to Reading Order", Command::Tool(Tool::ReadNav(Some(true)))),
+    plain("Add Nav to Reading Order with linear=\"no\"", Command::Tool(Tool::ReadNav(Some(false)))),
 ];
 
 /// Whether a tool can be used now.
@@ -173,6 +200,16 @@ impl Studio {
             Tool::Styles => self.validate_styles(ctx),
             Tool::UnusedMedia => self.delete_unused_media(),
             Tool::UnusedSelectors => self.delete_unused_selectors(),
+            Tool::Restructure => {
+                self.question = Some(Question::Restructure);
+                Ok(())
+            }
+            Tool::StandardNames => self.use_standard_names(ctx),
+            Tool::Reformat { is_one_line } => self.reformat_styles(ctx, is_one_line),
+            Tool::Properties => self.update_properties(ctx),
+            Tool::Ncx => self.make_ncx(ctx),
+            Tool::DropNcx => self.drop_ncx(ctx),
+            Tool::ReadNav(is_linear) => self.read_nav(ctx, is_linear),
             Tool::Reports => {
                 self.dialog = Some(Opened::new(Reports::new(self.report)));
                 Ok(())
@@ -269,6 +306,95 @@ impl Studio {
         let said = self.words.with("Files added: %1", &new.len().to_string());
         self.show_made(ctx, new);
         self.status = said;
+        Ok(())
+    }
+
+    /// Has the files be where Sigil would have them.
+    pub(crate) fn restructure(&mut self, ctx: &Context) -> Result<(), String> {
+        self.move_all(ctx, Book::standard_places)?;
+        self.say("Restructure completed.");
+        Ok(())
+    }
+
+    pub(crate) fn use_standard_names(&mut self, ctx: &Context) -> Result<(), String> {
+        let count = self.move_all(ctx, Book::standard_names)?;
+        self.status = self.words.with("Files renamed: %1", &count.to_string());
+        Ok(())
+    }
+
+    fn move_all(
+        &mut self,
+        ctx: &Context,
+        find: impl FnOnce(&Book) -> Result<BTreeMap<String, String>, Refusal>,
+    ) -> Result<usize, String> {
+        let Some(book) = self.book() else { return Ok(0) };
+        let moves = find(book).map_err(|refusal| self.refused(&refusal))?;
+        if !moves.is_empty() {
+            self.alter(ctx, &moves, |book| book.move_files(&moves))?;
+        }
+        Ok(moves.len())
+    }
+
+    /// Writes the style sheets again in one way. Each can be undone in its
+    /// editor.
+    pub(crate) fn reformat_styles(
+        &mut self,
+        ctx: &Context,
+        is_one_line: bool,
+    ) -> Result<(), String> {
+        let Some(open) = &mut self.open else { return Ok(()) };
+        let paths = open.book.paths().filter(|path| open.book.kind(path) == Kind::Style);
+        let paths: Vec<String> = paths.map(str::to_string).collect();
+        let mut broken = Vec::new();
+        for path in paths {
+            let text = open.text(&path).into_owned();
+            match studio_book::reformat(&text, is_one_line) {
+                Some(new) => open.rewrite(&path, &new),
+                None => broken.push(path),
+            }
+        }
+        self.settle(ctx);
+        if !broken.is_empty() {
+            let said = "These stylesheets have braces or comments that do not match, and were \
+                        left as they are:";
+            let list = crate::browser::list(&broken);
+            return Err(format!("{}{list}", self.words.get(said)));
+        }
+        self.say("Stylesheets reformatted.");
+        Ok(())
+    }
+
+    pub(crate) fn update_properties(&mut self, ctx: &Context) -> Result<(), String> {
+        self.alter(ctx, &BTreeMap::new(), Book::update_properties)?;
+        self.say("OPF Manifest Properties Updated.");
+        Ok(())
+    }
+
+    pub(crate) fn make_ncx(&mut self, ctx: &Context) -> Result<(), String> {
+        self.alter(ctx, &BTreeMap::new(), Book::make_ncx)?;
+        self.say("NCX and Guide generated.");
+        Ok(())
+    }
+
+    pub(crate) fn drop_ncx(&mut self, ctx: &Context) -> Result<(), String> {
+        self.alter(ctx, &BTreeMap::new(), Book::drop_ncx)?;
+        self.say("NCX and Guide removed.");
+        Ok(())
+    }
+
+    /// Has the page of the navigation be read in its turn, only when it is
+    /// asked for, or not at all.
+    pub(crate) fn read_nav(
+        &mut self,
+        ctx: &Context,
+        is_linear: Option<bool>,
+    ) -> Result<(), String> {
+        self.alter(ctx, &BTreeMap::new(), |book| book.read_nav(is_linear))?;
+        self.say(match is_linear {
+            None => "Nav removed from OPF Spine.",
+            Some(true) => "Nav added to OPF Spine.",
+            Some(false) => "Nav added to OPF Spine with linear=\"no\"",
+        });
         Ok(())
     }
 

@@ -282,6 +282,7 @@ impl Find {
             }
             for (label, command) in [
                 ("Filter Replacements", Command::ChooseReplacements),
+                ("Python Function Replace", Command::Functions),
                 ("Save Search", Command::SaveSearch),
                 ("Saved Searches", Command::Shelf(Shelf::Searches)),
             ] {

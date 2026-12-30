@@ -11,6 +11,7 @@ use studio_book::{Book, Kind, Refusal, markup};
 
 use crate::editor::{Cursor, Editor, Place};
 use crate::find::Scope;
+use crate::functions::Found;
 use crate::highlight::Language;
 use crate::search::{Change, Finder, join};
 use crate::tab::Tab;
@@ -447,6 +448,19 @@ impl Open {
         Ok(Outcome::Nothing)
     }
 
+    /// What is selected, if it is what `finder` finds, with the file it is in.
+    pub fn found_here(&mut self, finder: &Finder) -> Result<Option<Found>, String> {
+        let Some(path) = self.active_path().map(str::to_string) else { return Ok(None) };
+        let Some(editor) = self.editor() else { return Ok(None) };
+        let range = editor.cursor().range();
+        if range.is_empty() {
+            return Ok(None);
+        }
+        let text = editor.text().to_string();
+        let groups = finder.groups_at(&text, &range)?;
+        Ok(groups.map(|groups| Found { path, text, all: vec![groups] }))
+    }
+
     /// Replaces what is selected if it is what `finder` finds, and gives where
     /// the replacement is.
     pub fn replace(
@@ -459,12 +473,30 @@ impl Open {
         if range.is_empty() {
             return Ok(None);
         }
-        let Some(new) = finder.replace(editor.text(), range.clone(), replacement)? else {
-            return Ok(None);
-        };
+        let new = finder.replace(editor.text(), range, replacement)?;
+        Ok(new.and_then(|new| self.replace_selected(&new)))
+    }
+
+    /// Puts something in the place of what is selected, and gives where it is.
+    pub fn replace_selected(&mut self, new: &str) -> Option<Range<usize>> {
+        let editor = self.editor()?;
+        let range = editor.cursor().range();
         let now = range.start..range.start + new.len();
-        editor.replace_found(range, &new, Cursor { anchor: now.start, head: now.end });
-        Ok(Some(now))
+        editor.replace_found(range, new, Cursor { anchor: now.start, head: now.end });
+        Some(now)
+    }
+
+    /// Everything a search finds, file by file, with its groups.
+    pub fn found(&self, finder: &Finder, scope: Scope, wrap: bool) -> Result<Vec<Found>, String> {
+        let mut found = Vec::new();
+        for Stretch { path, within, .. } in self.all(scope, wrap) {
+            let text = self.text(&path).into_owned();
+            let all = finder.found(&text, within)?;
+            if !all.is_empty() {
+                found.push(Found { path, text, all });
+            }
+        }
+        Ok(found)
     }
 
     /// Everything a search finds, file by file, and what goes in its place.

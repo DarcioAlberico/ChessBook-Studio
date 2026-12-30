@@ -3,6 +3,7 @@
 //! Copyright (C) 2026 ChessBook Studio contributors.
 //! Licensed under the GNU General Public License v3 or later.
 
+mod automate;
 mod browser;
 mod characters;
 mod checkpoints;
@@ -12,13 +13,16 @@ mod dialogs;
 mod editor;
 mod find;
 mod format;
+mod functions;
 mod highlight;
 mod ini;
 pub mod lang;
 mod open;
 mod outline;
 mod pages;
+mod plugins;
 mod preview;
+mod python;
 mod reports;
 mod saved;
 mod search;
@@ -28,6 +32,7 @@ mod table;
 mod tools;
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -37,23 +42,27 @@ use eframe::egui::{
     containers::menu::MenuButton,
 };
 use studio_book::history::History;
-use studio_book::{Blank, Book, OpenError, Page, SaveError, Word, markup};
+use studio_book::{Book, OpenError, Page, SaveError, Word, markup};
 
+use automate::Automation;
 use browser::{BOOK, Naming};
 use checkpoints::CHECKPOINTS;
 use chess::{Chess, is_pgn};
-use dialogs::{Keeper, Opened, Replacements};
+use dialogs::{Functions, Keeper, Opened, Replacements};
 use editor::{Cursor, Proof};
 use find::{Act, Find, Message, Search, select_all_of};
 use format::Manner;
+use functions::Found;
 use lang::Words;
 use open::{Open, Outcome};
 use pages::Link;
+use plugins::Plugins;
 use preview::{Event, Preview};
 use reports::Which;
 use saved::{Shelf, Shelves};
+use search::{Change, Finder};
 use spelling::{Answer, SPELLING, Speller};
-use tools::{TOOLS, Tool};
+use tools::{OF_EPUB3, REFORMAT, TOOLS, Tool};
 
 pub const NAME: &str = "ChessBook Studio";
 
@@ -72,6 +81,9 @@ const SPELL: &str = "spelling";
 const FORMAT: &str = "format";
 /// And which report was last seen.
 const REPORT: &str = "report";
+/// And what the user chose of the plugins and of the automation lists.
+const PLUGINS: &str = "plugins";
+const LISTS: &str = "lists";
 
 pub struct Studio {
     pub words: Words,
@@ -89,10 +101,14 @@ pub struct Studio {
     naming: Option<Naming>,
     /// The dialog in front, if there is one.
     dialog: Option<Opened>,
+    /// Whether the last one was accepted, for who waits for it.
+    was_accepted: bool,
     /// The folder of the checkpoints of every book.
     checkpoints: PathBuf,
     /// What the index looks for.
     index: Vec<Word>,
+    plugins: Plugins,
+    automation: Automation,
     chess: Chess,
     speller: Speller,
     /// The clips and the searches of the user.
@@ -147,6 +163,11 @@ pub enum Ask<'a> {
     Entries,
     /// Where to write some, under this name unless the user says another.
     SaveEntries(&'static str),
+    /// The zip of a plugin.
+    Plugin,
+    /// The folder of Sigil, and a Python that is not its own.
+    Sigil,
+    Python,
 }
 
 enum Question {
@@ -190,6 +211,15 @@ enum Question {
         ids: Vec<String>,
         text: String,
     },
+    /// Whether to remove files and folders that are the user's.
+    Discard {
+        places: Vec<PathBuf>,
+        text: String,
+    },
+    /// Whether to have the files where Sigil would.
+    Restructure,
+    /// Whether an automation goes on over what was found in the book.
+    Flawed(String),
     /// Whether to write in a folder that has files.
     Fill {
         folder: PathBuf,
@@ -230,6 +260,10 @@ enum Command {
     Files(browser::Act),
     Tool(Tool),
     Checkpoint(checkpoints::Act),
+    Plugins(plugins::Act),
+    Automation(automate::Act),
+    /// Shows the replacements in Python.
+    Functions,
     Chess(chess::Act),
     Spell(spelling::Act),
     Format(format::Act),
@@ -280,7 +314,7 @@ const EDIT: [Entry; 7] = [
     entry("Select All", Command::SelectAll, CTRL, Key::A),
     entry("Delete Line", Command::DeleteLine, CTRL, Key::D),
 ];
-const SEARCH: [Entry; 14] = [
+const SEARCH: [Entry; 15] = [
     entry("Find and Replace...", Command::Find, CTRL, Key::F),
     entry("Find Next", Command::Search(Act::Next), CTRL, Key::G),
     entry("Find Previous", Command::Search(Act::Previous), CTRL_SHIFT, Key::G),
@@ -293,6 +327,7 @@ const SEARCH: [Entry; 14] = [
     plain("Filter Replacements", Command::ChooseReplacements),
     entry("Saved Searches...", Command::Shelf(Shelf::Searches), CTRL_ALT, Key::F),
     plain("Save Search", Command::SaveSearch),
+    plain("Python Function Replace...", Command::Functions),
     entry("Mark Selected Text", Command::Mark, CTRL_SHIFT, Key::M),
     entry("Go To Line...", Command::GoToLine, CTRL, Key::Slash),
 ];
@@ -324,8 +359,11 @@ impl Default for Studio {
             find: Find::default(),
             naming: None,
             dialog: None,
+            was_accepted: false,
             checkpoints: checkpoints::folder(&spelling::folder()),
             index: Vec::new(),
+            plugins: Plugins::new(&spelling::folder()),
+            automation: Automation::new(&spelling::folder()),
             chess: Chess::default(),
             speller: Speller::default(),
             saved: Shelves::default(),
@@ -434,6 +472,20 @@ fn ask(words: &Words, ask: Ask) -> Vec<PathBuf> {
             .save_file()
             .into_iter()
             .collect(),
+        Ask::Plugin => dialog
+            .set_title(words.get("Add Plugin"))
+            .add_filter("ZIP", &["zip"])
+            .pick_file()
+            .into_iter()
+            .collect(),
+        Ask::Sigil => {
+            dialog.set_title(words.get("Folder of Sigil")).pick_folder().into_iter().collect()
+        }
+        Ask::Python => {
+            let dialog = dialog.set_title(words.get("Path to Interpreter Executable"));
+            let dialog = if cfg!(windows) { dialog.add_filter("EXE", &["exe"]) } else { dialog };
+            dialog.pick_file().into_iter().collect()
+        }
         Ask::Engine => {
             let dialog = dialog.set_title(words.get("Choose a UCI engine"));
             let dialog = if cfg!(windows) { dialog.add_filter("EXE", &["exe"]) } else { dialog };
@@ -461,11 +513,16 @@ impl eframe::App for Studio {
         let Manner { keeps_attributes, hides_buttons } = self.manner;
         eframe::set_value(storage, FORMAT, &(keeps_attributes, hides_buttons));
         eframe::set_value(storage, REPORT, &self.report);
+        eframe::set_value(storage, PLUGINS, &self.plugins.settings);
+        eframe::set_value(storage, LISTS, &self.automation.quick);
         eframe::set_value(storage, SPELL, &(self.speller.is_shown, self.shows_every_word));
     }
 
     fn on_exit(&mut self) {
         self.chess.end();
+        // A plugin may be running in it.
+        self.dialog = None;
+        python::finish();
     }
 
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
@@ -483,6 +540,8 @@ impl Studio {
         (self.speller.is_shown, self.shows_every_word) =
             eframe::get_value(storage, SPELL).unwrap_or_default();
         self.report = eframe::get_value(storage, REPORT).unwrap_or_default();
+        self.plugins.settings = eframe::get_value(storage, PLUGINS).unwrap_or_default();
+        self.automation.quick = eframe::get_value(storage, LISTS).unwrap_or_default();
         if let Some((keeps_attributes, hides_buttons)) = eframe::get_value(storage, FORMAT) {
             self.manner = Manner { keeps_attributes, hides_buttons };
         }
@@ -539,14 +598,7 @@ impl Studio {
 
     /// Begins a book in place of the present one, whose changes are lost.
     fn begin(&mut self, ctx: &Context, is_epub3: bool) {
-        let book = Book::create(&Blank {
-            is_epub3,
-            language: &sys_locale::get_locale().unwrap_or("en".into()),
-            title: self.words.get("[Title here]"),
-            contents: self.words.get("Table of Contents"),
-            landmarks: self.words.get("Landmarks"),
-            start: self.words.get("Start"),
-        });
+        let book = self.blank(is_epub3);
         let first = book.package().spine.first().cloned();
         self.put(book, None);
         if let (Some(open), Some(first)) = (&mut self.open, first) {
@@ -620,6 +672,9 @@ impl Studio {
             Command::Files(act) => self.manage(ctx, act),
             Command::Tool(tool) => self.use_tool(ctx, tool),
             Command::Checkpoint(act) => self.do_checkpoint(ctx, act),
+            Command::Plugins(act) => self.do_plugins(ctx, act),
+            Command::Automation(act) => self.do_automation(act),
+            Command::Functions => self.show_functions(),
             Command::Chess(act) => self.do_chess(ctx, act),
             Command::Spell(act) => self.spell(ctx, act),
             Command::Format(act) => self.format(ctx, act),
@@ -686,9 +741,8 @@ impl Studio {
             return self.open_find();
         }
         let Some(open) = &self.open else { return };
-        let Search { query, replacement, scope, wrap } = self.find.search();
-        let changes =
-            query.compile().and_then(|finder| open.changes(&finder, &replacement, scope, wrap));
+        let search = self.find.search();
+        let changes = self.changes(&search);
         let said = match changes {
             Ok(changes) if changes.is_empty() => {
                 Message::Note(self.words.get("No matches found").into())
@@ -721,15 +775,76 @@ impl Studio {
         open.count(&search.query.compile()?, search.scope, search.wrap)
     }
 
+    /// Everything that a search would change.
+    fn changes(&self, search: &Search) -> Result<Vec<(String, Vec<Change>)>, String> {
+        let Some(open) = &self.open else { return Ok(Vec::new()) };
+        let Search { query, replacement, scope, wrap } = search;
+        let finder = query.compile()?;
+        let Some(name) = functions::named(replacement) else {
+            return open.changes(&finder, replacement, *scope, *wrap);
+        };
+        let found = open.found(&finder, *scope, *wrap)?;
+        let new = self.ask_function(name, &finder, &found)?;
+        let change = |(found, new): (Found, Vec<String>)| {
+            let ranges = found.all.iter().filter_map(|groups| groups.first()?.clone());
+            (found.path, ranges.zip(new).collect())
+        };
+        Ok(found.into_iter().zip(new).map(change).collect())
+    }
+
+    /// What the function with this name has go in the place of what was found.
+    fn ask_function(
+        &self,
+        name: &str,
+        finder: &Finder,
+        found: &[Found],
+    ) -> Result<Vec<Vec<String>>, String> {
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let all = functions::read(&self.plugins.user)?;
+        let missing = || self.words.with("There is no function called %1.", name);
+        let code = all.get(name).ok_or_else(missing)?;
+        let python = self.plugins.python();
+        let python = python.map_err(|(said, what)| self.words.with(said, &what))?;
+        let metadata = self.book().map(Book::metadata_source).unwrap_or_default();
+        functions::replacements(&python, (name, code), &metadata, &finder.names(), found)
+    }
+
+    fn show_functions(&mut self) {
+        match functions::read(&self.plugins.user) {
+            Ok(all) => {
+                let present = functions::named(&self.find.replacement);
+                self.dialog = Some(Opened::new(Functions::new(all, present)));
+            }
+            Err(reason) => self.question = Some(Question::Notice(reason)),
+        }
+    }
+
+    /// Replaces what is selected, if it is what `finder` finds.
+    fn replace_here(
+        &mut self,
+        finder: &Finder,
+        replacement: &str,
+    ) -> Result<Option<Range<usize>>, String> {
+        let Some(open) = &mut self.open else { return Ok(None) };
+        let Some(name) = functions::named(replacement) else {
+            return open.replace(finder, replacement);
+        };
+        let Some(found) = open.found_here(finder)? else { return Ok(None) };
+        let new = self.ask_function(name, finder, &[found])?;
+        let new = new.first().and_then(|new| new.first());
+        Ok(self.open.as_mut().zip(new).and_then(|(open, new)| open.replace_selected(new)))
+    }
+
     pub(crate) fn replace_every(
         &mut self,
         ctx: &Context,
         search: &Search,
     ) -> Result<usize, String> {
-        let Some(open) = &mut self.open else { return Ok(0) };
-        let Search { query, replacement, scope, wrap } = search;
         // Nothing is replaced anywhere unless everything can be.
-        let changes = open.changes(&query.compile()?, replacement, *scope, *wrap)?;
+        let changes = self.changes(search)?;
+        let Some(open) = &mut self.open else { return Ok(0) };
         let count = open.apply(&changes);
         self.settle(ctx);
         Ok(count)
@@ -757,14 +872,14 @@ impl Studio {
             };
             return self.tell(message);
         }
-        let Some(open) = &mut self.open else { return };
         let Search { query, replacement, scope, wrap } = search;
         let done = query.compile().and_then(|finder| {
             let back = matches!(act, Act::Previous | Act::ReplacePrevious);
             match act {
                 Act::Replace | Act::ReplaceNext | Act::ReplacePrevious => {
-                    let new = open.replace(&finder, &replacement)?;
-                    if let (Some(new), Some(editor)) = (new, open.editor()) {
+                    let new = self.replace_here(&finder, &replacement)?;
+                    let editor = self.open.as_mut().and_then(Open::editor);
+                    if let (Some(new), Some(editor)) = (new, editor) {
                         if act == Act::Replace {
                             return Ok(String::new());
                         }
@@ -773,6 +888,7 @@ impl Studio {
                 }
                 _ => {}
             }
+            let Some(open) = &mut self.open else { return Ok(String::new()) };
             let said = match open.find(ctx, &finder, scope, back, wrap)? {
                 Outcome::Found { again: false } => "",
                 Outcome::Found { again: true } => "The search began again.",
@@ -833,7 +949,8 @@ impl Studio {
         let is_asking = self.question.is_some()
             || self.line.is_some()
             || self.naming.is_some()
-            || self.dialog.is_some();
+            || self.dialog.is_some()
+            || self.automation.is_running();
         if !is_asking {
             command = pressed(&ctx);
             if self.find.shown
@@ -921,12 +1038,14 @@ impl Studio {
         CentralPanel::default().show(ui, |ui| command = self.source(ui).or(command));
         self.show_characters(&ctx);
         self.settle(&ctx);
+        self.automate(&ctx);
         self.show_dialog(&ctx);
         self.ask_question(&ctx);
         self.ask_line(&ctx);
         self.ask_name(&ctx);
 
-        if let Some(command) = command {
+        // Nor is anything else done while a list is.
+        if let Some(command) = command.filter(|_| !self.automation.is_running()) {
             self.run(&ctx, command);
             // What was drawn is from before it.
             ctx.request_repaint();
@@ -974,7 +1093,7 @@ impl Studio {
                         | Command::Search(_)
                         | Command::DryRun
                         | Command::ChooseReplacements => has_book,
-                        Command::Shelf(_) | Command::SaveSearch => true,
+                        Command::Shelf(_) | Command::SaveSearch | Command::Functions => true,
                         Command::Format(format::Act::Back) => can_go_back,
                         Command::Undo => undo,
                         Command::Redo => redo,
@@ -1007,6 +1126,13 @@ impl Studio {
                         place.is_some_and(|place| usable[place])
                     };
                     chosen = show_entries(ui, words, &TOOLS, is_usable).or(chosen);
+                    ui.menu_button(words.get("Reformat CSS"), |ui| {
+                        chosen = show_entries(ui, words, &REFORMAT, |_| true).or(chosen);
+                    });
+                    let is_epub3 = open.book.package().is_epub3();
+                    ui.menu_button(words.get("Epub3 Tools"), |ui| {
+                        chosen = show_entries(ui, words, &OF_EPUB3, |_| is_epub3).or(chosen);
+                    });
                     ui.separator();
                     let is_usable = |command| match command {
                         Command::Spell(act) => spelling::can(open, act),
@@ -1023,6 +1149,12 @@ impl Studio {
                 };
                 chosen = show_entries(ui, &self.words, &CHECKPOINTS, is_usable).or(chosen);
             });
+            MenuButton::new(self.words.get("Plugins")).ui(ui, |ui| {
+                chosen = self.plugins_menu(ui).or(chosen);
+            });
+            MenuButton::new(self.words.get("Automation")).ui(ui, |ui| {
+                chosen = self.automation_menu(ui).or(chosen);
+            });
             MenuButton::new(self.words.get("Chess")).ui(ui, |ui| {
                 chosen = self.chess_menu(ui).or(chosen);
             });
@@ -1038,6 +1170,9 @@ impl Studio {
                 }
                 format::buttons_box(ui, words, &mut self.manner);
             });
+            ui.separator();
+            chosen = self.plugin_buttons(ui).or(chosen);
+            chosen = self.automation_buttons(ui).or(chosen);
         });
         chosen
     }
@@ -1250,10 +1385,15 @@ impl Studio {
             | Question::Remake { text, .. }
             | Question::Restore { text, .. }
             | Question::Forget { text, .. }
+            | Question::Discard { text, .. }
+            | Question::Flawed(text)
             | Question::Fill { text, .. } => text.as_str(),
             Question::Sort(_) => {
                 self.words.get("Are you sure you want to sort the selected files alphanumerically?")
             }
+            Question::Restructure => self.words.get(
+                "Are you sure you want to restructure this epub?\nThis action cannot be reversed.",
+            ),
             Question::Unsaved(_) => {
                 self.words.get("The document has been modified.\nDo you want to save your changes?")
             }
@@ -1268,7 +1408,9 @@ impl Studio {
             Question::Remake { .. } => &["Replace", "Cancel"],
             Question::Fill { .. } => &["Continue", "Cancel"],
             Question::Restore { .. } => &["Restore", "Cancel"],
-            Question::Forget { .. } => &["Remove", "Cancel"],
+            Question::Forget { .. } | Question::Discard { .. } => &["Remove", "Cancel"],
+            Question::Restructure => &["Continue", "Cancel"],
+            Question::Flawed(_) => &["Abort", "Ignore"],
         };
         let mut pressed = None;
         let modal = Modal::new(Id::unique("question")).show(ctx, |ui| {
@@ -1320,6 +1462,24 @@ impl Studio {
                 let failed: Vec<String> = ones.filter_map(Result::err).collect();
                 self.question = (!failed.is_empty()).then(|| Question::Notice(failed.join("\n")));
             }
+            (Question::Discard { places, .. }, Some("Remove")) => {
+                let remove = |place: &PathBuf| {
+                    let done = if place.is_dir() {
+                        std::fs::remove_dir_all(place)
+                    } else {
+                        std::fs::remove_file(place)
+                    };
+                    done.err().map(|error| format!("{}: {error}", place.display()))
+                };
+                let failed: Vec<String> = places.iter().filter_map(remove).collect();
+                self.question = (!failed.is_empty()).then(|| Question::Notice(failed.join("\n")));
+                self.plugins.renew();
+            }
+            (Question::Restructure, Some("Continue")) => {
+                let done = self.restructure(ctx);
+                self.question = done.err().map(Question::Notice);
+            }
+            (Question::Flawed(_), pressed) => self.automation.answer(pressed == Some("Ignore")),
             _ => {}
         }
         ctx.request_repaint();
@@ -1338,6 +1498,8 @@ fn all_entries() -> impl Iterator<Item = &'static Entry> {
         &chess::DIAGRAMS,
         &SHELVES,
         &CHECKPOINTS,
+        &REFORMAT,
+        &OF_EPUB3,
     ];
     tables.into_iter().flatten().chain(format::entries())
 }

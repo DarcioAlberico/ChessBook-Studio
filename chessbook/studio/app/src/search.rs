@@ -130,6 +130,23 @@ impl Finder {
         self.all(text, within).try_fold(0, |count, found| found.map(|_| count + 1))
     }
 
+    /// What is in `range`, if it is something this finds.
+    fn at<'a>(
+        &'a self,
+        text: &'a str,
+        range: &Range<usize>,
+    ) -> Result<Option<Captures<'a, str>>, String> {
+        // It may have been found with an end put to the text.
+        for end in [text.len(), range.end] {
+            if let Some(found) = self.all(text, range.start..end).next().transpose()?
+                && found.get(0).is_some_and(|whole| whole.range() == *range)
+            {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
     /// What goes in the place of `range`, if it is something this finds.
     pub fn replace(
         &self,
@@ -137,15 +154,22 @@ impl Finder {
         range: Range<usize>,
         replacement: &str,
     ) -> Result<Option<String>, String> {
-        // It may have been found with an end put to the text.
-        for end in [text.len(), range.end] {
-            if let Some(found) = self.all(text, range.start..end).next().transpose()?
-                && found.get(0).is_some_and(|whole| whole.range() == range)
-            {
-                return Ok(Some(expand(&found, replacement)));
-            }
-        }
-        Ok(None)
+        Ok(self.at(text, &range)?.map(|found| expand(&found, replacement)))
+    }
+
+    /// The groups of what is in `range`, if it is something this finds.
+    pub fn groups_at(&self, text: &str, range: &Range<usize>) -> Result<Option<Groups>, String> {
+        Ok(self.at(text, range)?.map(|found| groups(&found)))
+    }
+
+    /// The groups of everything found in `within`.
+    pub fn found(&self, text: &str, within: Range<usize>) -> Result<Vec<Groups>, String> {
+        self.all(text, within).map(|found| Ok(groups(&found?))).collect()
+    }
+
+    /// The name of each group, for the ones with one.
+    pub fn names(&self) -> Vec<Option<String>> {
+        self.regex.capture_names().map(|name| name.map(str::to_string)).collect()
     }
 
     /// Everything found in `within`, and what goes in the place of each.
@@ -163,6 +187,10 @@ impl Finder {
         self.all(text, within).map(change).collect()
     }
 }
+
+/// Where the whole of something found is, and then each group of it that has
+/// anything.
+pub type Groups = Vec<Option<Range<usize>>>;
 
 /// A stretch of a text and what goes in its place.
 pub type Change = (Range<usize>, String);
@@ -194,6 +222,10 @@ pub fn fill(clip: &str, selected: &str) -> String {
         Some(found) if !selected.is_empty() => expand(&found, clip),
         _ => clip.replace("\\1", ""),
     }
+}
+
+fn groups(found: &Captures<str>) -> Groups {
+    (0..found.len()).map(|place| found.get(place).map(|group| group.range())).collect()
 }
 
 fn range(found: Result<Captures<str>, String>) -> Result<Range<usize>, String> {

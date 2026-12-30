@@ -17,7 +17,7 @@ sai do C++ quando a etapa 10 fecha.
 | 6. Correção | Verificação do código, reparo de XHTML, validação, ortografia | `Parsers`, `CleanSource`, `SpellcheckEditor`, `ValidationResultsView` | feita |
 | 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | feita |
 | 8. Relatórios e histórico | Relatórios, pontos de restauração, comparação | `Reports`, `ManageRepos`, `ChgViewer` | feita |
-| 9. Plugins e automação | Execução dos plugins em Python que já existem | `PluginRunner`, `EmbedPython`, `AutomateEditor` | |
+| 9. Plugins e automação | Execução dos plugins em Python que já existem | `PluginRunner`, `EmbedPython`, `AutomateEditor` | feita |
 | 10. Troca | Preferências, atalhos, todos os idiomas, instalador, macOS e Linux; o C++ sai | o resto de `src/` | |
 
 ## Limites da etapa 1
@@ -30,7 +30,6 @@ sai do C++ quando a etapa 10 fecha.
 
 ## Limites da etapa 2
 
-- Usar uma função em Python como substituição chega com a etapa 9.
 - As expressões regulares não são as do PCRE. `\w`, `\d` e semelhantes valem
   sempre para todas as letras, sem a opção que o Sigil tem para isso, e comandos
   como `(*SKIP)` não existem.
@@ -62,8 +61,7 @@ sai do C++ quando a etapa 10 fecha.
   deixam de valer, como no Sigil.
 - Os elementos `<link>` e os grupos dos metadados ficam no livro, mas o editor de
   metadados não os mostra.
-- Quando um EPUB 3 tem também um NCX, os dois sumários mudam juntos. Não há um
-  comando à parte para gerar o NCX e o Guide a partir do Nav.
+- Quando um EPUB 3 tem também um NCX, os dois sumários mudam juntos.
 - A semântica de um EPUB 3 fica no Nav; em um que não tem Nav, o programa recusa e
   explica.
 - A capa pode ser uma imagem PNG, JPEG, GIF ou WebP, não um SVG.
@@ -75,11 +73,11 @@ sai do C++ quando a etapa 10 fecha.
 
 - Faltam a exportação para PDF e a página de amostra em *Estilo do livro*.
 - Traduzir o livro, e recuperar as partidas de um livro traduzido, dependem dos
-  plugins e chegam com a etapa 9.
+  plugins `TranslateBook` e `BuildBook`.
 - Remontar o livro muda os capítulos das partidas e não pode ser desfeito. O sumário
   do livro não é gerado de novo: isso é um comando à parte, em *Ferramentas*.
-- Depois de trocar imagens por diagramas, as originais ficam no livro. Ainda não há o
-  comando do Sigil que apaga as imagens sem uso.
+- Depois de trocar imagens por diagramas, as originais ficam no livro. *Excluir arquivos
+  de mídia não utilizados*, em *Ferramentas*, as tira.
 - Uma fonte de xadrez que não está instalada aparece na lista sem amostra.
 - Cada programa aberto usa um motor de cada vez.
 - A leitura de diagramas é a do núcleo, com os mesmos limites: as peças precisam ser
@@ -96,7 +94,6 @@ sai do C++ quando a etapa 10 fecha.
   reparar só o capítulo aberto.
 - O reparo tira a tag `meta` que diz a codificação, porque a primeira linha do
   arquivo já a diz.
-- Reformatar as folhas de estilo ainda não existe.
 - A verificação diz só o primeiro erro de cada capítulo, como no Sigil. O motivo que
   vem do leitor de XML está em inglês.
 - Não vem dicionário de português com o programa, nem com o Sigil. *Adicionar
@@ -147,3 +144,29 @@ sai do C++ quando a etapa 10 fecha.
   nele, e a linha escolhida aparece inteira embaixo da lista.
 - Para excluir estilos sem uso, todos os capítulos precisam estar com o código certo. Um
   seletor que o programa não entende conta como usado e nunca é excluído sozinho.
+
+## Limites da etapa 9
+
+- Os plugins precisam de um Sigil no computador: o programa usa o lançador, as
+  bibliotecas e o Python dele. A pasta é encontrada sozinha ou escolhida em *Gerenciar
+  Extensões*. Levar tudo isso junto é da etapa 10.
+- Os plugins do ChessBook só rodam com o Sigil deste projeto. No Sigil oficial falta o
+  núcleo de xadrez, e o plugin avisa.
+- As extensões, as listas de automação e as funções de substituição são as mesmas do
+  Sigil, nos arquivos dele. O que se adiciona ou remove num programa muda no outro. Os
+  botões de execução rápida começam iguais aos do Sigil e depois são de cada um.
+- O plugin trabalha numa cópia do livro como ele está na janela, salvo ou não. O que ele
+  muda entra no livro aberto, de uma vez, e não pode ser desfeito.
+- Se um plugin deixa um capítulo com erro no código, o programa pergunta antes de
+  aceitar, como o Sigil.
+- Dentro de uma lista de automação, os plugins começam e fecham sozinhos, e *Reestruturar
+  Epub* não pergunta. No Sigil, é preciso clicar.
+- A lista só para para perguntar quando a validação acha um erro ou um aviso. O Sigil
+  pergunta também quando o plugin só informa que está tudo certo.
+- Um plugin que abre a própria janela para perguntar algo faz a lista esperar por ela.
+- Uma função de substituição é um programa em Python e roda com as permissões do
+  usuário, como no Sigil. A janela espera por ela, no máximo um minuto.
+- *Reformatar CSS* não muda os valores: `.9em` continua `.9em`, e o Sigil escreve
+  `0.9em`. Uma folha com chaves ou comentários sem par fica como está.
+- Os botões das extensões e das listas não têm tecla. As teclas que o usuário escolhe
+  são da etapa 10.

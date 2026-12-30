@@ -68,7 +68,7 @@ impl Book {
         self.package().nav().map(str::to_string).or_else(|| self.ncx())
     }
 
-    fn ncx(&self) -> Option<String> {
+    pub(crate) fn ncx(&self) -> Option<String> {
         self.paths().find(|path| self.kind(path) == Kind::Contents).map(str::to_string)
     }
 
@@ -262,7 +262,7 @@ impl Book {
         }
     }
 
-    fn add_ncx(&mut self) -> Result<(), Refusal> {
+    pub(crate) fn add_ncx(&mut self) -> Result<(), Refusal> {
         let ncx = create::ncx(&self.package().identifier, &self.package().title, "");
         let folder = path::folder(self.opf().unwrap_or_default());
         let path = format!("{folder}{}", self.free_name("toc.ncx", &[]));

@@ -2,17 +2,20 @@
 //! contents and the others about the book as a whole.
 
 mod anchor;
+mod automation;
 mod checkpoints;
 mod comparison;
 mod contents;
 mod cover;
 mod flaws;
+mod functions;
 mod headings;
 mod index;
 mod insert;
 mod look;
 mod meaning;
 mod metadata;
+mod plugins;
 mod replacements;
 mod reports;
 mod shelf;
@@ -25,16 +28,19 @@ use crate::Studio;
 use crate::lang::Words;
 
 pub use anchor::Anchor;
-pub use checkpoints::{Checkpoints, Log, Repositories};
+pub use automation::Lists;
+pub use checkpoints::{Checkpoints, Log, REPOSITORY, Repositories};
 pub use comparison::Comparison;
 pub use contents::Contents;
 pub use cover::Cover;
 pub use flaws::Flaws;
+pub use functions::Functions;
 pub use headings::Headings;
 pub use index::{Index, Mark};
 pub use insert::Insert;
 pub use meaning::Meaning;
 pub use metadata::Metadata;
+pub use plugins::{Plugins, Runner, TRANSLATOR};
 pub use replacements::Replacements;
 pub use reports::Reports;
 pub use shelf::Keeper;
@@ -139,6 +145,7 @@ impl Studio {
         }
         // A click beside it is no answer: there may be much to lose.
         let escaped = modal.should_close() && !modal.backdrop_response.clicked();
+        self.was_accepted = is_done;
         // One dialog may have opened another.
         if self.dialog.is_some() {
             return;

@@ -381,6 +381,82 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
     ("stalemate", "afogamento"),
     ("insufficient_material", "material insuficiente"),
     ("seventyfive_moves", "setenta e cinco lances"),
+    ("Automation", "Automação"),
+    ("finished", "terminou"),
+    ("Output", "Saída"),
+    ("Epub3 Tools", "Ferramentas de EPUB 3"),
+    ("Run Plugin", "Executar"),
+    ("Files deleted: %1", "Arquivos excluídos: %1"),
+    ("Files renamed: %1", "Arquivos renomeados: %1"),
+    ("Stylesheets reformatted.", "Folhas de estilo reformatadas."),
+    (
+        "These stylesheets have braces or comments that do not match, and were left as they are:",
+        "Estas folhas de estilo têm chaves ou comentários sem par e ficaram como estavam:",
+    ),
+    ("N/A", "—"),
+    ("Abort", "Abortar"),
+    ("Keep", "Manter"),
+    ("Code", "Código"),
+    ("Choose...", "Escolher..."),
+    ("Python Function Replace...", "Substituição por função em Python..."),
+    ("There is no function called %1.", "Não há uma função chamada %1."),
+    ("The function takes too long.", "A função demora demais."),
+    (
+        "Sigil was not found. Choose its folder in Manage Plugins.",
+        "O Sigil não foi encontrado. Escolha a pasta dele em Gerenciar Extensões.",
+    ),
+    (
+        "The folder %1 is not of Sigil: it has no plugin launcher.",
+        "A pasta %1 não é do Sigil: ela não tem o lançador de extensões.",
+    ),
+    ("The Python %1 does not exist.", "O Python %1 não existe."),
+    ("Folder of Sigil", "Pasta do Sigil"),
+    ("Found by itself when empty", "Se ficar vazio, é encontrado sozinho"),
+    (
+        "Are you sure you want to remove the plugins listed below, for Sigil too?\nThis action \
+         cannot be reversed.",
+        "Tem certeza de que deseja remover as extensões abaixo, do Sigil também?\nEssa ação não \
+         pode ser desfeita.",
+    ),
+    (
+        "The automation list %1 will be removed, for Sigil too.\nThis action cannot be reversed.",
+        "A lista de automação %1 será removida, do Sigil também.\nEssa ação não pode ser desfeita.",
+    ),
+    ("Quick Launch Lists", "Listas com botão de execução rápida"),
+    ("Tools and plugins", "Ferramentas e extensões"),
+    ("The list %1 is empty.", "A lista %1 está vazia."),
+    (
+        "Check the chess in the book: illegal moves, diagrams that do not match the line, broken \
+         diagram links.",
+        "Conferir o xadrez do livro: lances ilegais, diagramas que não batem com a linha, links \
+         de diagrama quebrados.",
+    ),
+    (
+        "Render every diagram again with the book's current settings.",
+        "Desenhar de novo todos os diagramas com as configurações atuais do livro.",
+    ),
+    (
+        "Rebuild the chapters, diagrams and indexes from the PGN the book carries.",
+        "Refazer os capítulos, os diagramas e os índices a partir do PGN que o livro traz.",
+    ),
+    ("Exit code: %1 (0x%2)", "Código de saída: %1 (0x%2)"),
+    (
+        "access violation (memory corruption, often a Qt/DLL mismatch)",
+        "violação de acesso (memória corrompida, muitas vezes por Qt/DLL incompatível)",
+    ),
+    (
+        "fail-fast abort (e.g. a Qt widget created before QApplication)",
+        "encerramento imediato (por exemplo, um widget do Qt criado antes da QApplication)",
+    ),
+    (
+        "terminated by Ctrl+C or the console closing",
+        "encerrado por Ctrl+C ou pelo fechamento do console",
+    ),
+    (
+        "a DLL or entry point could not be found",
+        "uma DLL ou um ponto de entrada não foi encontrado",
+    ),
+    ("unhandled .NET exception", "exceção do .NET não tratada"),
 ];
 
 /// Translates the English words the code uses, which are Sigil's without the

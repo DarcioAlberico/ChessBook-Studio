@@ -8,7 +8,7 @@ use eframe::egui::Context;
 use image::{ColorType, DynamicImage, ImageReader};
 use serde::{Deserialize, Serialize};
 use sigil_chess::json::{Get, Value, json};
-use studio_book::{Book, Kind, User, check, path};
+use studio_book::{Book, Kind, SelectorUse, User, check, path};
 
 use crate::characters;
 use crate::chess::{Job, ask, texts};
@@ -613,11 +613,22 @@ impl Studio {
         (broken > 0).then(|| self.words.with(said, &broken.to_string()))
     }
 
-    pub(crate) fn delete_unused_media(&mut self) -> Result<(), String> {
-        if let Some(reason) = self.hides_uses() {
-            return Err(reason);
+    pub(crate) fn unused_media(&self) -> Result<Vec<String>, String> {
+        match self.hides_uses() {
+            Some(reason) => Err(reason),
+            None => Ok(self.book().map(Book::unused_media).unwrap_or_default()),
         }
-        let unused = self.book().map(Book::unused_media).unwrap_or_default();
+    }
+
+    pub(crate) fn unused_selectors(&self) -> Result<Vec<SelectorUse>, String> {
+        match self.hides_uses() {
+            Some(reason) => Err(reason),
+            None => Ok(self.book().map(Book::unused_selectors).unwrap_or_default()),
+        }
+    }
+
+    pub(crate) fn delete_unused_media(&mut self) -> Result<(), String> {
+        let unused = self.unused_media()?;
         if unused.is_empty() {
             return Err(self.words.get("There are no unused image, video or audio files.").into());
         }
@@ -626,10 +637,7 @@ impl Studio {
     }
 
     pub(crate) fn delete_unused_selectors(&mut self) -> Result<(), String> {
-        if let Some(reason) = self.hides_uses() {
-            return Err(reason);
-        }
-        let unused = self.book().map(Book::unused_selectors).unwrap_or_default();
+        let unused = self.unused_selectors()?;
         if unused.is_empty() {
             return Err(self.words.get("There are no unused stylesheet selectors.").into());
         }

@@ -12,9 +12,11 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{Context, Key, Ui};
 use studio_book::{Book, Kind, Lexicon, Packed, packed_lexicons, words};
 
+use crate::automate::Automation;
 use crate::dialogs::{Opened, Spelling};
 use crate::editor::Cursor;
 use crate::open::Open;
+use crate::plugins::Plugins;
 use crate::saved::Shelves;
 use crate::{CTRL_ALT, Command, Entry, Studio, checkpoints, entry, plain};
 
@@ -368,11 +370,14 @@ pub fn can(open: &Open, act: Act) -> bool {
 
 impl Studio {
     /// Has the dictionaries, the words, the clips, the searches and the
-    /// checkpoints of the user be in this folder.
+    /// checkpoints of the user be in this folder, and the plugins and the
+    /// automation lists.
     pub fn set_user_folder(&mut self, folder: &Path) {
         self.speller = Speller::new(folder.to_path_buf());
         self.saved = Shelves::new(folder);
         self.checkpoints = checkpoints::folder(folder);
+        self.plugins = Plugins::new(folder);
+        self.automation = Automation::new(folder);
     }
 
     pub(crate) fn spell(&mut self, ctx: &Context, act: Act) {

@@ -35,7 +35,7 @@
 - A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
   nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
-### Interface nova em Rust (oito primeiras etapas)
+### Interface nova em Rust (nove primeiras etapas)
 
 - Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
   código, mostra a página e salva. Ele não substitui o atual: o que falta está em
@@ -99,6 +99,18 @@
   o registro e remover.
 - Comparar o livro com um ponto de verificação: quais arquivos mudaram e, em cada um,
   as duas versões lado a lado, com as palavras diferentes marcadas.
+- Menu *Extensões*: os plugins do Sigil rodam no programa novo, com o texto do que fazem
+  aparecendo na hora e um botão para parar. Dá para adicionar, remover e pôr até dez
+  deles em botões. É preciso ter o Sigil no computador.
+- *Traduzir livro...*, no menu *Xadrez*, com o plugin `TranslateBook`.
+- Menu *Automação*: listas de ferramentas, plugins e buscas salvas que rodam uma depois
+  da outra, com um registro no fim. São as mesmas listas do Sigil.
+- Funções em Python como substituição em *Localizar e substituir*, com um editor delas.
+- Reformatar as folhas de estilo, em várias linhas ou uma linha por regra.
+- Reestruturar o livro no padrão do Sigil e usar as extensões padrão de arquivo, com os
+  links corrigidos.
+- *Ferramentas de EPUB 3*: atualizar as propriedades do manifesto, gerar ou remover o
+  NCX e o Guide, e pôr o Nav na ordem de leitura ou tirar.
 
 ### Travadas ao abrir e ao fechar
 
