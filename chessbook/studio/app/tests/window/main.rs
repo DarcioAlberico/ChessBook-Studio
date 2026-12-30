@@ -1,6 +1,7 @@
 //! The window as its user works it, without a real one.
 
 mod chess;
+mod commands;
 mod correction;
 mod formatting;
 mod history;
@@ -607,6 +608,10 @@ fn command(window: &mut Window, label: &str) {
 
 /// Chooses in the menu of what is done to the whole book.
 fn tool(window: &mut Window, label: &str) {
+    if ["Index Editor...", "Add To Index Editor", "Create Index"].contains(&label) {
+        click(window, "Tools");
+        return choose_in(window, "Index", label);
+    }
     choose_in(window, "Tools", label);
 }
 

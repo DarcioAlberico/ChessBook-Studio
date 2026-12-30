@@ -273,6 +273,16 @@ impl Book {
     /// Adds a file with nothing in it yet and gives its path. A chapter goes
     /// after `after` and beside it.
     pub fn add_blank(&mut self, kind: Kind, after: Option<&str>) -> Result<String, Refusal> {
+        self.add_blank_as(kind, after, None)
+    }
+
+    /// The same, with this text in the place of the usual.
+    pub fn add_blank_as(
+        &mut self,
+        kind: Kind,
+        after: Option<&str>,
+        text: Option<&str>,
+    ) -> Result<String, Refusal> {
         let (name, data) = match kind {
             Kind::Style => ("Style0001.css", ""),
             Kind::Script => ("Script0001.js", ""),
@@ -286,7 +296,8 @@ impl Book {
             None => self.folder_for(Kind::of(name, None)),
         };
         let path = format!("{folder}{}", self.free_name(name, &[]));
-        self.add(vec![New { path: path.clone(), data: data.into() }], after)?;
+        let data = text.unwrap_or(data).into();
+        self.add(vec![New { path: path.clone(), data }], after)?;
         Ok(path)
     }
 
@@ -493,6 +504,9 @@ impl Book {
         let most = used.into_iter().max_by_key(|(folder, count)| (*count, folder.len()));
         if let Some((folder, _)) = most {
             return folder.to_string();
+        }
+        if let Some(home) = self.homes.iter().find(|(home, _)| is_alike(**home)) {
+            return home.1.clone();
         }
         let root = path::folder(self.opf().unwrap_or_default());
         if self.package.spine.iter().any(|chapter| path::folder(chapter) == root) {

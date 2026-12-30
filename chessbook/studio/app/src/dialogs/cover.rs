@@ -84,7 +84,10 @@ impl Dialog for Cover {
             None => None,
         };
         let size = size.ok_or_else(|| studio.words.get("The image cannot be read.").to_string())?;
-        studio
-            .make(ctx, Page::Cover, |book, titles| book.make_cover(&image, size, titles).map(Some))
+        let is_epub3 = studio.book().is_some_and(|book| book.package().is_epub3());
+        let own = studio.cover_text(is_epub3);
+        studio.make(ctx, Page::Cover, |book, titles| {
+            book.make_cover(&image, size, titles, own.as_deref()).map(Some)
+        })
     }
 }

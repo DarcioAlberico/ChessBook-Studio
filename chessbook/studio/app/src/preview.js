@@ -24,10 +24,22 @@
             tell('keys ' + written);
         }
     }, true);
+    // A touchpad turns by little at a time.
+    let turned = 0;
+    addEventListener('wheel', event => {
+        if (!event.isTrusted || !(isMac ? event.metaKey : event.ctrlKey)) return;
+        event.preventDefault();
+        turned += event.deltaY;
+        if (Math.abs(turned) >= 50) {
+            tell(turned < 0 ? 'zoom in' : 'zoom out');
+            turned = 0;
+        }
+    }, { capture: true, passive: false });
     // What follows is about the chapter, not a page inside it.
     if (self !== top) return;
 
     addEventListener('load', () => tell('ready'));
+    addEventListener('afterprint', () => tell('printed'));
 
     addEventListener('click', event => {
         if (!event.isTrusted) return;

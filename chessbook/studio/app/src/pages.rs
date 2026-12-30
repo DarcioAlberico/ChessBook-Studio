@@ -59,6 +59,13 @@ impl Pages {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = files;
     }
 
+    /// Has the web view find something that is not in the book, until the book is
+    /// taken again.
+    pub fn lend(&self, path: &str, media_type: &str, text: String) {
+        let file = File { media_type: media_type.into(), data: text.into_bytes().into() };
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(path.into(), file);
+    }
+
     /// The file at an address path such as `/O/a%20b.xhtml`.
     pub fn file(&self, address: &str) -> Option<File> {
         let path = path::decode(address.trim_start_matches('/'));

@@ -34,6 +34,11 @@ pub enum Tool {
     Reports,
     Restructure,
     StandardNames,
+    /// Has the ids of the package be made of the names of the files.
+    Ids,
+    MediaTypes,
+    /// Opens the chapter in the program the user has for them.
+    Outside,
     /// Each rule in a line of its own, or in several.
     Reformat {
         is_one_line: bool,
@@ -46,7 +51,7 @@ pub enum Tool {
 }
 
 /// The keys are Sigil's.
-pub const TOOLS: [Entry; 21] = [
+pub const TOOLS: [Entry; 16] = [
     entry(
         "Metadata Editor...",
         Command::Tool(Tool::Metadata),
@@ -57,10 +62,6 @@ pub const TOOLS: [Entry; 21] = [
     entry("Generate Table Of Contents...", Command::Tool(Tool::Headings), CTRL, Key::T),
     plain("Edit Table Of Contents...", Command::Tool(Tool::Contents)),
     plain("Create HTML from Table Of Contents", Command::Tool(Tool::ContentsPage)),
-    entry("Index Editor...", Command::Tool(Tool::IndexWords), CTRL_ALT, Key::I),
-    plain("Add To Index Editor", Command::Tool(Tool::AddToIndex)),
-    entry("Mark For Index", Command::Tool(Tool::MarkForIndex), CTRL_SHIFT, Key::X),
-    plain("Create Index", Command::Tool(Tool::Index)),
     entry("Split At Cursor", Command::Tool(Tool::Split), CTRL, Key::Enter),
     entry("Insert Split Marker", Command::Tool(Tool::SplitMarker), CTRL_SHIFT, Key::Enter),
     entry(
@@ -81,8 +82,26 @@ pub const TOOLS: [Entry; 21] = [
     plain("Delete Unused Media Files...", Command::Tool(Tool::UnusedMedia)),
     plain("Delete Unused Stylesheet Selectors...", Command::Tool(Tool::UnusedSelectors)),
     entry("Reports...", Command::Tool(Tool::Reports), CTRL_SHIFT, Key::R),
+    entry(
+        "Launch External Xhtml Editor",
+        Command::Tool(Tool::Outside),
+        eframe::egui::Modifiers::NONE,
+        Key::F2,
+    ),
+];
+
+pub const INDEXING: [Entry; 4] = [
+    entry("Index Editor...", Command::Tool(Tool::IndexWords), CTRL_ALT, Key::I),
+    plain("Add To Index Editor", Command::Tool(Tool::AddToIndex)),
+    entry("Mark For Index", Command::Tool(Tool::MarkForIndex), CTRL_SHIFT, Key::X),
+    plain("Create Index", Command::Tool(Tool::Index)),
+];
+
+pub const TYPES: [Entry; 4] = [
     plain("Restructure Epub to Sigil Norm", Command::Tool(Tool::Restructure)),
     plain("Use Standard File Extensions", Command::Tool(Tool::StandardNames)),
+    plain("Rebase OPF Manifest IDs on Current Filenames", Command::Tool(Tool::Ids)),
+    plain("Update OPF Manifest Media Types", Command::Tool(Tool::MediaTypes)),
 ];
 
 pub const REFORMAT: [Entry; 2] = [
@@ -208,6 +227,9 @@ impl Studio {
                 Ok(())
             }
             Tool::StandardNames => self.use_standard_names(ctx),
+            Tool::Ids => self.rebase_ids(ctx),
+            Tool::MediaTypes => self.update_media_types(ctx),
+            Tool::Outside => self.open_chapter_outside(ctx),
             Tool::Reformat { is_one_line } => self.reformat_styles(ctx, is_one_line),
             Tool::Properties => self.update_properties(ctx),
             Tool::Ncx => self.make_ncx(ctx),
@@ -370,6 +392,18 @@ impl Studio {
     pub(crate) fn update_properties(&mut self, ctx: &Context) -> Result<(), String> {
         self.alter(ctx, &BTreeMap::new(), Book::update_properties)?;
         self.say("OPF Manifest Properties Updated.");
+        Ok(())
+    }
+
+    fn rebase_ids(&mut self, ctx: &Context) -> Result<(), String> {
+        self.alter(ctx, &BTreeMap::new(), Book::rebase_ids)?;
+        self.say("OPF Manifest IDs Rebased.");
+        Ok(())
+    }
+
+    fn update_media_types(&mut self, ctx: &Context) -> Result<(), String> {
+        self.alter(ctx, &BTreeMap::new(), Book::update_media_types)?;
+        self.say("OPF Manifest Mimetypes Updated.");
         Ok(())
     }
 

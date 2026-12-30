@@ -13,11 +13,12 @@ use studio_book::{Book, KEPT, kept_letter};
 
 use super::metadata::language_field;
 use super::{Dialog, field};
+use crate::clipboard::MOST;
 use crate::editor::USUAL;
 use crate::lang::{LANGUAGES, Words};
 use crate::prefs::{self, CSS_LEVELS, Face};
 use crate::spelling::Speller;
-use crate::{Studio, fonts};
+use crate::{Ask, Studio, fonts};
 use keyboard::Keyboard;
 use lists::Lists;
 
@@ -62,6 +63,8 @@ pub struct Preferences {
     marks_wrong: bool,
     entity: String,
     said: &'static str,
+    /// Whether the user looks for the program that edits chapters.
+    is_browsing: bool,
 }
 
 impl Preferences {
@@ -77,6 +80,7 @@ impl Preferences {
             marks_wrong: speller.is_shown,
             entity: String::new(),
             said: "",
+            is_browsing: false,
         }
     }
 
@@ -168,6 +172,20 @@ impl Preferences {
                 pick(ui, words, label, level, &levels);
                 ui.end_row();
             }
+        });
+        ui.add_space(8.0);
+        let label = words.get("Set your preferred external xhtml editor:");
+        ui.label(label);
+        ui.horizontal(|ui| {
+            field(ui, "chapter editor", label, &mut own.chapter_editor, 480.0);
+            self.is_browsing = ui.button(words.get("Browse...")).clicked();
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let label = words.get("Number of clipboard history items to save (0 disables):");
+            let label = ui.label(label);
+            let count = DragValue::new(&mut own.kept_copies).range(0..=MOST);
+            ui.add(count).labelled_by(label.id);
         });
     }
 
@@ -334,6 +352,15 @@ impl Dialog for Preferences {
                     });
             });
         });
+    }
+
+    fn follow_up(&mut self, studio: &mut Studio, _: &Context) -> Result<(), String> {
+        if std::mem::take(&mut self.is_browsing)
+            && let Some(program) = (studio.ask)(&studio.words, Ask::Program).pop()
+        {
+            self.own.chapter_editor = program.to_string_lossy().into_owned();
+        }
+        Ok(())
     }
 
     fn accept(&mut self, studio: &mut Studio, _: &Context) -> Result<(), String> {

@@ -13,10 +13,11 @@ use eframe::egui::{
 };
 use studio_book::{Book, Hiding, Kind, Refusal, check_folder, path, renamed};
 
-use crate::dialogs::{Meaning, Opened};
+use crate::dialogs::{Meaning, Opened, Rename};
 use crate::keys::Keys;
 use crate::lang::Words;
 use crate::open::Open;
+use crate::prefs::Preferences;
 use crate::{Ask, Command, Entry, Question, Studio, entry, plain, select_all_of, show_entries};
 
 /// What is done to the selected files, or beside them.
@@ -36,12 +37,19 @@ pub enum Act {
     Meaning,
     CoverImage,
     Delete,
+    /// New names made by an expression.
+    RenameAll,
+    /// Writes them out of the book.
+    Export,
+    /// Opens one in another program: one of the last ones, or one to be chosen.
+    OpenWith(Option<usize>),
+    ForgetPrograms,
 }
 
 const CTRL_SHIFT: Modifiers = crate::CTRL_SHIFT;
 const CTRL_ALT: Modifiers = crate::CTRL_ALT;
 
-pub const BOOK: [Entry; 16] = [
+pub const BOOK: [Entry; 18] = [
     plain("Add Blank HTML File", Command::Files(Act::AddBlank(Kind::Chapter))),
     plain("Add Blank Stylesheet", Command::Files(Act::AddBlank(Kind::Style))),
     plain("Add Blank Javascript", Command::Files(Act::AddBlank(Kind::Script))),
@@ -49,6 +57,7 @@ pub const BOOK: [Entry; 16] = [
     plain("Add Existing Files...", Command::Files(Act::AddExisting)),
     entry("Add Copy", Command::Files(Act::AddCopy), CTRL_SHIFT, Key::Y),
     entry("Rename...", Command::Files(Act::Rename), CTRL_ALT, Key::R),
+    plain("RegEx Rename...", Command::Files(Act::RenameAll)),
     plain("Move...", Command::Files(Act::Move)),
     plain("Move Up", Command::Files(Act::Up)),
     plain("Move Down", Command::Files(Act::Down)),
@@ -57,6 +66,7 @@ pub const BOOK: [Entry; 16] = [
     entry("Merge", Command::Files(Act::Merge), crate::CTRL, Key::M),
     plain("Add Semantics...", Command::Files(Act::Meaning)),
     plain("Cover Image", Command::Files(Act::CoverImage)),
+    plain("Save Files As...", Command::Files(Act::Export)),
     entry("Delete", Command::Files(Act::Delete), Modifiers::NONE, Key::Delete),
 ];
 
@@ -103,7 +113,7 @@ fn can(book: &Book, files: &[String], act: Act) -> bool {
         Act::AddBlank(Kind::Script) => book.package().is_epub3(),
         Act::AddBlank(_) | Act::AddExisting => true,
         Act::AddCopy => files.len() == 1 && all(&|it| is_chapter(it) || is_style(book, it)),
-        Act::Rename | Act::Move => all(&|it| !book.is_fixed(it)),
+        Act::Rename | Act::RenameAll | Act::Move => all(&|it| !book.is_fixed(it)),
         Act::Delete => all(&|it| !book.is_fixed(it) && book.opf() != Some(it)),
         Act::Up | Act::Down => all(&|it| book.package().spine.iter().any(|entry| entry == it)),
         Act::Merge => can(book, files, Act::Up),
@@ -114,7 +124,8 @@ fn can(book: &Book, files: &[String], act: Act) -> bool {
                 && book.package().item(&files[0]).is_some()
         }
         Act::Sort => files.len() > 1 && can(book, files, Act::Up),
-        Act::SelectAll => !files.is_empty(),
+        Act::SelectAll | Act::Export => !files.is_empty(),
+        Act::OpenWith(_) | Act::ForgetPrograms => files.len() == 1,
         Act::Hide(_) => all(&|it| book.kind(it) == Kind::Font),
     }
 }
@@ -124,12 +135,40 @@ fn is_style(book: &Book, path: &str) -> bool {
 }
 
 /// The entries of the menu of the files.
-pub fn menu(ui: &mut Ui, words: &Words, keys: &Keys, open: &Open) -> Option<Command> {
+pub fn menu(
+    ui: &mut Ui,
+    words: &Words,
+    keys: &Keys,
+    preferences: &Preferences,
+    open: &Open,
+) -> Option<Command> {
     let (book, files) = (&open.book, open.selection());
     let mut chosen = show_entries(ui, words, keys, &BOOK, |command| match command {
         Command::Files(act) => can(book, &files, act),
         _ => true,
     });
+    if let [file] = &files[..] {
+        ui.menu_button(words.get("Open With"), |ui| {
+            let programs = preferences.programs(book.kind(file));
+            for (place, program) in programs.iter().enumerate() {
+                let name = program.file_stem().unwrap_or_default().to_string_lossy();
+                if ui.button(name).on_hover_text(program.display().to_string()).clicked() {
+                    chosen = Some(Command::Files(Act::OpenWith(Some(place))));
+                    ui.close();
+                }
+            }
+            for (label, act) in [
+                ("Other Application...", Act::OpenWith(None)),
+                ("Clear Editor List", Act::ForgetPrograms),
+            ] {
+                let is_usable = act != Act::ForgetPrograms || !programs.is_empty();
+                if ui.add_enabled(is_usable, Button::new(words.get(label))).clicked() {
+                    chosen = Some(Command::Files(act));
+                    ui.close();
+                }
+            }
+        });
+    }
     if can(book, &files, Act::Hide(None)) {
         let present = book.hiding(&files[0]);
         let is_shared = files.iter().all(|path| book.hiding(path) == present);
@@ -153,6 +192,7 @@ impl Studio {
         ui.separator();
         let active = open.active_path().map(str::to_string);
         let is_revealing = std::mem::take(&mut open.reveals);
+        let takes_keyboard = std::mem::take(&mut open.takes_keyboard);
         let (mut command, mut clicked, mut opened, mut dropped) = (None, None, None, None);
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let listing = open.book.listing();
@@ -225,9 +265,13 @@ impl Studio {
                         }
                         if shows && open.selected.first().is_some_and(|it| it == path) {
                             row.scroll_to_me(None);
+                            if takes_keyboard {
+                                row.request_focus();
+                            }
                         }
                         row.context_menu(|ui| {
-                            command = menu(ui, &self.words, &self.keys, open).or(command)
+                            command = menu(ui, &self.words, &self.keys, &self.preferences, open)
+                                .or(command);
                         });
                     }
                 });
@@ -257,7 +301,16 @@ impl Studio {
         match act {
             Act::AddBlank(kind) => {
                 let after = open.present_chapter();
-                self.add(ctx, |book| book.add_blank(kind, after.as_deref()));
+                let is_epub3 = open.book.package().is_epub3();
+                let text = self.blank_text(kind, is_epub3);
+                self.add(ctx, |book| book.add_blank_as(kind, after.as_deref(), text.as_deref()));
+            }
+            Act::RenameAll => self.dialog = Some(Opened::new(Rename::new(files))),
+            Act::Export => self.write_files(ctx, &files),
+            Act::OpenWith(known) => self.open_with(ctx, &files[0], known),
+            Act::ForgetPrograms => {
+                let kind = open.book.kind(&files[0]);
+                self.forget_programs(kind);
             }
             Act::AddCopy => self.add(ctx, |book| book.add_copy(&files[0])),
             Act::AddExisting => {

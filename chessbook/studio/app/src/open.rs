@@ -9,10 +9,12 @@ use std::path::PathBuf;
 use eframe::egui::{Context, Id, Modifiers};
 use studio_book::{Book, Kind, Refusal, markup};
 
+use crate::Command;
 use crate::editor::{Cursor, Editor, Place};
 use crate::find::Scope;
 use crate::functions::Found;
 use crate::highlight::Language;
+use crate::outside::Outside;
 use crate::search::{Change, Finder, join};
 use crate::tab::Tab;
 
@@ -33,6 +35,12 @@ pub struct Open {
     pub selected: Vec<String>,
     /// Whether the Book Browser is to bring them into sight.
     pub reveals: bool,
+    /// Whether the first of them gets the keyboard.
+    pub takes_keyboard: bool,
+    /// Whether the next search begins at the first file, wherever the cursor is.
+    pub restarts: bool,
+    /// The files that other programs have.
+    pub outside: Outside,
     /// Where a selection with Shift begins.
     anchor: Option<String>,
     /// The active file when it was last seen to change.
@@ -82,6 +90,9 @@ impl Open {
             changed_at: 0.0,
             selected: Vec::new(),
             reveals: false,
+            takes_keyboard: false,
+            restarts: false,
+            outside: Outside::default(),
             anchor: None,
             seen: None,
             editors: HashMap::new(),
@@ -110,6 +121,7 @@ impl Open {
     /// Has what is open follow the files of the book, which are what they are
     /// now.
     pub fn follow(&mut self, ctx: &Context, moves: &BTreeMap<String, String>) {
+        self.outside.follow(moves);
         let book = &self.book;
         let now = |path: String| {
             Some(moves.get(&path).cloned().unwrap_or(path)).filter(|path| book.contains(path))
@@ -233,6 +245,36 @@ impl Open {
             if self.active > index || self.active == self.tabs.len() {
                 self.active = self.active.saturating_sub(1);
             }
+        }
+    }
+
+    /// Goes to another tab or file, or closes all the tabs but one.
+    pub fn turn(&mut self, ctx: &Context, command: Command) {
+        let Some(active) = self.active_path().map(str::to_string) else { return };
+        let next = match command {
+            Command::CloseOtherTabs => {
+                self.tabs.retain(|tab| tab.path == active);
+                self.active = 0;
+                return;
+            }
+            Command::Tab { is_back } => {
+                let count = self.tabs.len();
+                let place = self.active + if is_back { count - 1 } else { 1 };
+                Some(self.tabs[place % count].path.clone())
+            }
+            Command::File { is_back } => {
+                let mut files = self.listed();
+                files.retain(|path| self.book.kind(path) == self.book.kind(&active));
+                let place = files.iter().position(|path| *path == active);
+                let place = place.and_then(|place| {
+                    if is_back { place.checked_sub(1) } else { place.checked_add(1) }
+                });
+                place.and_then(|place| files.get(place).cloned())
+            }
+            _ => None,
+        };
+        if let Some(next) = next {
+            self.show_file(ctx, &next);
         }
     }
 
@@ -368,6 +410,7 @@ impl Open {
             Stretch { path: path.clone(), within, again }
         };
         let here = files.iter().position(|path| self.active_path() == Some(path));
+        let here = here.filter(|_| !self.restarts);
         let editor = here.and_then(|here| self.editors.get(&files[here]));
         let (Some(here), Some(editor)) = (here, editor) else {
             let mut way: Vec<Stretch> = files.iter().map(|path| whole(path, false)).collect();
@@ -433,7 +476,9 @@ impl Open {
         back: bool,
         wrap: bool,
     ) -> Result<Outcome, String> {
-        for Stretch { path, within, again } in self.way(scope, back, wrap) {
+        let way = self.way(scope, back, wrap);
+        self.restarts = false;
+        for Stretch { path, within, again } in way {
             let text = self.text(&path);
             let found =
                 if back { finder.last(&text, within)? } else { finder.first(&text, within)? };

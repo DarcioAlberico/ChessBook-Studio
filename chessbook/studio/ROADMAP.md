@@ -116,12 +116,10 @@ sai do C++ quando a etapa 10 fecha.
 - *Contar* e *Substituir tudo* valem para a busca escolhida ou para um grupo inteiro,
   na ordem dele. *Localizar próximo* usa uma busca de cada vez, e não há como escolher
   várias soltas.
-- A janela de buscas salvas e a de recortes fecham quando se volta ao texto. Falta o
-  painel de recortes que fica ao lado do texto.
+- A janela de buscas salvas e a de recortes fecham quando se volta ao texto. O painel de
+  recortes, que fica ao lado do texto, veio na parte 10.2.
 - As opções de busca que só o Sigil tem ficam guardadas, mas não fazem nada aqui.
 - *Arquivo...* põe uma imagem, um vídeo ou um áudio de cada vez.
-- Faltam os recortes e os papéis ARIA, o histórico da área de transferência e o menu
-  *Arquivo atual* das buscas.
 
 ## Limites da etapa 8
 
@@ -177,7 +175,7 @@ funcionando e com os seus testes, como as etapas.
 | Parte | O que entra | Estado |
 |---|---|---|
 | 10.1 Preferências e atalhos | Aparência, geral, idioma, entidades, ortografia e as teclas que o usuário escolhe; o que estava no Sigil é trazido | feita |
-| 10.2 Comandos que faltam | Salvar uma cópia, zoom, próxima aba e próximo arquivo, histórico da área de transferência, painel de clipes, clipes ARIA, *Neste arquivo* nas buscas, renomear com expressão regular, salvar um arquivo à parte, abrir com outro programa, modelos próprios, imprimir, ajuda | |
+| 10.2 Comandos que faltam | Salvar uma cópia, zoom, próxima aba e próximo arquivo, histórico da área de transferência, painel de clipes, clipes ARIA, *Neste arquivo* nas buscas, renomear com expressão regular, salvar um arquivo à parte, abrir com outro programa, modelos próprios, imprimir, ajuda | feita |
 | 10.3 Idiomas | Os outros idiomas do Sigil | |
 | 10.4 Instalador | O lançador das extensões e o Python junto do programa, sem precisar do Sigil; instalador para Windows | |
 | 10.5 macOS e Linux | A página do capítulo no Linux; o programa testado e empacotado nos dois | |
@@ -202,5 +200,26 @@ funcionando e com os seus testes, como as etapas.
   idioma são escolhidos pelo idioma do texto, sem um dicionário principal.
 - Os idiomas da interface são o inglês e o português até a parte 10.3.
 - Não existem aqui: tamanho e tema dos ícones, o tema escuro antigo, a placa de vídeo, a
-  pasta temporária e a fonte dos caracteres especiais. O histórico da área de
-  transferência, o editor externo e a impressão são da parte 10.2.
+  pasta temporária e a fonte dos caracteres especiais.
+
+## Limites da parte 10.2
+
+- Do Sigil ainda faltam aqui: *Link Stylesheets*, *Link Javascripts* e *Get Info* do
+  navegador do livro, *Renumber TOC Entries*, *View Image* e o foco no sumário, que não
+  tem um painel. A folha de estilo própria da pré-visualização também não existe.
+- *Imprimir* abre o diálogo de impressão do Windows no lugar da página. A visualização da
+  impressão fica nele, e não em um comando à parte.
+- O histórico da área de transferência guarda até 20 textos copiados no editor de código.
+  O que se copia na página não entra nele.
+- Um arquivo aberto com outro programa volta ao livro quando esse programa o salva. O que
+  for salvo depois de o livro ser fechado se perde.
+- O zoom é de 10% em 10%, e o código, as imagens e a página têm cada um o seu.
+- *Renomear com expressão regular* muda só o nome: a pasta continua a mesma, e a extensão
+  faz parte do nome.
+- Os modelos de capítulo, de folha de estilo, da capa e do livro vazio são os do Sigil,
+  nos arquivos dele. Não há janela para editá-los, fora a do livro vazio.
+- O guia, o site e a doação do menu *Ajuda* são os do Sigil, na internet e em inglês.
+- O link de volta da nota final, nos recortes ARIA, foi corrigido: no Sigil ele aponta
+  para um ID que não existe.
+- No menu *Ferramentas*, o índice e as ferramentas de nomes, IDs e tipos ficam em submenus,
+  para o menu caber na tela.

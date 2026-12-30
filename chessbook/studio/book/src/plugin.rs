@@ -362,23 +362,28 @@ fn check_part(part: &str) -> Result<(), Refusal> {
     }
 }
 
-fn place(folder: &Path, path: &str) -> PathBuf {
+/// Where a file of the book is among the ones written in a folder.
+pub fn place(folder: &Path, path: &str) -> PathBuf {
     path.split('/').fold(folder.to_path_buf(), |folder, part| folder.join(part))
 }
 
 impl Book {
-    /// Writes the files in a folder, for a plugin to read there. Nothing in them
-    /// is hidden.
+    /// Writes the files in a folder, for another program to read there. Nothing in
+    /// them is hidden, and what is as it should be already is let be.
     pub fn lay_out(&self, folder: &Path) -> Result<(), String> {
         for (path, file) in &self.files {
             if !is_inside(path) {
                 return Err(format!("{path}: not a path in the book"));
             }
             let target = place(folder, path);
+            let bytes = file.bytes();
+            if fs::read(&target).is_ok_and(|present| present[..] == bytes[..]) {
+                continue;
+            }
             let written = target
                 .parent()
                 .map_or(Ok(()), fs::create_dir_all)
-                .and_then(|()| fs::write(&target, file.bytes()));
+                .and_then(|()| fs::write(&target, &bytes));
             written.map_err(|error| format!("{path}: {error}"))?;
         }
         Ok(())

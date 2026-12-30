@@ -8,7 +8,7 @@ use eframe::egui::{
 use studio_book::format::{self, Case, Edit, List, Pointer};
 use studio_book::{Book, Kind, definition, path};
 
-use crate::dialogs::{Anchor, Insert, Opened};
+use crate::dialogs::{Anchor, Clips, Insert, Opened, Roles};
 use crate::editor::Cursor;
 use crate::keys::{self, Keys};
 use crate::lang::Words;
@@ -43,6 +43,9 @@ pub enum Act {
     Clip(usize),
     /// Or the one with a number, which the keys have.
     Numbered(usize),
+    /// What is for who listens to the book: a clip, or what an element is for.
+    Aria,
+    Role,
     /// Goes where the tag at the cursor leads.
     Follow,
     /// Keeps the place of the cursor to go back to.
@@ -115,6 +118,9 @@ pub const INSERT: [Entry; 5] = [
     key("Closing Tag", Act::Close, CTRL, Key::Period),
 ];
 
+/// Only for a book of EPUB 3.
+pub const LISTENED: [Entry; 2] = [act("Aria Clip...", Act::Aria), act("Role...", Act::Role)];
+
 /// The first ones have keys.
 macro_rules! clips {
     ($($number:literal $($key:ident)?),*) => {
@@ -180,9 +186,15 @@ impl Studio {
         chosen
     }
 
-    pub(crate) fn insert_menu(&mut self, ui: &mut Ui, has_text: bool) -> Option<Command> {
+    pub(crate) fn insert_menu(
+        &mut self,
+        ui: &mut Ui,
+        has_text: bool,
+        is_epub3: bool,
+    ) -> Option<Command> {
         let (words, keys) = (&self.words, &self.keys);
         let mut chosen = show_entries(ui, words, keys, &INSERT, |_| has_text);
+        chosen = show_entries(ui, words, keys, &LISTENED, |_| has_text && is_epub3).or(chosen);
         ui.separator();
         ui.menu_button(words.get("Clips"), |ui| {
             chosen = clips(ui, keys, &mut self.saved.clips, has_text).or(chosen);
@@ -308,12 +320,35 @@ impl Studio {
                 }
                 return;
             }
+            Act::Aria if is_epub3 => {
+                if format::insert(text, selected, "").is_none() {
+                    self.say("You cannot insert an aria clip at this position.");
+                } else {
+                    let selected = editor.selected().to_string();
+                    let own = || self.words.clone();
+                    let language = crate::spelling::language(&open.book);
+                    let of_book = Words::known(&language).unwrap_or_else(own);
+                    let dialog = Clips::new(&self.words, of_book, &selected);
+                    self.dialog = Some(Opened::new(dialog));
+                }
+                return;
+            }
+            Act::Role if is_epub3 => {
+                match format::opened(text, cursor.head) {
+                    Some(tag) => {
+                        let dialog = Roles::new(&self.words, tag);
+                        self.dialog = Some(Opened::new(dialog));
+                    }
+                    None => self.say("You cannot insert an aria role at this position."),
+                }
+                return;
+            }
             Act::Remember => {
                 self.origins.push((path, cursor));
                 self.status = self.words.get("Location bookmarked.").into();
                 return;
             }
-            Act::Back | Act::Follow | Act::Characters => return,
+            Act::Back | Act::Follow | Act::Characters | Act::Aria | Act::Role => return,
         };
         self.make_edit(ctx, edit, refusal.unwrap_or(CLOSED));
     }

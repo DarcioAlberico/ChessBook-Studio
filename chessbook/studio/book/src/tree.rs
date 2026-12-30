@@ -146,6 +146,13 @@ impl<'a> Tree<'a> {
         attribute(&self.text[element.tag.clone()], key)
     }
 
+    /// Where the value of an attribute is.
+    pub fn written_range(&self, element: &Element, key: &str) -> Option<Range<usize>> {
+        let tag = &self.text[element.tag.clone()];
+        let value = attributes(tag).find(|(name, _)| *name == key)?.1;
+        Some(element.tag.start + value.start..element.tag.start + value.end)
+    }
+
     pub fn value(&self, element: &Element, key: &str) -> Option<String> {
         self.written(element, key).map(|value| unescape(value).into_owned())
     }

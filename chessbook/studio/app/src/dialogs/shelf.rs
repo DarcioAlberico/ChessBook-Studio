@@ -401,7 +401,8 @@ impl Dialog for Keeper {
         studio.find.take(self.search(item));
         studio.find.show_again();
         if then == Then::Find {
-            studio.search(ctx, Finding::Next);
+            let search = studio.find.search();
+            studio.search(ctx, Finding::Next, search);
         }
         Ok(())
     }

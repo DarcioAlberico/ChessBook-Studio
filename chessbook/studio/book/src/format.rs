@@ -499,6 +499,36 @@ pub fn set(text: &str, selected: Range<usize>, key: &str, value: Option<&str>) -
     place.set(selected, element, key, value)
 }
 
+/// The element whose opening tag a place is in.
+pub fn opened(text: &str, at: usize) -> Option<&str> {
+    let place = Place::new(text, at..at)?;
+    let element = place.around(at).next().filter(|it| it.tag.contains(&at));
+    element.map(|it| it.name).filter(|name| *name != "body")
+}
+
+/// Gives the element whose opening tag the selection begins in these
+/// attributes, or takes them out of it.
+pub fn describe(
+    text: &str,
+    selected: Range<usize>,
+    attributes: &[(&str, Option<&str>)],
+) -> Option<Edit> {
+    opened(text, selected.start)?;
+    let place = Place::new(text, selected.start..selected.start)?;
+    let whole = place.around(selected.start).next()?.tag.clone();
+    // One after the other, for each may be put where the tag ends.
+    let mut tag = text[whole.clone()].to_string();
+    for (key, value) in attributes {
+        let tree = Tree::new(&tag);
+        let change = tree.elements.first().and_then(|element| tree.set(element, key, *value));
+        if let Some((range, new)) = change {
+            tag.replace_range(range, &new);
+        }
+    }
+    let after = whole.start + tag.len();
+    Some(Edit { range: whole, new: tag, selected: after..after })
+}
+
 /// Puts what is selected in a list, one item for each line, or takes it out of
 /// the list it is.
 pub fn list(text: &str, selected: Range<usize>, kind: List) -> Option<Edit> {
@@ -1132,5 +1162,28 @@ mod tests {
                 let _ = pointer(text, *start);
             }
         }
+    }
+
+    #[test]
+    fn the_tag_the_cursor_is_in_is_described() {
+        let role = [("epub:type", Some("tip")), ("role", Some("doc-tip"))];
+        check(
+            |text, selected| describe(text, selected, &role),
+            &[
+                (
+                    "<p>a</p><as|ide role='x'>b</aside>",
+                    "<p>a</p><aside role='doc-tip' epub:type=\"tip\">|b</aside>",
+                ),
+                ("<hr|/>", "<hr epub:type=\"tip\" role=\"doc-tip\"/>|"),
+                ("<p>a|b</p>", "-"),
+                ("<p>ab</|p>", "-"),
+            ],
+        );
+        check(
+            |text, selected| describe(text, selected, &[("role", None)]),
+            &[("<p role='x'| id='y'>a</p>", "<p id='y'>|a</p>")],
+        );
+        let (text, selected) = read("<p>a</p><sec|tion>b</section>");
+        assert_eq!(opened(&text, selected.start), Some("section"));
     }
 }

@@ -195,10 +195,11 @@ fn a_plugin_makes_a_book_in_the_place_of_the_open_one() {
 #[test]
 fn a_plugin_stops_when_the_user_gives_up() {
     let Some(mut desk) = desk("para", |user| {
-        let done = user.0.join("fim.txt").display().to_string();
+        let beats = user.0.join("vivo.txt").display().to_string();
         let code = format!(
-            "import time\ndef run(bk):\n\tprint('começou')\n\ttime.sleep(3)\n\
-             \topen(r'{done}', 'w').close()\n\treturn 0\n"
+            "import time\ndef run(bk):\n\topen(r'{beats}', 'w').write('.')\n\tprint('começou')\n\tfor _ in range(600):\n\
+             \t\twith open(r'{beats}', 'a') as f:\n\t\t\tf.write('.')\n\
+             \t\ttime.sleep(0.1)\n\treturn 0\n"
         );
         plugin(user, "Demora", "edit", "<autostart>true</autostart>", &code);
     }) else {
@@ -209,8 +210,14 @@ fn a_plugin_stops_when_the_user_gives_up() {
     wait(window, "a word of it", |window| message(window).contains("começou"));
     tap(window, "Cancel");
     assert!(!has(window, "Plugin Runner"));
-    std::thread::sleep(std::time::Duration::from_secs(4));
-    assert!(!desk.user.0.join("fim.txt").exists());
+    // It has a while to go, and must not write any more.
+    let pause = || std::thread::sleep(std::time::Duration::from_secs(1));
+    let beats = || std::fs::read(desk.user.0.join("vivo.txt")).unwrap_or_default().len();
+    pause();
+    let last = beats();
+    pause();
+    assert!(last > 0);
+    assert_eq!(beats(), last);
 }
 
 #[test]
@@ -392,10 +399,14 @@ fn the_files_go_where_sigil_would_have_them() {
         window.state().book().unwrap().paths().map(str::to_string).collect()
     };
     let before = paths(&window);
-    menu(&mut window, "Tools", "Restructure Epub to Sigil Norm");
+    button(&mut window, "Tools");
+    button(&mut window, "Names, IDs and Types");
+    button(&mut window, "Restructure Epub to Sigil Norm");
     button(&mut window, "Cancel");
     assert_eq!(paths(&window), before);
-    menu(&mut window, "Tools", "Restructure Epub to Sigil Norm");
+    button(&mut window, "Tools");
+    button(&mut window, "Names, IDs and Types");
+    button(&mut window, "Restructure Epub to Sigil Norm");
     button(&mut window, "Continue");
     assert!(has(&window, "Restructure completed."));
     assert!(paths(&window).contains(&"OEBPS/Text/a.xhtml".to_string()), "{:?}", paths(&window));

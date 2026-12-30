@@ -115,6 +115,20 @@
   Sigil é trazido.
 - Atalhos: dá para escolher as teclas de cada comando, dos recortes, das extensões e das
   listas de automação. Elas valem também com o cursor na página.
+- Menu *Visualizar*: zoom do código, das imagens e da página, também com Ctrl e a roda do
+  mouse; ir à próxima aba ou ao próximo arquivo; mostrar ou esconder cada painel.
+- Menu *Arquivo*: salvar uma cópia, abrir um dos últimos livros, fechar o livro, imprimir
+  o código ou a página, e criar um livro vazio com as pastas que você desenhar.
+- Colar algo copiado antes, de uma lista dos últimos 20 textos (Ctrl+Alt+V).
+- Um painel de recortes ao lado do texto, com filtro.
+- Recortes e papéis ARIA, que dizem a leitores de tela para que serve cada parte.
+- Renomear vários arquivos com uma expressão regular, vendo os nomes novos antes.
+- Salvar arquivos do livro em uma pasta, ou abri-los em outro programa. O que ele salvar
+  volta ao livro.
+- Buscas só no arquivo atual, pelo menu *Localizar*.
+- Os modelos de capítulo, de estilo e de capa que você tem no Sigil valem aqui.
+- Refazer os IDs do manifesto e atualizar os tipos dos arquivos.
+- Menu *Ajuda*.
 - *Ferramentas de EPUB 3*: atualizar as propriedades do manifesto, gerar ou remover o
   NCX e o Guide, e pôr o Nav na ordem de leitura ou tirar.
 

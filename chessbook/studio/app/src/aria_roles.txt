@@ -1,0 +1,43 @@
+Abstract	doc-abstract	abstract	A short summary of the principle ideas, concepts and conclusions of the work, or of section or excerpt within it.
+Acknowledgments	doc-acknowledgments	acknowledgments	A section or statement that acknowledges significant contributions by persons, organizations, governments, and other entities to the realization of the work.
+Afterword	doc-afterword	afterword	A closing statement from the author or a person of importance, typically providing insight into how the content came to be written, its significance or related events that have transpired since its timeline.
+Appendix	doc-appendix	appendix	A section of supplemental information located after the primary content that informs the content but is not central to it.
+Back Link	doc-backlink	backlink	A link that allows the user to return to a related location in the content (e.g., from a footnote to its references or from a glossary definition to where a term is used.)
+Bibliography	doc-bibliography	bibliography	A list of external references cited in the work, which may be to print or digital sources.
+Bibliography Entry	biblioentry	biblioentry	A single reference to an external source in a bibliography. [epub:type ONLY]
+Bibliography Reference	doc-biblioref	biblioref	A reference to a bibliography entry.
+Chapter	doc-chapter	chapter	A major thematic section of content in a work.
+Colophon	doc-colophon	colophon	A short section of production notes particular to the edition (e.g., describing the typeface used), often located at the end of a work.
+Conclusion	doc-conclusion	conclusion	A concluding section or statement that summarizes the work or wraps up the narrative.
+Cover	doc-cover	cover-image	An image that sets the mood or tone for the work and typically includes the title and author.
+Credit	doc-credit	credit	An acknowledgement of the source of integrated content from third-party sources, such as photos.  Typically identifies the creator, copyright, and any restrictions on reuse.
+Credits	doc-credits	credits	A collection of credits.
+Dedication	doc-dedication	dedication	An inscription at the front of the work, typically addressed in tribute to one or more persons close to the author.
+Endnote	endnote	endnote	One of a collection of notes that occur at the end of a work, or a section within it that provides additional context to a referenced passage of text. [epub:type ONLY]
+Endnotes	doc-endnotes	endnotes	A collection of notes at the end of a work or a section within it.
+Epigraph	doc-epigraph	epigraph	A quotation set at the start of the work or a section that establishes the theme or sets the mood.
+Epilogue	doc-epilogue	epilogue	A concluding section of narrative that wraps up or comments on the actions and events of the work, typically from a future perspective.
+Errata	doc-errata	errata	A set of corrections discovered after initial publication of the work, sometimes referred to as corrigenda.
+Example	doc-example		An illustration of a key concept of the work, such as a code listing, case study or problem. [aria role ONLY]
+Footnote	doc-footnote	footnote	Ancillary information, such as a citation or commentary, that provides additional context to a referenced passage of text.
+Footnotes	footnotes	footnotes	A collection of footnotes. [epub:type ONLY]
+Foreword	doc-foreword	foreword	An introductory section that precedes the work, typically not written by the author of the work.
+Glossary	doc-glossary	glossary	A brief dictionary of new, uncommon, or specialized terms used in the content.
+Glossary Reference	doc-glossref	glossref	A reference to a glossary definition.
+Index	doc-index	index	A navigational aid that provides a detailed list of links to key subjects, names and other important topics covered in the work.
+Introduction	doc-introduction	introduction	A preliminary section that typically introduces the scope or nature of the work.
+Note Reference	doc-noteref	noteref	A reference to a footnote or endnote, typically appearing as a superscripted number or symbol in the main body of the text.
+Notice	doc-notice	notice	Notifies the user of consequences that might arise from an action or event.  Examples include warnings, cautions and dangers.
+Pagebreak	doc-pagebreak	pagebreak	A separator denoting the position before which a break occurs between contiguous pages in a statically paginated version of the content.
+Page Footer	doc-pagefooter		A section of text appearing at the bottom of a page that provides context about the current work and location within it. The page footer is distinct from the body text and normally follows a repeating template that contains (possibly truncated) items such as the document title, current section, author name(s), and page number.
+Page Header	doc-pageheader		A section of text appearing at the top of a page that provides context about the current work and location within it. The page header is distinct from the body text and normally follows a repeating template that contains (possibly truncated) items such as the document title, current section, author name(s), and page number.
+Page List	doc-pagelist	page-list	A navigational aid that provides a list of links to the page breaks in the content.
+Part	doc-part	part	A major structural division in a work that contains a set of related sections dealing with a particular subject, narrative arc, or similar encapsulated theme.
+Preamble	preamble	preamble	A section at the beginning of a work, typically containing introductory and/or explanatory prose regarding the scope or nature of the work's content. [epub:type ONLY]
+Preface	doc-preface	preface	An introductory section that precedes the work, typically written by the author of the work.
+Prologue	doc-prologue	prologue	An introductory section that sets the background to a work, typically part of the narrative.
+Pull Quote	doc-pullquote	pullquote	A distinctively placed or highlighted quotation from the current content designed to draw attention to a topic or highlight a key point.
+Questions and Answers	doc-qna	qna	A section of content structured as a series of questions and answers, such as an interview or list of frequently asked questions.
+Subtitle	doc-subtitle	subtitle	An explanatory or alternate title for the work, or a section or components within it.
+Tip	doc-tip	tip	Helpful information that clarifies some aspect of the content or assists in comprehension.
+Table of Contents	doc-toc	toc	A navigational aid that provides an ordered list of links to the major sectional headings in the content.  A table of contents may cover an entire work, or only a smaller section of it.

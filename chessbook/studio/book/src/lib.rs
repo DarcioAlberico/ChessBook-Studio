@@ -22,6 +22,7 @@ pub mod history;
 mod import;
 mod index;
 mod kind;
+mod layout;
 mod lexicon;
 mod links;
 mod made;
@@ -57,6 +58,7 @@ pub use files::{Refusal, check_folder, check_name, renamed};
 pub use fonts::Hiding;
 pub use index::{Word, mark as mark_for_index};
 pub use kind::{Kind, media_type};
+pub use layout::{Layout, PARTS, Role as LayoutRole};
 pub use lexicon::{Lexicon, Packed, packed_lexicons};
 pub use made::{Page, Titles};
 pub use mend::{KEPT, Mending, kept_letter, mend, prettify};
@@ -73,6 +75,8 @@ pub struct Book {
     files: BTreeMap<String, File>,
     /// The fonts to be hidden on disk. Here nothing is.
     hidden: BTreeMap<String, Hiding>,
+    /// Where the files of a kind go while the book has none of it.
+    homes: BTreeMap<Kind, String>,
     opf: Option<String>,
     package: Package,
     problem: Option<String>,
@@ -109,6 +113,7 @@ impl Book {
         let mut book = Book {
             files,
             hidden: BTreeMap::new(),
+            homes: BTreeMap::new(),
             opf,
             package: Package::default(),
             problem: None,
@@ -123,14 +128,7 @@ impl Book {
     /// Writes the book beside `target` and only then puts it in its place, so
     /// that a failure leaves the earlier file whole.
     pub fn save(&mut self, target: &Path) -> Result<(), SaveError> {
-        let mut files = self.packed().map_err(SaveError::Refused)?;
-        let dated = self.dated();
-        for (path, data) in &mut files {
-            if let Some((_, text)) = dated.as_ref().filter(|(opf, _)| opf == path) {
-                *data = text::encode(text).into();
-            }
-        }
-        archive::write(target, &files).map_err(SaveError::Unwritten)?;
+        let dated = self.write_copy(target)?;
         if let Some((opf, text)) = dated {
             self.set_text(&opf, &text);
         }
@@ -141,6 +139,25 @@ impl Book {
         }
         self.saved = self.revision;
         Ok(())
+    }
+
+    /// Writes the book as [`Book::save`] does, and leaves this one as it is: with
+    /// the same changes still to be saved.
+    pub fn save_copy(&self, target: &Path) -> Result<(), SaveError> {
+        self.write_copy(target).map(|_| ())
+    }
+
+    /// Gives the package document as it was written, if it got a new date.
+    fn write_copy(&self, target: &Path) -> Result<Option<(String, String)>, SaveError> {
+        let mut files = self.packed().map_err(SaveError::Refused)?;
+        let dated = self.dated();
+        for (path, data) in &mut files {
+            if let Some((_, text)) = dated.as_ref().filter(|(opf, _)| opf == path) {
+                *data = text::encode(text).into();
+            }
+        }
+        archive::write(target, &files).map_err(SaveError::Unwritten)?;
+        Ok(dated)
     }
 
     /// The package document with the date of now as the one of the last change,

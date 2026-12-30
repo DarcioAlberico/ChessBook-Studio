@@ -1,9 +1,12 @@
 //! One open file of the book.
 
-use eframe::egui::{Align, ColorImage, Context, Image, Layout, TextureHandle, TextureOptions, Ui};
+use eframe::egui::{
+    Align, ColorImage, Context, Image, Layout, ScrollArea, TextureHandle, TextureOptions, Ui, vec2,
+};
 use studio_book::{Book, Kind};
 
 use crate::lang::Words;
+use crate::view::told;
 
 pub struct Tab {
     pub path: String,
@@ -45,13 +48,18 @@ impl Tab {
         matches!(self.content, Content::Source)
     }
 
-    /// Shows what is not source.
-    pub fn show(&self, ui: &mut Ui, words: &Words) {
+    /// Shows what is not source. With no zoom a picture fits where it is.
+    pub fn show(&self, ui: &mut Ui, words: &Words, zoom: f32) {
         if let Content::Picture(texture) = &self.content {
             let [width, height] = texture.resolution();
             ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                ui.weak(format!("{width} × {height}"));
-                ui.add(Image::new(texture).alt_text(&self.path).shrink_to_fit());
+                ui.weak(format!("{width} × {height} ({})", told(zoom)));
+                let own = vec2(width as f32, height as f32);
+                let room = ui.available_size() / own;
+                let size = own * room.x.min(room.y).clamp(0.0, 1.0) * zoom;
+                ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                    ui.add(Image::new(texture).alt_text(&self.path).fit_to_exact_size(size));
+                });
             });
         } else {
             ui.centered_and_justified(|ui| {

@@ -8,6 +8,7 @@ use roxmltree::Node;
 use crate::escape::escape;
 use crate::links::splice;
 use crate::package::{elements, parse};
+use crate::path;
 use crate::tree::{Element, Tree};
 
 type Change = (Range<usize>, String);
@@ -195,6 +196,69 @@ pub(crate) fn set_properties(source: &str, new: impl Fn(&str, &str) -> String) -
     splice(source, changes.collect())
 }
 
+/// Has the id of each file of the list be made of its name, wherever it is said.
+pub(crate) fn rebase(source: &str) -> String {
+    let tree = Tree::xml(source);
+    let items = || tree.elements.iter().filter(|it| it.name == "item");
+    let name = |item: &Element| {
+        let href = tree.value(item, "href").unwrap_or_default();
+        path::name(&path::decode(&href)).to_string()
+    };
+    let is_item = |element: &Element| element.name == "item";
+    let mut taken: HashSet<String> =
+        tree.ids().filter(|(element, _)| !is_item(element)).map(|(_, id)| id).collect();
+    // The ones that are right already stay.
+    let mut new: HashMap<String, String> = HashMap::new();
+    for item in items() {
+        let Some(id) = tree.id(item) else { continue };
+        if id == id_of(&name(item)) && taken.insert(id.clone()) {
+            new.insert(id.clone(), id);
+        }
+    }
+    for item in items() {
+        let Some(id) = tree.id(item).filter(|id| !new.contains_key(id)) else { continue };
+        let free = free_id(&name(item), &mut taken);
+        new.insert(id, free);
+    }
+    let mut changes = Vec::new();
+    for element in &tree.elements {
+        let is_cover =
+            element.name == "meta" && tree.value(element, "name").as_deref() == Some("cover");
+        let keys: &[&str] = match element.name {
+            "item" => &["id", "fallback", "media-overlay"],
+            "itemref" => &["idref"],
+            "spine" => &["toc"],
+            "meta" if is_cover => &["content"],
+            "mediaType" => &["handler"],
+            _ => &["refines"],
+        };
+        for key in keys {
+            let Some(present) = tree.value(element, key) else { continue };
+            let bare = present.strip_prefix('#').unwrap_or(&present);
+            if let Some(id) = new.get(bare).filter(|id| *id != bare) {
+                let sign = if present.starts_with('#') { "#" } else { "" };
+                changes.extend(
+                    tree.written_range(element, key).map(|range| (range, format!("{sign}{id}"))),
+                );
+            }
+        }
+    }
+    splice(source, changes)
+}
+
+/// Gives each file of the list the type that `new` makes of its address and the
+/// one it has.
+pub(crate) fn set_types(source: &str, new: impl Fn(&str, &str) -> Option<String>) -> String {
+    let tree = Tree::xml(source);
+    let items = tree.elements.iter().filter(|element| element.name == "item");
+    let changes = items.filter_map(|item| {
+        let present = tree.value(item, "media-type").unwrap_or_default();
+        let new = new(&tree.value(item, "href")?, &present)?;
+        tree.set(item, "media-type", Some(&new))
+    });
+    splice(source, changes.collect())
+}
+
 /// `range` and the space before it.
 pub(crate) fn with_space(source: &str, range: Range<usize>) -> Range<usize> {
     space_before(source, range.start)..range.end
@@ -258,14 +322,20 @@ fn prefix<'a>(source: &'a str, node: Node) -> &'a str {
     name.find(':').map_or("", |colon| &name[..=colon])
 }
 
-/// An id like the name of the file that nothing has.
-fn free_id(name: &str, taken: &mut HashSet<String>) -> String {
+/// The id that a file with this name gets.
+pub(crate) fn id_of(name: &str) -> String {
     let is_valid = |letter: char| letter.is_alphanumeric() || "-_.".contains(letter);
     let mut id: String =
         name.chars().map(|letter| if is_valid(letter) { letter } else { '_' }).collect();
     if !id.starts_with(|letter: char| letter.is_alphabetic() || letter == '_') {
         id.insert(0, 'x');
     }
+    id
+}
+
+/// An id like the name of the file that nothing has.
+fn free_id(name: &str, taken: &mut HashSet<String>) -> String {
+    let id = id_of(name);
     let numbered = (2..).map(|number| format!("{id}-{number}"));
     let free = std::iter::once(id.clone()).chain(numbered).find(|id| !taken.contains(id));
     let id = free.unwrap_or(id);

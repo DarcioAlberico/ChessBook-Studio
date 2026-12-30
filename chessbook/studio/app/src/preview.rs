@@ -5,6 +5,7 @@ use eframe::egui::{Context, EmbeddedView, FullOutput, Id, Ui};
 use studio_book::markup::Place;
 
 use crate::pages::{Link, Pages};
+use crate::view::Way;
 
 /// What the user did in the page.
 #[derive(Debug, PartialEq)]
@@ -20,6 +21,10 @@ pub enum Event {
     /// The keys of a command, as [`crate::keys`] has them for the page. The web
     /// view receives them when the page has the keyboard.
     Keys(String),
+    /// The wheel with Ctrl held.
+    Zoom(Way),
+    /// The dialog to print is gone.
+    Printed,
 }
 
 /// What the script of the page says.
@@ -40,6 +45,8 @@ impl Message {
         Some(Message::Event(match name {
             "ready" => return Some(Message::Ready),
             "keys" => Event::Keys(rest.to_string()),
+            "zoom" => Event::Zoom(if rest == "in" { Way::In } else { Way::Out }),
+            "printed" => Event::Printed,
             "mark" => Event::Mark(rest.to_string()),
             "spot" => {
                 let mut parts = rest.split(' ');
@@ -154,6 +161,11 @@ impl Preview {
         }
     }
 
+    /// Has the page be loaded again.
+    pub fn forget(&mut self) {
+        self.shown = None;
+    }
+
     /// Notes that an element is in sight already.
     pub fn has_shown(&mut self, place: Place) {
         self.place = Some(place);
@@ -203,6 +215,20 @@ impl Preview {
         self.view.leave();
     }
 
+    /// Gives the keyboard to the page.
+    pub fn enter(&self) {
+        self.view.enter();
+    }
+
+    /// Has the user see the dialog to print the page, if it is there already.
+    pub fn print(&self) -> bool {
+        self.ready && self.view.print()
+    }
+
+    pub fn zoom(&mut self, zoom: f32) {
+        self.view.zoom(zoom);
+    }
+
     /// Moves the page to where this pass kept its place, or hides it when it
     /// has none or the interface needs what is there.
     pub fn arrange(&self, ctx: &Context, output: &FullOutput) {
@@ -237,6 +263,14 @@ impl Preview {
 
     pub fn leave(&self) {}
 
+    pub fn enter(&self) {}
+
+    pub fn print(&self) -> bool {
+        self.ready
+    }
+
+    pub fn zoom(&mut self, _: f32) {}
+
     pub fn arrange(&self, _: &Context, _: &FullOutput) {}
 }
 
@@ -265,6 +299,7 @@ mod web {
         /// the editor instead.
         current: Arc<Mutex<String>>,
         place: Cell<Option<Rect>>,
+        zoom: f32,
         sender: Sender<Message>,
         receiver: Receiver<Message>,
     }
@@ -278,6 +313,7 @@ mod web {
                 context: None,
                 current: Arc::default(),
                 place: Cell::new(None),
+                zoom: 1.0,
                 sender,
                 receiver,
             }
@@ -364,6 +400,7 @@ mod web {
                 .with_url(address)
                 .build_as_child(window)?;
             self.place.set(None);
+            self.zoom = 1.0;
             self.page = Some(page);
             Ok(())
         }
@@ -379,6 +416,22 @@ mod web {
 
         pub fn leave(&self) {
             let _ = self.page.as_ref().map(WebView::focus_parent);
+        }
+
+        pub fn enter(&self) {
+            let _ = self.page.as_ref().map(WebView::focus);
+        }
+
+        pub fn print(&self) -> bool {
+            self.page.as_ref().is_some_and(|page| page.print().is_ok())
+        }
+
+        pub fn zoom(&mut self, zoom: f32) {
+            if let Some(page) = self.page.as_ref().filter(|_| self.zoom != zoom)
+                && page.zoom(zoom.into()).is_ok()
+            {
+                self.zoom = zoom;
+            }
         }
 
         pub fn arrange(&self, place: Option<Rect>) {

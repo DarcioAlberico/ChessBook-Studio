@@ -8,12 +8,15 @@ use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
 use crate::automate::LISTS_WITH_KEYS;
 use crate::browser::BOOK;
 use crate::checkpoints::CHECKPOINTS;
+use crate::help::HELP;
 use crate::lang::Words;
 use crate::plugins::PLUGINS_WITH_KEYS;
 use crate::spelling::SPELLING;
-use crate::tools::{OF_EPUB3, REFORMAT, TOOLS};
+use crate::tools::{INDEXING, OF_EPUB3, REFORMAT, TOOLS, TYPES};
+use crate::view::{PANES, TABS, ZOOM};
 use crate::{
-    CTRL, Command, EDIT, Entry, FILE, MANAGERS, PREFERENCES, SEARCH, SHELVES, chess, format, ini,
+    CTRL, Command, EDIT, Entry, FILE, MANAGERS, PREFERENCES, SEARCH, SEARCH_HERE, SHELVES, chess,
+    format, ini,
 };
 
 /// The keys the user has in place of the usual, by the name of the command. No
@@ -26,15 +29,17 @@ pub fn groups() -> Vec<(&'static str, Vec<&'static Entry>)> {
     vec![
         ("File", flat(&[&FILE])),
         ("Edit", flat(&[&EDIT, &PREFERENCES])),
-        ("Insert", flat(&[&format::INSERT, &SHELVES, &format::CLIPS])),
+        ("Insert", flat(&[&format::INSERT, &format::LISTENED, &SHELVES, &format::CLIPS])),
         ("Format", format::FORMAT.iter().copied().chain(TITLES).flatten().collect()),
-        ("Search", flat(&[&SEARCH, &format::PLACES])),
+        ("Search", flat(&[&SEARCH, &SEARCH_HERE, &format::PLACES])),
         ("Book", flat(&[&BOOK])),
-        ("Tools", flat(&[&TOOLS, &REFORMAT, &OF_EPUB3, &SPELLING])),
+        ("Tools", flat(&[&TOOLS, &INDEXING, &TYPES, &REFORMAT, &OF_EPUB3, &SPELLING])),
         ("Checkpoints", flat(&[&CHECKPOINTS])),
         ("Plugins", flat(&[&MANAGERS[..1], &PLUGINS_WITH_KEYS])),
         ("Automation", flat(&[&MANAGERS[1..], &LISTS_WITH_KEYS])),
         ("Chess", chess::entries().collect()),
+        ("View", flat(&[&ZOOM, &TABS, &PANES])),
+        ("Help", flat(&[&HELP])),
     ]
 }
 
@@ -167,19 +172,22 @@ impl Keys {
     /// The command whose keys were just pressed.
     pub fn pressed(&self, ctx: &Context) -> Option<Command> {
         let mut own = self.0.iter().filter(|(command, _)| !command.is_of_the_field());
-        own.find(|(_, keys)| ctx.input_mut(|input| input.consume_shortcut(keys)))
+        let is_taken =
+            |keys: &KeyboardShortcut| ctx.input_mut(|input| input.consume_shortcut(keys));
+        own.find(|(_, keys)| is_taken(keys) || twin(*keys).is_some_and(|keys| is_taken(&keys)))
             .map(|(command, _)| *command)
     }
 
     /// The ones the page of a chapter leaves to the window, as it writes them.
     pub fn of_page(&self) -> Vec<String> {
         let own = self.0.iter().filter(|(command, _)| !command.is_of_the_field());
-        own.map(|(_, keys)| write_as_page(*keys)).collect()
+        own.flat_map(|(_, keys)| all_as_page(*keys)).collect()
     }
 
     /// The command of the keys as the page wrote them.
     pub fn by_page(&self, written: &str) -> Option<Command> {
-        self.0.iter().find(|(_, keys)| write_as_page(*keys) == written).map(|(own, _)| *own)
+        let is_it = |keys| all_as_page(keys).any(|own| own == written);
+        self.0.iter().find(|(_, keys)| is_it(*keys)).map(|(own, _)| *own)
     }
 }
 
@@ -227,6 +235,22 @@ fn read(text: &str) -> Option<KeyboardShortcut> {
     let other = NAMES.iter().find(|(_, name)| *name == rest);
     let key = other.map(|(key, _)| *key).or_else(|| Key::from_name(rest))?;
     Some(KeyboardShortcut::new(modifiers, key))
+}
+
+/// The same with the other sign of a key that has `=` and `+`: which of them it
+/// gives depends on the keyboard, and on the part of it.
+fn twin(keys: KeyboardShortcut) -> Option<KeyboardShortcut> {
+    let is_it = keys.logical_key == Key::Equals;
+    is_it.then_some(KeyboardShortcut { logical_key: Key::Plus, ..keys })
+}
+
+/// All the ways the page may write these keys.
+fn all_as_page(keys: KeyboardShortcut) -> impl Iterator<Item = String> {
+    let twin = twin(keys).into_iter().flat_map(|twin| {
+        let raised = KeyboardShortcut { modifiers: twin.modifiers.plus(Modifiers::SHIFT), ..twin };
+        [twin, raised]
+    });
+    [keys].into_iter().chain(twin).map(write_as_page)
 }
 
 /// The keys as the script of the page writes them, by the name a browser has
@@ -288,7 +312,40 @@ fn entry_of_sigil(id: &str) -> Option<&'static Entry> {
 }
 
 /// What Sigil calls each command where it stores its keys.
-const OF_SIGIL: [(&str, &str); 122] = [
+const OF_SIGIL: [(&str, &str); 155] = [
+    ("SaveACopy", "Save A Copy..."),
+    ("Print", "Print..."),
+    ("Close", "Close Book"),
+    ("CloseOtherTabs", "Close Other Tabs"),
+    ("NextTab", "Next Tab"),
+    ("PreviousTab", "Previous Tab"),
+    ("NextResource", "Next File"),
+    ("PreviousResource", "Previous File"),
+    ("PasteClipboardHistory", "Paste From Clipboard History..."),
+    ("ZoomIn", "Zoom In"),
+    ("ZoomOut", "Zoom Out"),
+    ("ZoomReset", "Zoom Reset"),
+    ("FindNextInFile", "Find Next In File"),
+    ("ReplaceNextInFile", "Replace Next In File"),
+    ("ReplaceAllInFile", "Replace All In File"),
+    ("CountInFile", "Count All In File"),
+    ("UserGuide", "User Guide..."),
+    ("SigilWebsite", "Sigil Website..."),
+    ("Donate", "Donate..."),
+    ("About", "About..."),
+    ("FocusOnCodeView", "Focus on CodeView"),
+    ("FocusOnBookBrowser", "Focus on BookBrowser"),
+    ("FocusOnPreview", "Focus on Preview"),
+    ("FocusOnClips", "Focus on Clips Window"),
+    ("InsertClip", "Aria Clip..."),
+    ("InsertRole", "Role..."),
+    ("CustomLayout", "Create a Custom Empty Epub"),
+    ("LaunchExternalXEditor", "Launch External Xhtml Editor"),
+    ("RebaseManifestIDs", "Rebase OPF Manifest IDs on Current Filenames"),
+    ("UpdateManifestMediaTypes", "Update OPF Manifest Media Types"),
+    ("HideFind", "Hide Find & Replace..."),
+    ("RestartSearch", "Restart Current Search"),
+    ("BookBrowser.RERename", "RegEx Rename..."),
     ("NewDefault", "New"),
     ("NewEpub2", "New EPUB 2"),
     ("NewEpub3", "New EPUB 3"),

@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 use serde::{Deserialize, Serialize};
 use studio_book::plugin::{About, Plugin, ROLES, Reply, Role, plugins};
-use studio_book::{Blank, Book};
+use studio_book::{Blank, Book, Kind, Layout};
 
 use crate::chess::{Job, texture};
 use crate::dialogs::{Opened, Plugins as Manager, Runner};
@@ -317,7 +317,7 @@ impl Studio {
         let plugin = Plugin::read(&plugin.folder).unwrap_or_else(|| plugin.clone());
         let book = match self.book() {
             Some(book) => book.clone(),
-            None if plugin.role == Role::Input => self.blank(true),
+            None if plugin.role == Role::Input => self.blank(true, None),
             None => return Ok(()),
         };
         let about = self.about(ctx, &python, parameter);
@@ -339,7 +339,11 @@ impl Studio {
         }
     }
 
-    pub(crate) fn blank(&self, is_epub3: bool) -> Book {
+    /// A new book, laid out like this or else as the user has every one.
+    pub(crate) fn blank(&self, is_epub3: bool, layout: Option<&Layout>) -> Book {
+        let design = self.design();
+        let chapter = self.blank_text(Kind::Chapter, is_epub3);
+        let nav_style = self.template("sgc-nav.css");
         Book::create(&Blank {
             is_epub3,
             language: &self.preferences.language_of_books(),
@@ -347,6 +351,9 @@ impl Studio {
             contents: self.words.get("Table of Contents"),
             landmarks: self.words.get("Landmarks"),
             start: self.words.get("Start"),
+            layout: layout.or(design.as_ref()),
+            chapter: chapter.as_deref(),
+            nav_style: nav_style.as_deref(),
         })
     }
 

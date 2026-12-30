@@ -263,7 +263,7 @@ impl Book {
     }
 
     pub(crate) fn add_ncx(&mut self) -> Result<(), Refusal> {
-        let ncx = create::ncx(&self.package().identifier, &self.package().title, "");
+        let ncx = create::ncx(&self.package().identifier, &self.package().title, "", "");
         let folder = path::folder(self.opf().unwrap_or_default());
         let path = format!("{folder}{}", self.free_name("toc.ncx", &[]));
         self.add(vec![crate::files::New { path: path.clone(), data: ncx.into() }], None)?;

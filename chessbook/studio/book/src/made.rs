@@ -89,12 +89,14 @@ impl Book {
     }
 
     /// Makes an image of the book its cover, with a page that shows it, and
-    /// gives the path of the page. `size` is the one of the image.
+    /// gives the path of the page. `size` is the one of the image, and `own` the
+    /// page as the user wants it, with Sigil's words where the image goes.
     pub fn make_cover(
         &mut self,
         image: &str,
         (width, height): (u32, u32),
         titles: Titles,
+        own: Option<&str>,
     ) -> Result<String, Refusal> {
         self.whole(|book| {
             let page = book.put(Page::Cover, titles, |book, path| {
@@ -109,6 +111,16 @@ impl Book {
                 );
                 Draft { style: None, body }
             })?;
+            if let Some(own) = own {
+                let link = book.link(&page, &Target::file(image));
+                let text = own
+                    .replace("SGC_IMAGE_FILENAME", &link)
+                    .replace("SGC_IMAGE_WIDTH", &width.to_string())
+                    .replace("SGC_IMAGE_HEIGHT", &height.to_string());
+                book.write_text(&page, text);
+                book.touch();
+                book.refresh_properties(&[&page])?;
+            }
             book.set_cover_image(image)?;
             Ok(page)
         })
@@ -412,7 +424,7 @@ mod tests {
     fn an_image_becomes_the_cover() {
         for (mut book, folder) in [(new(), "../"), (old(), "../")] {
             let is_epub3 = book.package().is_epub3();
-            let path = book.make_cover("O/Fig/f 1.png", (30, 40), TITLES).unwrap();
+            let path = book.make_cover("O/Fig/f 1.png", (30, 40), TITLES, None).unwrap();
             assert_eq!(book.package().spine[0], path);
             assert_eq!(book.cover_image(), Some("O/Fig/f 1.png"));
             let text = book.text(&path).unwrap();

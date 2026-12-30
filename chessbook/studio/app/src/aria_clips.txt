@@ -1,0 +1,86 @@
+Aside	aside
+<aside>
+  \1
+</aside>
+--
+Aside: Sidebar	sidebar
+<aside aria-label="LABEL_FOR_SIDEBAR">
+  \1
+</aside>
+--
+Aside: Tip	tip
+<aside role="doc-tip" epub:type="tip" aria-label="LABEL_FOR_TIP">
+  \1
+</aside>
+--
+Backlink from Footnote	fn_backlink
+<a href="#ref_fn_N_" epub:type="backlink" role="doc-backlink">LABEL_FOR_FOOTNOTE_BACKLINK [_N_]</a>
+~
+--
+Backlink from Endnote	endnote_backlink
+<a href="HREF_RETURN_FROM_ENDNOTE#ref_en_N_" epub:type="backlink" role="doc-backlink">LABEL_FOR_ENDNOTE_BACKLINK [_N_]</a>
+~
+--
+Endnote in li	endnote_li
+    <li id="en_N_" epub:type="endnote">
+      <p>\1
+        <a href="HREF_RETURN_FROM_ENDNOTE#ref_en_N_" epub:type="backlink" role="doc-backlink">LABEL_FOR_ENDNOTE_BACKLINK [_N_]</a>
+      </p>
+    </li>
+--
+Footnote in aside	fn_aside
+<aside id="fn_N_" epub:type="footnote" role="doc-footnote">
+  <p>\1
+    <a href="#ref_fn_N_" epub:type="backlink" role="doc-backlink">LABEL_FOR_FOOTNOTE_BACKLINK [_N_]</a>
+  </p>
+</aside>
+--
+Footnote in div	fn_div
+<div id="fn_N_" epub:type="footnote" role="doc-footnote">
+  <p>\1
+    <a href="#ref_fn_N_" epub:type="backlink" role="doc-backlink">LABEL_FOR_FOOTNOTE_BACKLINK [_N_]</a>
+  </p>
+</div>
+--
+Footnote in p	fn_p
+<p id="fn_N_" epub:type="footnote" role="doc-footnote">
+    \1
+     <a href="#ref_fn_N_" epub:type="backlink" role="doc-backlink">LABEL_FOR_FOOTNOTE_BACKLINK [_N_]</a>
+  </p>
+--
+PageBreak in hr	pagebreak_hr
+<hr epub:type="pagebreak" role="doc-pagebreak" />
+--
+PageBreak in span	pagebreak_span
+<span id="page_N_" epub:type="pagebreak" role="doc-pagebreak" aria-label="LABEL_FOR_PAGE _N_" />
+~
+--
+Reference to Footnote	fn_ref
+<a id="ref_fn_N_" href="#fn_N_" epub:type="noteref" role="doc-noteref" aria-label="LABEL_FOR_FOOTNOTE_REFERENCE _N_">[_N_]</a>
+~
+--
+Reference to Endnote	endnote_ref
+<a id="ref_en_N_" href="HREF_TO_ENDNOTE#en_N_" epub:type="noteref" role="doc-noteref" aria-label="LABEL_FOR_ENDNOTE_REFERENCE _N_">[_N_]</a>
+~
+--
+Section	section
+<section>
+  \1
+</section>
+--
+Section: Chapter	chapter
+<section role="doc-chapter" epub:type="chapter" aria-labelledby="heading1">
+  <h1 id="heading1">CHAPTER_TITLE_HERE</h1>
+  \1
+</section>
+--
+Section: Endnotes	endnotes
+<section epub:type="endnotes" role="doc-endnotes">
+  <ol>
+  </ol>
+</section>
+--
+Section: Footnotes	footnotes
+<section epub:type="footnotes" aria-label="LABEL_FOR_FOOTNOTES">
+  \1
+</section>

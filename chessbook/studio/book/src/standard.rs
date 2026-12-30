@@ -262,6 +262,27 @@ impl Book {
         })
     }
 
+    /// Has the id of each file in the package be made of its name, with what
+    /// refers to it.
+    pub fn rebase_ids(&mut self) -> Result<(), Refusal> {
+        self.check_package()?;
+        let old = self.opf_text();
+        self.set_opf(&old, opf::rebase(&old));
+        Ok(())
+    }
+
+    /// Has the package say of each file the type its name has.
+    pub fn update_media_types(&mut self) -> Result<(), Refusal> {
+        self.check_package()?;
+        let old = self.opf_text();
+        let new = opf::set_types(&old, |link, present| {
+            let own = crate::media_type(&path::decode(link));
+            (own != UNKNOWN && own != present).then(|| own.to_string())
+        });
+        self.set_opf(&old, new);
+        Ok(())
+    }
+
     fn need_epub3(&self) -> Result<(), Refusal> {
         if self.package().is_epub3() { Ok(()) } else { Err(Refusal::NotEpub3) }
     }
@@ -273,6 +294,9 @@ impl Book {
         }
     }
 }
+
+/// The type of a file whose name says nothing.
+const UNKNOWN: &str = "application/octet-stream";
 
 /// What the guide calls a landmark.
 fn guide_code(landmark: &str) -> String {
@@ -460,6 +484,43 @@ mod tests {
         assert_eq!((of("capa.jpeg").as_str(), of("nav.html").as_str()), ("cover-image", "nav"));
         assert_eq!(of("Um/a.html"), "");
         assert_eq!(old().update_properties(), Err(Refusal::NotEpub3));
+    }
+
+    #[test]
+    fn the_ids_become_the_names_and_the_types_what_the_files_are() {
+        const OPF: &str = r##"<package version="3.0" unique-identifier="a.xhtml">
+          <metadata xmlns:dc="d"><dc:identifier id="a.xhtml">x</dc:identifier>
+            <meta name="cover" content="i"/><meta refines="#t1" property="p">1</meta></metadata>
+          <manifest><item id="t1" href="a.xhtml" media-type="text/html" fallback="i"/>
+            <item id="b.xhtml" href="b.xhtml" media-type="application/xhtml+xml"/>
+            <item id="i" href="1%20a.png" media-type="image/x"/>
+            <item id="o" href="solto.dat" media-type="nada/x"/></manifest>
+          <spine toc="t1"><itemref idref="t1"/><itemref idref="b.xhtml"/></spine></package>"##;
+        let files =
+            ["a.xhtml", "b.xhtml", "1 a.png", "solto.dat"].map(|it| (it.into(), "x".into()));
+        let files = files.into_iter().chain([("livro.opf".into(), OPF.into())]);
+        let mut book = Book::new(files.collect());
+        book.rebase_ids().unwrap();
+        let opf = book.text("livro.opf").unwrap();
+        for expected in [
+            // The id of another thing is not taken.
+            r#"<item id="a.xhtml-2" href="a.xhtml" media-type="text/html" fallback="x1_a.png"/>"#,
+            r#"<item id="b.xhtml""#,
+            r#"<item id="solto.dat""#,
+            r#"<meta name="cover" content="x1_a.png"/>"#,
+            r##"refines="#a.xhtml-2""##,
+            r#"<spine toc="a.xhtml-2"><itemref idref="a.xhtml-2"/><itemref idref="b.xhtml"/>"#,
+        ] {
+            assert!(opf.contains(expected), "{expected} in {opf}");
+        }
+        assert_eq!(book.package().spine, ["a.xhtml", "b.xhtml"]);
+        let revision = book.revision();
+        book.rebase_ids().unwrap();
+        assert_eq!(book.revision(), revision);
+        book.update_media_types().unwrap();
+        let of = |path: &str| book.package().item(path).unwrap().media_type.clone();
+        assert_eq!(of("a.xhtml"), "application/xhtml+xml");
+        assert_eq!((of("1 a.png").as_str(), of("solto.dat").as_str()), ("image/png", "nada/x"));
     }
 
     #[test]

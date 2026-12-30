@@ -530,6 +530,83 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
         "These keys always do the same in a text and cannot be changed.",
         "Estas teclas fazem sempre o mesmo num texto e não podem mudar.",
     ),
+    ("Names, IDs and Types", "Nomes, ids e tipos dos arquivos"),
+    ("Open Recent", "Abrir recente"),
+    ("Close Book", "Fechar livro"),
+    ("Clear List", "Limpar a lista"),
+    ("The file %1 is no longer there.", "O arquivo %1 não está mais lá."),
+    (
+        "%1 is an editor of EPUB books and of chess books, made from Sigil.\nIt is free software under the GNU General Public License, version 3 or later.",
+        "O %1 é um editor de livros EPUB e de livros de xadrez, feito a partir do Sigil.\nÉ software livre, sob a Licença Pública Geral GNU, versão 3 ou posterior.",
+    ),
+    ("Version %1", "Versão %1"),
+    ("User Guide...", "Guia do usuário do Sigil..."),
+    ("Sigil Website...", "Site do Sigil..."),
+    ("Donate...", "Doação ao Sigil..."),
+    ("Changed by another program: %1", "Alterado por outro programa: %1"),
+    ("Files saved: %1", "Arquivos salvos: %1"),
+    ("Make the page smaller", "Diminuir a página"),
+    ("Page in its own size", "Página no tamanho normal"),
+    ("Make the page larger", "Aumentar a página"),
+    ("Print Page...", "Imprimir a página..."),
+    ("Paste From Clipboard History...", "Colar algo copiado antes..."),
+    ("Paste From Clipboard History", "Colar algo copiado antes"),
+    ("Hide Find & Replace...", "Esconder a busca"),
+    ("Load Design...", "Abrir desenho..."),
+    ("Save Design...", "Salvar desenho..."),
+    ("RegEx Rename...", "Renomear com expressão regular..."),
+    ("RegEx Rename", "Renomear com expressão regular"),
+    ("Save Files As...", "Salvar arquivos à parte..."),
+    ("Open With", "Abrir com"),
+    ("Other Application...", "Outro programa..."),
+    ("Clear Editor List", "Limpar a lista de programas"),
+    ("Aria Clip...", "Recorte ARIA..."),
+    ("Role...", "Papel ARIA..."),
+    (
+        "You cannot insert an aria clip at this position.",
+        "Não é possível inserir um recorte ARIA nesta posição.",
+    ),
+    (
+        "You cannot insert an aria role at this position.",
+        "Não é possível dar um papel ARIA nesta posição.",
+    ),
+    ("What the element %1 is for:", "Para que serve o elemento %1:"),
+    ("No role can be used on this tag.", "Nenhum papel pode ser usado nesta tag."),
+    ("What it is for:", "Para que serve:"),
+    (
+        "Rebase OPF Manifest IDs on Current Filenames",
+        "Refazer os ids do OPF pelos nomes dos arquivos",
+    ),
+    ("OPF Manifest IDs Rebased.", "Os ids do OPF agora seguem os nomes dos arquivos."),
+    ("Update OPF Manifest Media Types", "Atualizar os tipos de arquivo no OPF"),
+    ("OPF Manifest Mimetypes Updated.", "Os tipos de arquivo no OPF foram atualizados."),
+    ("Launch External Xhtml Editor", "Abrir no editor externo de XHTML"),
+    ("Set your preferred external xhtml editor:", "Programa para editar os capítulos fora daqui:"),
+    (
+        "Number of clipboard history items to save (0 disables):",
+        "Quantos textos copiados guardar para a próxima vez (0 não guarda nenhum):",
+    ),
+    ("Nothing was copied yet.", "Nada foi copiado ainda."),
+    (
+        "The number or the letter of each one pastes it.",
+        "O número ou a letra de cada um cola o texto.",
+    ),
+    ("Create a Custom Empty Epub", "Criar um EPUB vazio personalizado"),
+    ("Write the name of the new folder first.", "Escreva antes o nome da nova pasta."),
+    ("It cannot have this name.", "Não pode ter este nome."),
+    ("There is one with this name already.", "Já há um com este nome."),
+    ("Add File", "Adicionar arquivo"),
+    (
+        "A marker says where the files of its kind go. It is not in the book.",
+        "Um marcador (marker) diz para onde vão os arquivos do seu tipo. Ele não fica no livro.",
+    ),
+    ("Every new book is to be like this", "Todo livro novo será assim"),
+    ("This file has no design of a book.", "Este arquivo não tem o desenho de um livro."),
+    ("A single OPF file is required.", "É preciso haver um só arquivo OPF."),
+    (
+        "The folder of each file stays, and the extension is part of the name.",
+        "A pasta de cada arquivo continua a mesma, e a extensão faz parte do nome.",
+    ),
 ];
 
 /// The locales there are words for, and what each language calls itself.
@@ -537,7 +614,7 @@ pub const LANGUAGES: [(&str, &str); 2] = [("en", "English"), ("pt_BR", "Portugu�
 
 /// Translates the English words the code uses, which are Sigil's without the
 /// `&` of their keyboard mnemonics.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Words(HashMap<String, String>);
 
 impl Words {
@@ -555,6 +632,13 @@ impl Words {
             words.entry(source).or_insert(translation);
         }
         Words(words)
+    }
+
+    /// The same, if it is a language there are words for.
+    pub fn known(locale: &str) -> Option<Words> {
+        let language = locale.split(['-', '_']).next().unwrap_or_default().to_lowercase();
+        let is_known = LANGUAGES.iter().any(|(code, _)| code.starts_with(&language));
+        (is_known && !language.is_empty()).then(|| Words::new(locale))
     }
 
     pub fn system() -> Words {

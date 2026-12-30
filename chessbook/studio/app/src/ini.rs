@@ -77,6 +77,12 @@ pub fn write(text: &str, section: &str, entries: &[Vec<(&str, &str)>]) -> String
     new
 }
 
+/// A section with nothing but a list of texts, as [`list`] reads it.
+pub fn write_list(section: &str, name: &str, items: &[String]) -> String {
+    let items: Vec<String> = items.iter().map(|item| coded(item)).collect();
+    format!("[{section}]\n{name}={}\n", items.join(", "))
+}
+
 /// The lines that say something, with the section each is in.
 fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
     let mut section = "";

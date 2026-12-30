@@ -204,14 +204,7 @@ mod tests {
     }
 
     fn book() -> Book {
-        let blank = Blank {
-            is_epub3: true,
-            language: "pt",
-            title: "",
-            contents: "",
-            landmarks: "",
-            start: "",
-        };
+        let blank = Blank { is_epub3: true, language: "pt", title: "", ..Blank::default() };
         Book::create(&blank)
     }
 

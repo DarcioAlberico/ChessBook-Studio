@@ -2,8 +2,10 @@
 //! contents and the others about the book as a whole.
 
 mod anchor;
+mod aria;
 mod automation;
 mod checkpoints;
+mod clipboard;
 mod comparison;
 mod contents;
 mod cover;
@@ -12,11 +14,13 @@ mod functions;
 mod headings;
 mod index;
 mod insert;
+mod layout;
 mod look;
 mod meaning;
 mod metadata;
 mod plugins;
 mod preferences;
+mod rename;
 mod replacements;
 mod reports;
 mod shelf;
@@ -29,8 +33,10 @@ use crate::Studio;
 use crate::lang::Words;
 
 pub use anchor::Anchor;
+pub use aria::{Clips, Roles};
 pub use automation::Lists;
 pub use checkpoints::{Checkpoints, Log, REPOSITORY, Repositories};
+pub use clipboard::Clipboard;
 pub use comparison::Comparison;
 pub use contents::Contents;
 pub use cover::Cover;
@@ -39,10 +45,12 @@ pub use functions::Functions;
 pub use headings::Headings;
 pub use index::{Index, Mark};
 pub use insert::Insert;
+pub use layout::EmptyBook;
 pub use meaning::Meaning;
 pub use metadata::Metadata;
 pub use plugins::{Plugins, Runner, TRANSLATOR};
 pub use preferences::Preferences;
+pub use rename::Rename;
 pub use replacements::Replacements;
 pub use reports::Reports;
 pub use shelf::Keeper;

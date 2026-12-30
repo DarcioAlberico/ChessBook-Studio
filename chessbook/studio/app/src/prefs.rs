@@ -1,21 +1,21 @@
 //! What the user prefers: how the window and the sources look, what is done by
 //! itself to a book, what the page may do, and the keys.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily, Theme, ThemePreference};
 use eframe::egui::{FontId, TextStyle, vec2};
 use serde::{Deserialize, Serialize};
-use studio_book::{KEPT, kept_letter};
+use studio_book::{KEPT, Kind, kept_letter};
 
 use crate::editor::{Colours, Taste, USUAL};
 use crate::keys::{self, Chosen, Keys};
 use crate::lang::Words;
 use crate::pages::policy;
 use crate::preview::Dress;
-use crate::{Studio, fonts, ini};
+use crate::{Studio, clipboard, fonts, ini};
 
 /// The dictionary of words that a new one is taught to, unless the user says
 /// another.
@@ -65,6 +65,12 @@ pub struct Preferences {
     pub lists: BTreeSet<String>,
     pub first_list: String,
     pub keys: Chosen,
+    /// The program that edits chapters out of this one.
+    pub chapter_editor: String,
+    /// The ones that opened files, by the kind of the file.
+    pub programs: BTreeMap<String, Vec<PathBuf>>,
+    /// How many of the texts that were copied are still known the next time.
+    pub kept_copies: usize,
 }
 
 /// A font of the system, or the one the program comes with if it has no name.
@@ -116,6 +122,9 @@ impl Default for Preferences {
             lists: BTreeSet::from([FIRST_LIST.into()]),
             first_list: FIRST_LIST.into(),
             keys: Chosen::new(),
+            chapter_editor: String::new(),
+            programs: BTreeMap::new(),
+            kept_copies: clipboard::MOST,
         }
     }
 }
@@ -157,6 +166,11 @@ fn or_of_system(locale: &str) -> String {
 const POINT: f32 = if cfg!(target_os = "macos") { 1.0 } else { 4.0 / 3.0 };
 
 impl Preferences {
+    /// The programs that opened files of this kind before.
+    pub fn programs(&self, kind: Kind) -> &[PathBuf] {
+        self.programs.get(&format!("{kind:?}")).map_or(&[], Vec::as_slice)
+    }
+
     /// The language of a book that begins.
     pub fn language_of_books(&self) -> String {
         or_of_system(&self.book_language)
@@ -231,6 +245,9 @@ impl Preferences {
         if let Some(name) = value("user_dictionary_name").filter(|name| !name.is_empty()) {
             new.first_list = name;
         }
+        new.chapter_editor = value("external_xhtml_editor").unwrap_or_default();
+        let kept = value("clipboard_history_limit").and_then(|count| count.parse().ok());
+        new.kept_copies = kept.map_or(clipboard::MOST, |kept: usize| kept.min(clipboard::MOST));
         new
     }
 }
@@ -263,6 +280,9 @@ impl Studio {
         self.adopt(Preferences::of_sigil(&text));
         self.speller.is_shown =
             ini::value(&text, "user_preferences", "spell_check").is_some_and(|it| it == "true");
+        let recent = ini::list(&text, "recentfiles").into_iter();
+        self.recent = recent.filter(|path| !path.is_empty()).map(PathBuf::from).collect();
+        self.recent.truncate(crate::RECENT);
     }
 
     /// Has the window look as the user prefers, once for each time that changes.
@@ -273,6 +293,8 @@ impl Studio {
         self.dressed = self.adoptions;
         let Preferences { theme, interface, source, has_wide_cursor, .. } = &self.preferences;
         ctx.set_theme(*theme);
+        // The keys for it are of what is being edited.
+        ctx.options_mut(|options| options.zoom_with_keyboard = false);
         let mut fonts = FontDefinitions::default();
         for (family, face) in
             [(FontFamily::Proportional, interface), (FontFamily::Monospace, source)]
@@ -325,7 +347,11 @@ impl Studio {
         }
         // Whatever the book says goes before it.
         let dress = Dress {
-            style: format!(":where(html){{{style}}}"),
+            // Paper is white.
+            style: format!(
+                ":where(html){{{style}}}@media print{{:where(html){{color-scheme:light;\
+                 background:white;color:black}}}}"
+            ),
             keys: self.keys.of_page(),
             policy: policy(own.is_online, own.runs_scripts),
             is_dark,
@@ -347,6 +373,7 @@ mod tests {
             showfullpath_on=1\nremote_on=1\njavascript_on=0\ncss_epub2_validation_spec=css2\n\
             css_epub3_validation_spec=nada\nclean_on=3\nspell_check_numbers=true\n\
             code_view_highlight_open_close_tags=false\n\
+            external_xhtml_editor=C:/PageEdit/PageEdit.exe\nclipboard_history_limit=99\n\
             preserve_entity_names=&#160;, &mdash;, &amp;\n\
             enabled_user_dictionaries=xadrez, default\nuser_dictionary_name=xadrez\n\
             [shortcuts]\n1\\id=MainWindow.CasingTitlecase\n1\\keySequence=Ctrl+L\nsize=1\n";
@@ -361,6 +388,10 @@ mod tests {
         assert_eq!(own.entities, ["&#160;", "&mdash;"]);
         assert_eq!(own.lists.iter().collect::<Vec<_>>(), ["default", "xadrez"]);
         assert_eq!(own.first_list, "xadrez");
+        assert_eq!(
+            (own.chapter_editor.as_str(), own.kept_copies),
+            ("C:/PageEdit/PageEdit.exe", 20)
+        );
         assert_eq!(own.keys.get("Titlecase").map(String::as_str), Some("Ctrl+L"));
         assert_eq!(Preferences::of_sigil(""), Preferences::default());
     }
