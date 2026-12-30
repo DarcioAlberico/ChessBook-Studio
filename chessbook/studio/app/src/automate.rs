@@ -469,7 +469,7 @@ impl Studio {
                 return Ok(Step::Wait(Wait::Dialog));
             }
             "GenerateTOC" => {
-                let title = self.words.get("Table of Contents").to_string();
+                let title = self.words.written("Table of Contents").to_string();
                 let headings = open.book.headings();
                 self.alter(ctx, &BTreeMap::new(), |book| book.set_headings(&headings, &title))?;
                 self.say("Table Of Contents generated.");

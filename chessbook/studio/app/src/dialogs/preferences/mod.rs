@@ -191,10 +191,12 @@ impl Preferences {
 
     fn language(&mut self, ui: &mut Ui, words: &Words) {
         let own = &mut self.own;
-        let mut languages = vec![(THEMES[0].0, String::new())];
+        let mut languages = vec![(words.get(THEMES[0].0), String::new())];
         languages.extend(LANGUAGES.map(|(locale, name)| (name, locale.to_string())));
         ui.horizontal(|ui| {
-            pick(ui, words, "User Interface Language:", &mut own.language, &languages);
+            // Each language keeps its name, for those who read no other.
+            let label = words.get("User Interface Language:");
+            pick(ui, &Words::default(), label, &mut own.language, &languages);
         });
         ui.add_space(12.0);
         let label = words.get("Default Language For Metadata:");
@@ -271,7 +273,7 @@ fn pick<T: Clone + PartialEq>(
     let named = ui.label(words.get(label));
     let present = choices.iter().find(|(_, choice)| choice == value);
     let present = present.map_or("…", |(name, _)| words.get(name));
-    let combo = ComboBox::from_id_salt(label).width(240.0).selected_text(present);
+    let combo = ComboBox::from_id_salt(label).width(240.0).height(540.0).selected_text(present);
     let combo = combo.show_ui(ui, |ui| {
         for (name, choice) in choices {
             ui.selectable_value(value, choice.clone(), words.get(name));
@@ -291,7 +293,7 @@ fn face<'a>(
     let named = ui.label(words.get(label));
     let usual = words.get("The usual one");
     let present = if face.family.is_empty() { usual } else { face.family.as_str() }.to_string();
-    let combo = ComboBox::from_id_salt(label).width(240.0).selected_text(present);
+    let combo = ComboBox::from_id_salt(label).width(240.0).height(540.0).selected_text(present);
     let combo = combo.show_ui(ui, |ui| {
         let mut chosen = None;
         if ui.selectable_label(face.family.is_empty(), usual).clicked() {

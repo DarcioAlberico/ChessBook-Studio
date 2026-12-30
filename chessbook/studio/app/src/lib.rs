@@ -34,6 +34,7 @@ mod preview;
 mod print;
 mod python;
 mod reports;
+mod rtl;
 mod saved;
 mod search;
 mod spelling;
@@ -169,6 +170,8 @@ pub struct Studio {
     /// as they say.
     adoptions: u64,
     dressed: u64,
+    /// The language whose letters the system was asked for, if not its own.
+    lettered: String,
     zooms: Zooms,
     /// Whether the command being done came from the page.
     is_in_page: bool,
@@ -500,6 +503,7 @@ impl Default for Studio {
             // The usual ones are to be put on too.
             adoptions: 1,
             dressed: 0,
+            lettered: String::new(),
             zooms: Zooms::default(),
             is_in_page: false,
             printing: None,

@@ -1,12 +1,18 @@
 //! The words of the interface, in the language of the system.
 
 use std::collections::HashMap;
+use std::io::Read as _;
 
-/// Sigil's own translation, which most of the words come from.
-const PORTUGUESE: &str = include_str!("../../../../src/Resource_Files/ts/sigil_pt_BR.ts");
+use flate2::read::DeflateDecoder;
 
-/// The translation of what this project adds to it.
-const CHESS_PORTUGUESE: &str = include_str!("../../../../src/Resource_Files/ts/chessbook_pt_BR.ts");
+use crate::rtl;
+
+/// What each of Sigil's translations says, packed by `build.rs`.
+const PACKED: &[(&str, &[u8])] = &include!(concat!(env!("OUT_DIR"), "/languages.rs"));
+
+/// What the user sees most of what Sigil has no words for. The texts of each
+/// language are in the order of the English ones.
+const MORE: &str = include_str!("more_words.txt");
 
 /// What Sigil has no words for, or none in Portuguese, or only half of them.
 const MORE_PORTUGUESE: &[(&str, &str)] = &[
@@ -609,36 +615,145 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
     ),
 ];
 
+/// What is as good as a text of Sigil that says it a little differently.
+const ALIKE: &[(&str, &str)] = &[
+    ("Add Dictionary...", "Add Dictionary"),
+    ("Browse...", "Browse"),
+    ("Clip %1", "Clip 1"),
+    ("Entities", "Entities:"),
+    ("Export All...", "Export All"),
+    ("Export...", "Export"),
+    ("Filter", "Filter:"),
+    ("Find and Replace...", "Find  Replace..."),
+    ("Fonts", "Fonts:"),
+    ("Hide Find & Replace...", "Hide Find  Replace..."),
+    ("Import...", "Import"),
+    ("Move...", "Move"),
+    ("Other Application...", "Other Application"),
+    ("Paste From Clipboard History", "Edit/Paste From Clipboard History..."),
+    ("Paste From Clipboard History...", "Edit/Paste From Clipboard History..."),
+    ("Python Function Replace...", "Python Function Replace"),
+    ("RegEx Rename...", "RegEx Rename"),
+    ("Rename...", "Rename"),
+    ("Run Automate List %1", "Run Automate List 1"),
+    ("Run Plugin %1", "Run Plugin 1"),
+    ("Styles", "Stylesheet"),
+    ("The filename \"%1\" is already in use.", "The filename \"%1\" is already in use.\n"),
+    ("Up to level %1", "Up to level"),
+];
+
 /// The locales there are words for, and what each language calls itself.
-pub const LANGUAGES: [(&str, &str); 2] = [("en", "English"), ("pt_BR", "Português")];
+pub const LANGUAGES: [(&str, &str); 20] = [
+    ("ar", "العربية"),
+    ("ca", "Català"),
+    ("cs", "Čeština"),
+    ("de", "Deutsch"),
+    ("en", "English"),
+    ("es", "Español"),
+    ("fi", "Suomi"),
+    ("fr", "Français"),
+    ("it", "Italiano"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("nl", "Nederlands"),
+    ("pl", "Polski"),
+    ("pt_BR", "Português"),
+    ("ru", "Русский"),
+    ("sr", "Српски"),
+    ("tr", "Türkçe"),
+    ("uk", "Українська"),
+    ("zh_CN", "简体中文"),
+    ("zh_TW", "繁體中文"),
+];
+
+/// The one of [`LANGUAGES`] that a locale such as `pt-PT` or `zh-Hant-HK` has.
+pub fn nearest(locale: &str) -> Option<&'static str> {
+    let locale = locale.replace('-', "_").to_lowercase();
+    let mut parts = locale.split('_');
+    let language = parts.next()?;
+    let is_traditional = parts.any(|part| ["hant", "tw", "hk", "mo"].contains(&part));
+    let mut codes = LANGUAGES.iter().map(|(code, _)| *code);
+    match language {
+        "zh" if is_traditional => Some("zh_TW"),
+        "zh" => Some("zh_CN"),
+        _ => codes.find(|code| code.split('_').next() == Some(language)),
+    }
+}
+
+/// The translation of a text of Sigil, made to say one of [`ALIKE`].
+fn shaped(text: &str, alike: &str, translation: &str) -> String {
+    let mut words = translation.trim_end();
+    if alike.contains('/') {
+        words = words.rsplit(['/', '／']).next().unwrap_or(words);
+    }
+    if alike.ends_with(':') {
+        words = words.trim_end_matches([':', '：', ' ', '\u{a0}']);
+    }
+    let mut words = words.trim_end_matches(['.', '…']).to_string();
+    if text.contains("%1") && alike.ends_with('1') {
+        words = words.replace('1', "%1");
+    } else if text.ends_with(" %1") {
+        words += " %1";
+    }
+    let end = if text.ends_with("...") {
+        "..."
+    } else if text.ends_with('.') {
+        "."
+    } else {
+        ""
+    };
+    words + end
+}
 
 /// Translates the English words the code uses, which are Sigil's without the
 /// `&` of their keyboard mnemonics.
 #[derive(Clone, Default)]
-pub struct Words(HashMap<String, String>);
+pub struct Words {
+    shown: HashMap<String, String>,
+    /// The ones that a book has otherwise than the window shows them.
+    written: HashMap<String, String>,
+}
+
+/// What [`MORE`] says in a language.
+fn more(code: &str) -> impl Iterator<Item = &'static str> {
+    let sections = MORE.split("\n\n").map(|section| section.trim().lines());
+    let mut sections = sections.filter(move |lines| {
+        lines.clone().next().is_some_and(|line| line.trim_matches(['[', ']']) == code)
+    });
+    sections.next().into_iter().flatten().skip(1)
+}
 
 impl Words {
     /// The words for a locale such as `pt-BR`; English when it has none.
     pub fn new(locale: &str) -> Words {
-        if !locale.to_ascii_lowercase().starts_with("pt") {
+        let nearest = nearest(locale);
+        let Some((code, packed)) = PACKED.iter().find(|(code, _)| Some(*code) == nearest) else {
             return Words::default();
+        };
+        let mut words = unpacked(packed);
+        for (text, alike) in ALIKE {
+            if !words.contains_key(*text)
+                && let Some(translation) = words.get(*alike)
+            {
+                words.insert(text.to_string(), shaped(text, alike, translation));
+            }
         }
-        let mut words: HashMap<String, String> = MORE_PORTUGUESE
-            .iter()
-            .map(|(source, translation)| (source.to_string(), translation.to_string()))
-            .collect();
-        let sigil = messages(PORTUGUESE).into_iter().chain(messages(CHESS_PORTUGUESE));
-        for (source, translation) in sigil {
-            words.entry(source).or_insert(translation);
+        let own = more("en").zip(more(code));
+        words.extend(own.map(|(text, own)| (text.to_string(), own.to_string())));
+        if *code == "pt_BR" {
+            let more = MORE_PORTUGUESE.iter();
+            words.extend(more.map(|(text, own)| (text.to_string(), own.to_string())));
         }
-        Words(words)
+        if *code != "ar" {
+            return Words { shown: words, written: HashMap::new() };
+        }
+        let shown = words.iter().map(|(text, own)| (text.clone(), rtl::drawn(own))).collect();
+        Words { shown, written: words }
     }
 
     /// The same, if it is a language there are words for.
     pub fn known(locale: &str) -> Option<Words> {
-        let language = locale.split(['-', '_']).next().unwrap_or_default().to_lowercase();
-        let is_known = LANGUAGES.iter().any(|(code, _)| code.starts_with(&language));
-        (is_known && !language.is_empty()).then(|| Words::new(locale))
+        nearest(locale).map(|_| Words::new(locale))
     }
 
     pub fn system() -> Words {
@@ -651,7 +766,12 @@ impl Words {
     }
 
     pub fn get<'a>(&'a self, english: &'a str) -> &'a str {
-        self.0.get(english).map_or(english, String::as_str)
+        self.shown.get(english).map_or(english, String::as_str)
+    }
+
+    /// The same, for the text of a book and not for the window.
+    pub fn written<'a>(&'a self, english: &'a str) -> &'a str {
+        self.written.get(english).map_or_else(|| self.get(english), String::as_str)
     }
 
     /// The words with `value` where they say `%1`.
@@ -660,21 +780,13 @@ impl Words {
     }
 }
 
-fn messages(source: &str) -> Vec<(String, String)> {
-    let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
-    let Ok(document) = roxmltree::Document::parse_with_options(source, options) else {
-        return Vec::new();
-    };
-    let text = |message: roxmltree::Node, name| {
-        let node = message.children().find(|child| child.has_tag_name(name))?;
-        let text = node.text().filter(|text| !text.is_empty())?;
-        (node.attribute("type") != Some("unfinished")).then(|| text.replace('&', ""))
-    };
-    document
-        .descendants()
-        .filter(|node| node.has_tag_name("message"))
-        .filter_map(|message| Some((text(message, "source")?, text(message, "translation")?)))
-        .collect()
+fn unpacked(packed: &[u8]) -> HashMap<String, String> {
+    let mut text = String::new();
+    if DeflateDecoder::new(packed).read_to_string(&mut text).is_err() {
+        return HashMap::new();
+    }
+    let mut parts = text.split('\0').map(str::to_string);
+    std::iter::from_fn(|| Some((parts.next()?, parts.next()?))).collect()
 }
 
 #[cfg(test)]
@@ -689,5 +801,59 @@ mod tests {
         assert_eq!(words.with("Saved: %1", "a.epub"), "Salvo: a.epub");
         assert_eq!(words.get("nothing like it"), "nothing like it");
         assert_eq!(Words::new("en-US").get("Save"), "Save");
+    }
+
+    #[test]
+    fn every_language_of_sigil_has_its_words() {
+        let of_sigil: Vec<&str> = PACKED.iter().map(|(code, _)| *code).collect();
+        assert_eq!(of_sigil, LANGUAGES.map(|(code, _)| code));
+        for (code, _) in LANGUAGES.iter().filter(|(code, _)| *code != "en") {
+            let words = Words::new(code);
+            assert!(words.shown.len() > 2500, "{code} has {}", words.shown.len());
+            // Not every translation is whole.
+            let alike = ALIKE.iter().filter(|(text, _)| words.get(text) != *text);
+            assert!(alike.count() > ALIKE.len() - 4, "{code}");
+            for text in ALIKE.iter().map(|(text, _)| *text).chain(more("en")) {
+                let own = words.get(text);
+                assert_eq!(own.contains("%1"), text.contains("%1"), "{code}: {own}");
+                assert_eq!(own.contains("%2"), text.contains("%2"), "{code}: {own}");
+            }
+            // A few are the same words in the other language.
+            let said = more("en").filter(|text| words.get(text) != *text);
+            assert!(said.count() > 35, "{code}");
+            assert!(*code == "pt_BR" || more(code).count() == more("en").count(), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_locale_has_the_nearest_language() {
+        for (locale, code) in [
+            ("pt-PT", Some("pt_BR")),
+            ("de_AT", Some("de")),
+            ("zh-Hant-HK", Some("zh_TW")),
+            ("zh", Some("zh_CN")),
+            ("en-GB", Some("en")),
+            ("e", None),
+            ("eo", None),
+            ("", None),
+        ] {
+            assert_eq!(nearest(locale), code, "{locale}");
+        }
+    }
+
+    #[test]
+    fn a_text_is_made_of_one_that_is_alike() {
+        let words = Words::new("de");
+        assert_eq!(words.get("Rename..."), "Umbenennen...");
+        assert_eq!(Words::new("ja").get("Insert"), "挿入");
+        assert_eq!(words.with("Run Plugin %1", "3").matches('3').count(), 1);
+    }
+
+    #[test]
+    fn a_book_has_arabic_as_it_is_written() {
+        let words = Words::new("ar");
+        assert_eq!(words.get("Close Book"), "الكتاب إغلاق");
+        assert_eq!(words.written("Close Book"), "إغلاق الكتاب");
+        assert_eq!(Words::new("fr").written("Close Book"), "Fermer le livre");
     }
 }

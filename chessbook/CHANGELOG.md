@@ -129,6 +129,8 @@
 - Os modelos de capítulo, de estilo e de capa que você tem no Sigil valem aqui.
 - Refazer os IDs do manifesto e atualizar os tipos dos arquivos.
 - Menu *Ajuda*.
+- A interface nos 20 idiomas do Sigil. O que ele não traduz, como quase todas as janelas
+  do xadrez, aparece em inglês fora do português.
 - *Ferramentas de EPUB 3*: atualizar as propriedades do manifesto, gerar ou remover o
   NCX e o Guide, e pôr o Nav na ordem de leitura ou tirar.
 

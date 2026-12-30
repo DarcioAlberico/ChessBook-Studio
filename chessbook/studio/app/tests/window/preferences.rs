@@ -2,8 +2,10 @@
 
 use std::collections::HashMap;
 
+use chessbook_studio::lang::LANGUAGES;
 use chessbook_studio::prefs::Preferences;
 use eframe::App;
+use eframe::egui::MissingGlyphPolicy;
 
 use super::*;
 
@@ -30,6 +32,11 @@ impl eframe::Storage for Memory {
 fn page(window: &mut Window, name: &str) {
     press(window, NONE, Key::F5);
     button(window, name);
+}
+
+/// Lets the window say things in letters this computer may have no font for.
+fn allow_any_letter(window: &Window) {
+    window.ctx.set_missing_glyph_policy(MissingGlyphPolicy::Tofu);
 }
 
 fn fill(window: &mut Window, label: &str, text: &str) {
@@ -222,6 +229,7 @@ fn a_long_line_goes_on_to_the_side_if_it_does_not_wrap() {
 fn what_is_preferred_shows_in_the_window() {
     let sample = Sample::new("mostrar");
     let mut window = window(Some(&sample.0));
+    allow_any_letter(&window);
     assert!(window.query_by_role_and_label(Role::Button, "Automation").is_some());
     page(&mut window, "Appearance");
     click(&mut window, "Show Automation menu.");
@@ -258,4 +266,43 @@ fn what_was_chosen_in_sigil_is_taken_once() {
     first.state_mut().save(&mut memory);
     // What Sigil says no longer matters.
     assert!(is_epub3(&memory).0);
+}
+
+#[test]
+fn the_interface_is_in_the_language_chosen() {
+    let sample = Sample::new("idioma");
+    let mut window = window(Some(&sample.0));
+    allow_any_letter(&window);
+    page(&mut window, "Language");
+    let language = "User Interface Language:";
+    window.get_by_role_and_label(Role::ComboBox, language).click();
+    window.run();
+    assert!(has(&window, "日本語") && has(&window, "English"));
+    button(&mut window, "Deutsch");
+    button(&mut window, "OK");
+    button(&mut window, "Datei");
+    assert!(has(&window, "Buch schließen"));
+}
+
+#[test]
+fn every_language_has_a_window_that_fits() {
+    let sample = Sample::new("idiomas");
+    let mut window = window(Some(&sample.0));
+    allow_any_letter(&window);
+    click(&mut window, "a.xhtml");
+    for (code, _) in LANGUAGES {
+        let own = Preferences { language: code.into(), ..Preferences::default() };
+        window.state_mut().adopt(own);
+        window.run();
+        let words = Words::new(code);
+        for title in ["File", "Tools"] {
+            button(&mut window, words.get(title));
+            let nodes = window.get_all_by_role(Role::Button).map(|node| node.rect());
+            let (right, bottom) =
+                nodes.fold((0.0, 0.0), |(x, y), at| (at.right().max(x), at.bottom().max(y)));
+            assert!(right <= 1200.0 && bottom <= 700.0, "{code}, {title}: {right} × {bottom}");
+            press(&mut window, NONE, Key::Escape);
+        }
+        assert!(has(&window, words.get("Book Browser")), "{code}");
+    }
 }

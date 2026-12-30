@@ -176,7 +176,7 @@ funcionando e com os seus testes, como as etapas.
 |---|---|---|
 | 10.1 Preferências e atalhos | Aparência, geral, idioma, entidades, ortografia e as teclas que o usuário escolhe; o que estava no Sigil é trazido | feita |
 | 10.2 Comandos que faltam | Salvar uma cópia, zoom, próxima aba e próximo arquivo, histórico da área de transferência, painel de clipes, clipes ARIA, *Neste arquivo* nas buscas, renomear com expressão regular, salvar um arquivo à parte, abrir com outro programa, modelos próprios, imprimir, ajuda | feita |
-| 10.3 Idiomas | Os outros idiomas do Sigil | |
+| 10.3 Idiomas | Os outros idiomas do Sigil | feita |
 | 10.4 Instalador | O lançador das extensões e o Python junto do programa, sem precisar do Sigil; instalador para Windows | |
 | 10.5 macOS e Linux | A página do capítulo no Linux; o programa testado e empacotado nos dois | |
 | 10.6 O C++ sai | Só depois de o usuário aprovar | |
@@ -198,7 +198,6 @@ funcionando e com os seus testes, como as etapas.
   comandos do programa.
 - As listas de palavras são as mesmas do Sigil, nos arquivos dele. Os dicionários de cada
   idioma são escolhidos pelo idioma do texto, sem um dicionário principal.
-- Os idiomas da interface são o inglês e o português até a parte 10.3.
 - Não existem aqui: tamanho e tema dos ícones, o tema escuro antigo, a placa de vídeo, a
   pasta temporária e a fonte dos caracteres especiais.
 
@@ -223,3 +222,16 @@ funcionando e com os seus testes, como as etapas.
   para um ID que não existe.
 - No menu *Ferramentas*, o índice e as ferramentas de nomes, IDs e tipos ficam em submenus,
   para o menu caber na tela.
+
+## Limites da parte 10.3
+
+- São os 20 idiomas do Sigil, com as traduções dele. Fora do inglês e do português, elas
+  cobrem de 53% a 66% dos textos, e quase todos os dos menus. O resto aparece em
+  inglês: quase todas as janelas do xadrez e parte dos avisos.
+- Os menus, a barra de estado e os avisos da janela vazia foram traduzidos aqui, sem a
+  revisão de quem fala cada idioma. Eles estão em `app/src/more_words.txt`.
+- O árabe é escrito da direita para a esquerda, mas a janela continua com os painéis e os
+  menus na ordem de sempre. Um leitor de tela lê as palavras dele na ordem inversa, e o
+  árabe dentro do editor de código aparece com as palavras invertidas.
+- Uma letra que nenhuma fonte do computador tem aparece como um quadrado.
+- O idioma muda ao fechar as preferências. O português de Portugal usa o do Brasil.

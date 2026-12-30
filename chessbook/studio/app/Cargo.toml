@@ -8,14 +8,15 @@ rust-version.workspace = true
 
 [dependencies]
 eframe = { version = "0.38.0", features = ["persistence"] }
+egui_system_font_provider = "0.38.0"
 # For the symbols on the buttons, which not every machine has a font for.
 egui = { version = "0.38.0", features = ["monochrome_emoji_fonts"] }
 fancy-regex = "0.22.0"
+flate2 = "1.1.11"
 fontdb = { version = "0.24.0", default-features = false, features = ["fs", "memmap"] }
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 resvg = { version = "0.50.0", default-features = false, features = ["text"] }
 rfd = "0.18.0"
-roxmltree = "0.21.2"
 serde = { version = "1.0.228", features = ["derive"] }
 sigil-chess = { path = "../../rust/core" }
 studio-book = { path = "../book" }
@@ -26,6 +27,10 @@ unicode-segmentation = "1.12.0"
 # event loop is not the one the window runs on.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 wry = "0.58.2"
+
+[build-dependencies]
+flate2 = "1.1.11"
+roxmltree = "0.21.2"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.0", features = ["eframe"] }

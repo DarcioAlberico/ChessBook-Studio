@@ -86,7 +86,7 @@ impl Dialog for Headings {
     }
 
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
-        let title = studio.words.get("Table of Contents").to_string();
+        let title = studio.words.written("Table of Contents").to_string();
         studio.alter(ctx, &BTreeMap::new(), |book| book.set_headings(&self.headings, &title))?;
         studio.say("Table Of Contents generated.");
         Ok(())

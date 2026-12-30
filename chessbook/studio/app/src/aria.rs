@@ -118,11 +118,11 @@ impl Clip {
             ("LABEL_FOR_FOOTNOTE_REFERENCE", "To footnote"),
             ("LABEL_FOR_ENDNOTE_REFERENCE", "To endnote"),
         ] {
-            text = text.replace(mark, of_book.get(english));
+            text = text.replace(mark, of_book.written(english));
         }
         // These are for the user to write over.
         for mark in ["CHAPTER_TITLE_HERE", "HREF_TO_ENDNOTE", "HREF_RETURN_FROM_ENDNOTE"] {
-            text = text.replace(mark, own.get(mark));
+            text = text.replace(mark, own.written(mark));
         }
         // Last, or what the user wrote would be read as marks.
         text.replace("\\1", selected)

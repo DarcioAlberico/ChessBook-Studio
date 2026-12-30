@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily, Theme, ThemePreference};
 use eframe::egui::{FontId, TextStyle, vec2};
+use egui_system_font_provider::SystemFontProvider;
 use serde::{Deserialize, Serialize};
 use studio_book::{KEPT, Kind, kept_letter};
 
@@ -15,7 +16,7 @@ use crate::keys::{self, Chosen, Keys};
 use crate::lang::Words;
 use crate::pages::policy;
 use crate::preview::Dress;
-use crate::{Studio, clipboard, fonts, ini};
+use crate::{Studio, clipboard, fonts, ini, lang};
 
 /// The dictionary of words that a new one is taught to, unless the user says
 /// another.
@@ -230,7 +231,8 @@ impl Preferences {
                 *level = chosen;
             }
         }
-        new.language = value("ui_language").unwrap_or_default();
+        new.language =
+            value("ui_language").and_then(|it| lang::nearest(&it)).unwrap_or_default().into();
         new.book_language = value("default_metadata_lang").unwrap_or_default();
         if value("preserve_entity_names").is_some() {
             new.entities = ini::list(text, "preserve_entity_names");
@@ -306,6 +308,13 @@ impl Studio {
             }
         }
         ctx.set_fonts(fonts);
+        // Chinese and Japanese draw some of the same letters in other ways.
+        if self.lettered != self.preferences.language {
+            self.lettered = self.preferences.language.clone();
+            let locale = self.preferences.locale().replace('_', "-");
+            let system = SystemFontProvider::new().with_locale(Some(&locale));
+            ctx.set_font_providers(vec![Arc::new(system)]);
+        }
         let ratio = interface.size / USUAL_SIZE;
         ctx.all_styles_mut(|style| {
             for (name, usual) in eframe::egui::style::default_text_styles() {
@@ -369,7 +378,7 @@ mod tests {
         let text = "[user_preferences]\noriginal_ui_font=\"Segoe UI,9,-1,5\"\n\
             ui_font=\"Nada Sans,12,-1,5\"\ncode_view_font_family_standard=Courier New\n\
             code_view_font_size=14\npreview_font_family_standard=Arial\npreview_font_size=18\n\
-            default_version=2.0\ndefault_metadata_lang=pt-BR\nui_language=pt_BR\n\
+            default_version=2.0\ndefault_metadata_lang=pt-BR\nui_language=pt-BR\n\
             showfullpath_on=1\nremote_on=1\njavascript_on=0\ncss_epub2_validation_spec=css2\n\
             css_epub3_validation_spec=nada\nclean_on=3\nspell_check_numbers=true\n\
             code_view_highlight_open_close_tags=false\n\

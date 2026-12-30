@@ -125,7 +125,7 @@ impl Dialog for Contents {
     }
 
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
-        let title = studio.words.get("Table of Contents").to_string();
+        let title = studio.words.written("Table of Contents").to_string();
         let entries = nest(&self.outline.rows);
         studio.alter(ctx, &BTreeMap::new(), |book| book.set_contents(&entries, &title))?;
         studio.say("Table Of Contents edited.");

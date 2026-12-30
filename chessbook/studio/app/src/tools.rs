@@ -278,8 +278,8 @@ impl Studio {
             Page::Index => "Index",
             Page::Cover => "Cover",
         };
-        let title = self.words.get(title).to_string();
-        let landmarks = self.words.get("Landmarks").to_string();
+        let title = self.words.written(title).to_string();
+        let landmarks = self.words.written("Landmarks").to_string();
         let titles = Titles { page: &title, landmarks: &landmarks };
         match self.alter(ctx, &BTreeMap::new(), |book| act(book, titles))? {
             Some(path) => {
