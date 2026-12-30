@@ -4,6 +4,7 @@
 use eframe::egui::{Context, Key, MenuBar, Modifiers, Ui};
 use serde::{Deserialize, Serialize};
 
+use crate::templates::PAGE_SHEETS;
 use crate::{CTRL, CTRL_ALT, Command, Entry, Studio, entry, format, plain, show_entries};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +21,7 @@ pub enum Pane {
     Files,
     Page,
     Clips,
+    Contents,
 }
 
 pub const ZOOM: [Entry; 3] = [
@@ -36,11 +38,18 @@ pub const TABS: [Entry; 5] = [
     entry("Previous File", Command::File { is_back: true }, Modifiers::ALT, Key::PageUp),
 ];
 
-pub const PANES: [Entry; 4] = [
+pub const PANES: [Entry; 5] = [
     plain("Focus on BookBrowser", Command::Focus(Pane::Files)),
     plain("Focus on CodeView", Command::Focus(Pane::Source)),
     plain("Focus on Preview", Command::Focus(Pane::Page)),
     plain("Focus on Clips Window", Command::Focus(Pane::Clips)),
+    plain("Focus on Table of Contents", Command::Focus(Pane::Contents)),
+];
+
+/// What is of the page alone.
+pub const PAGE: [Entry; 2] = [
+    plain("Cycle Custom CSS", Command::CyclePageStyle),
+    plain("Inspect Page", Command::InspectPage),
 ];
 
 /// One is the usual size.
@@ -118,6 +127,10 @@ impl Studio {
                 self.clips.is_shown = true;
                 self.clips.takes_keyboard = true;
             }
+            Pane::Contents => {
+                self.toc.is_shown = true;
+                self.toc.takes_keyboard = true;
+            }
         }
         ctx.request_repaint();
     }
@@ -132,6 +145,7 @@ impl Studio {
                 *hidden = !shown;
             }
         }
+        ui.checkbox(&mut self.toc.is_shown, words.get("Table of Contents"));
         ui.checkbox(&mut self.clips.is_shown, words.get("Clips"));
         format::buttons_box(ui, words, &mut self.manner);
         ui.separator();
@@ -140,8 +154,35 @@ impl Studio {
         ui.separator();
         let chosen = show_entries(ui, words, &self.keys, &TABS, |_| has_book).or(chosen);
         ui.separator();
+        let is_there = |command| self.can_do_to_page(command);
+        let chosen = show_entries(ui, words, &self.keys, &PAGE, is_there).or(chosen);
+        ui.separator();
         let is_there = |command| has_book || command == Command::Focus(Pane::Clips);
         show_entries(ui, words, &self.keys, &PANES, is_there).or(chosen)
+    }
+
+    fn can_do_to_page(&self, command: Command) -> bool {
+        let has_page = self.open.as_ref().is_some_and(|open| open.page.is_some());
+        has_page && !self.hidden_page && (command != Command::InspectPage || cfg!(windows))
+    }
+
+    /// Has the page wear the next style sheet of the user, or none after the
+    /// last.
+    pub(crate) fn cycle_page_style(&mut self) {
+        let sheets = self.page_sheets();
+        if sheets.is_empty() {
+            let folder = self.plugins.user.join(PAGE_SHEETS[0]);
+            let said = "Write a style sheet for the page in %1 to have it used here.";
+            self.status = self.words.with(said, &folder.display().to_string());
+            return;
+        }
+        self.page_style = (self.page_style + 1) % (sheets.len() + 1);
+        // It is part of what the page wears.
+        self.preview.worn = None;
+        self.status = match self.page_style {
+            0 => self.words.get("The page has no style of yours.").to_string(),
+            place => self.words.with("Style of the page: %1", sheets[place - 1].0),
+        };
     }
 
     /// The name of the panel of the page, and what makes the page larger or

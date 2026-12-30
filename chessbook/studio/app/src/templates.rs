@@ -7,6 +7,10 @@ use crate::{Studio, ini};
 
 /// Where the design of every new book is, and what it is called there.
 pub const DESIGN: &str = "sigil_empty_epub.ini";
+/// What the user has the page wear over the styles of the book, which is one or
+/// the other.
+pub const PAGE_SHEETS: [&str; 2] = ["custom_preview_style.css", "custom_preview_style_alt.css"];
+
 const SECTION: &str = "bookpaths";
 const PATHS: &str = "empty_epub_bookpaths";
 
@@ -47,6 +51,12 @@ impl Studio {
     /// The page of the cover, with Sigil's words where the image goes.
     pub(crate) fn cover_text(&self, is_epub3: bool) -> Option<String> {
         self.template(&format!("cover-template{}.xhtml", if is_epub3 { 3 } else { 2 }))
+    }
+
+    /// The style sheets there are for the page, with their names.
+    pub(crate) fn page_sheets(&self) -> Vec<(&'static str, String)> {
+        let sheets = PAGE_SHEETS.into_iter();
+        sheets.filter_map(|name| Some((name, self.template(name)?))).collect()
     }
 
     /// How the user has every new book laid out.

@@ -458,7 +458,7 @@ impl Studio {
 }
 
 /// Where a link written in a file leads.
-fn link(from: &str, address: &str) -> Link {
+pub(crate) fn link(from: &str, address: &str) -> Link {
     let (file, mark) = address.split_once('#').unwrap_or((address, ""));
     let mark = path::decode(mark);
     if file.is_empty() {

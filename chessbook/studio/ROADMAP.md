@@ -203,9 +203,22 @@ funcionando e com os seus testes, como as etapas.
 
 ## Limites da parte 10.2
 
-- Do Sigil ainda faltam aqui: *Link Stylesheets*, *Link Javascripts* e *Get Info* do
-  navegador do livro, *Renumber TOC Entries*, *View Image* e o foco no sumário, que não
-  tem um painel. A folha de estilo própria da pré-visualização também não existe.
+- *Vincular folhas de estilo* só mexe nos links das folhas e dos scripts do livro que
+  estão na lista. O Sigil apaga todos os `<link>` do cabeçalho, até os que não são de
+  estilo. Um capítulo que o XML não consegue ler é recusado, e nenhum outro muda.
+- Girar, recortar e redimensionar uma imagem refaz o arquivo a partir do original, uma vez
+  só, por mais que se desfaça e refaça. Um JPEG perde um pouco de qualidade; desfazer tudo
+  devolve o arquivo exato. Dá para desfazer enquanto o livro estiver aberto. Os dados da
+  câmera (EXIF) saem do arquivo alterado, e o perfil de cores fica. Uma imagem animada é
+  recusada, e um desenho (SVG) só pode ser visto.
+  Um WebP é gravado sem perda, e por isso fica maior do que no Sigil. AVIF e JPEG XL, que
+  o Sigil altera, não são lidos aqui.
+- *Renumerar entradas de Sumário* numera os pontos do NCX que já existem, também em um
+  EPUB 3 que tenha um. O Sigil escreve o NCX inteiro de novo, e em EPUB 3 não faz nada.
+- O estilo próprio da página são os arquivos `custom_preview_style.css` e
+  `custom_preview_style_alt.css`, na pasta de preferências do Sigil. O programa não tem
+  uma janela para escrevê-los.
+- *Inspecionar página* só existe no Windows. No macOS usaria o que a Apple não libera.
 - *Imprimir* abre o diálogo de impressão do Windows no lugar da página. A visualização da
   impressão fica nele, e não em um comando à parte.
 - O histórico da área de transferência guarda até 20 textos copiados no editor de código.

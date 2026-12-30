@@ -27,6 +27,8 @@ pub enum Tool {
     SplitAtMarkers,
     Prettify,
     Mend,
+    /// Only the chapter in sight.
+    MendThis(Mending),
     Check,
     Styles,
     UnusedMedia,
@@ -36,6 +38,8 @@ pub enum Tool {
     StandardNames,
     /// Has the ids of the package be made of the names of the files.
     Ids,
+    /// And the points of the NCX in the order they are.
+    Renumber,
     MediaTypes,
     /// Opens the chapter in the program the user has for them.
     Outside,
@@ -97,11 +101,12 @@ pub const INDEXING: [Entry; 4] = [
     plain("Create Index", Command::Tool(Tool::Index)),
 ];
 
-pub const TYPES: [Entry; 4] = [
+pub const TYPES: [Entry; 5] = [
     plain("Restructure Epub to Sigil Norm", Command::Tool(Tool::Restructure)),
     plain("Use Standard File Extensions", Command::Tool(Tool::StandardNames)),
     plain("Rebase OPF Manifest IDs on Current Filenames", Command::Tool(Tool::Ids)),
     plain("Update OPF Manifest Media Types", Command::Tool(Tool::MediaTypes)),
+    plain("Renumber TOC Entries", Command::Tool(Tool::Renumber)),
 ];
 
 pub const REFORMAT: [Entry; 2] = [
@@ -121,7 +126,7 @@ pub const OF_EPUB3: [Entry; 6] = [
 /// Whether a tool can be used now.
 pub fn can(open: &mut Open, tool: Tool) -> bool {
     match tool {
-        Tool::Split | Tool::SplitMarker => is_in_chapter(open),
+        Tool::Split | Tool::SplitMarker | Tool::MendThis(_) => is_in_chapter(open),
         Tool::MarkForIndex | Tool::AddToIndex => {
             is_in_chapter(open) && open.editor().is_some_and(|editor| !editor.cursor().is_empty())
         }
@@ -215,6 +220,10 @@ impl Studio {
                 self.mend(ctx, if is_plain { Mending::Mend } else { Mending::Prettify });
                 Ok(())
             }
+            Tool::MendThis(mending) => {
+                self.mend_this(ctx, mending);
+                Ok(())
+            }
             Tool::Check => {
                 self.check_code();
                 Ok(())
@@ -228,6 +237,10 @@ impl Studio {
             }
             Tool::StandardNames => self.use_standard_names(ctx),
             Tool::Ids => self.rebase_ids(ctx),
+            Tool::Renumber => {
+                let done = self.alter(ctx, &BTreeMap::new(), Book::renumber_contents);
+                done.map(|()| self.say("TOC entries renumbered."))
+            }
             Tool::MediaTypes => self.update_media_types(ctx),
             Tool::Outside => self.open_chapter_outside(ctx),
             Tool::Reformat { is_one_line } => self.reformat_styles(ctx, is_one_line),

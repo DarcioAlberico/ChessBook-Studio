@@ -14,6 +14,7 @@ use crate::characters;
 use crate::chess::{Job, ask, texts};
 use crate::find::Search;
 use crate::lang::Words;
+use crate::picture::drawing_options;
 use crate::saved::{Shelf, named};
 use crate::spelling::language;
 use crate::table::Column;
@@ -274,7 +275,9 @@ fn files(book: &Book) -> Rows {
 
 fn chapters(book: &Book, around: &Around) -> Rows {
     let chapter = |path: String| {
-        let makeup = book.makeup(&path);
+        let linked = book.linked(&path);
+        let shows =
+            |kinds: &[Kind]| count(linked.iter().filter(|(kind, _)| kinds.contains(kind)).count());
         let [words, wrong] = around.words.get(&path).copied().unwrap_or_default();
         let is_well = book.text(&path).is_some_and(|text| check(&text).is_empty());
         let cells = [
@@ -282,10 +285,10 @@ fn chapters(book: &Book, around: &Around) -> Rows {
             size(book, &path),
             count(words),
             count(wrong),
-            count(makeup.images),
-            count(makeup.videos),
-            count(makeup.sounds),
-            count(makeup.sheets),
+            shows(&[Kind::Image, Kind::Drawing]),
+            shows(&[Kind::Video]),
+            shows(&[Kind::Audio]),
+            shows(&[Kind::Style]),
             said(is_well),
         ];
         row(&path, Place::File, cells)
@@ -294,7 +297,7 @@ fn chapters(book: &Book, around: &Around) -> Rows {
 }
 
 /// How big an image is, and whether it has colours.
-type Measure = Option<(u32, u32, &'static str)>;
+pub(crate) type Measure = Option<(u32, u32, &'static str)>;
 
 fn is_grey(picture: &DynamicImage) -> bool {
     use ColorType::{L8, L16, La8, La16};
@@ -302,10 +305,10 @@ fn is_grey(picture: &DynamicImage) -> bool {
         || picture.to_rgb8().pixels().all(|it| it.0[0] == it.0[1] && it.0[1] == it.0[2])
 }
 
-fn measure(book: &Book, path: &str) -> Measure {
+pub(crate) fn measure(book: &Book, path: &str) -> Measure {
     let data = book.bytes(path)?;
     if book.kind(path) == Kind::Drawing {
-        let drawing = resvg::usvg::Tree::from_data(&data, &resvg::usvg::Options::default()).ok()?;
+        let drawing = resvg::usvg::Tree::from_data(&data, &drawing_options(book, path)).ok()?;
         let size = drawing.size().to_int_size();
         return Some((size.width(), size.height(), ""));
     }

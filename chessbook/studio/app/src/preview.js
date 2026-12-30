@@ -10,7 +10,9 @@
 
     const style = new CSSStyleSheet();
     style.replaceSync($STYLE);
-    document.adoptedStyleSheets = [style];
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync($SHEET);
+    document.adoptedStyleSheets = [style, sheet];
 
     addEventListener('keydown', event => {
         if (!event.isTrusted || event.getModifierState('AltGraph')) return;

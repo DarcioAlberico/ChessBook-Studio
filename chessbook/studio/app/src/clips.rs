@@ -53,6 +53,12 @@ impl Studio {
     }
 }
 
+/// Every clip, in a menu that has little room.
+pub fn entries(ui: &mut Ui, rows: &Rows) -> Option<usize> {
+    let area = ScrollArea::vertical().max_height(320.0);
+    area.show(ui, |ui| branch(ui, rows, 0..rows.len())).inner
+}
+
 fn clip(ui: &mut Ui, rows: &Rows, at: usize) -> Option<usize> {
     let item = &rows[at].item;
     let row = ui.add(Button::new(&item.name).frame_when_inactive(false));
