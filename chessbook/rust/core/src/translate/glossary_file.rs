@@ -24,6 +24,9 @@ use crate::json::{self, Value, json};
 const RULES_NAMES: [&str; 3] = ["substituicoes", "substituições", "rules"];
 const SCOPE_NAMES: [&str; 4] = ["escopo", "escopo_padrao", "scope", "default_scope"];
 
+/// The file a first run writes, for the user to edit.
+pub const TEMPLATE: &str = include_str!("glossary_template.txt");
+
 /// How deep brackets may nest, which is also Python's limit.
 const MAX_DEPTH: usize = 200;
 
@@ -477,6 +480,15 @@ fn number(digits: &str, negative: bool) -> Option<Literal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_file_a_first_run_writes_can_be_read() {
+        let rules = parse(TEMPLATE, "").unwrap();
+        assert_eq!(
+            rules.iter().map(|rule| rule.pattern.as_str()).collect::<Vec<_>>(),
+            ["(D)", "×"]
+        );
+    }
 
     fn patterns(text: &str) -> Vec<String> {
         parse(text, "").unwrap().into_iter().map(|rule| rule.pattern).collect()

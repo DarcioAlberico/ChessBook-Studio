@@ -1,6 +1,6 @@
 [package]
 name = "sigil-chess-io"
-description = "The network, the translation memory and the EPUB file, for the plugins"
+description = "The network, the translation memory and the EPUB file"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,3 +12,7 @@ serde_json = "1.0.157"
 sigil-chess = { path = "../core" }
 ureq = { version = "3.6.0", default-features = false, features = ["platform-verifier", "rustls"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
+
+# To ask the registry which proxy the user has.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Registry"] }

@@ -18,8 +18,10 @@ mod pane;
 mod read;
 mod read_all;
 mod settings;
+mod translate;
+mod translator;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{Context, Key, Ui};
 use serde::{Deserialize, Serialize};
@@ -45,6 +47,7 @@ pub enum Act {
     ExportPgn,
     Rebuild,
     Translate,
+    TranslateGames,
     ExportPage,
     ExportFolder,
     ExportPdf,
@@ -68,12 +71,13 @@ const DIAGRAMS: [Entry; 5] = [
     plain("Read Diagram from Image...", Command::Chess(Act::ReadDiagram)),
     plain("Read All Diagrams in Book...", Command::Chess(Act::ReadAll)),
 ];
-const GAMES: [Entry; 5] = [
+const GAMES: [Entry; 6] = [
     plain("Import PGN...", Command::Chess(Act::Import)),
     plain("Export PGN...", Command::Chess(Act::ExportPgn)),
     plain("Book Style...", Command::Chess(Act::Style)),
     plain("Rebuild Book from PGN", Command::Chess(Act::Rebuild)),
     plain("Translate Book...", Command::Chess(Act::Translate)),
+    plain("Translate PGN...", Command::Chess(Act::TranslateGames)),
 ];
 const EXPORTS: [Entry; 3] = [
     plain("Single HTML File...", Command::Chess(Act::ExportPage)),
@@ -103,6 +107,10 @@ pub struct Chess {
     /// How the next diagram is drawn.
     pub diagram: RenderOptions,
     pub is_shown: bool,
+    /// Where what the translations share is.
+    pub home: translator::Home,
+    /// What the last translation was asked to be.
+    pub wishes: translate::Wishes,
     /// Where the last sample of a design is, for the browser to read it.
     sample: Option<Scratch>,
     /// The file being edited when the pane was last thought of.
@@ -116,6 +124,7 @@ pub struct Kept {
     engine: engine::Settings,
     is_shown: bool,
     is_flipped: bool,
+    wishes: translate::Wishes,
 }
 
 impl Chess {
@@ -124,12 +133,19 @@ impl Chess {
             engine: self.engine.clone(),
             is_shown: self.is_shown,
             is_flipped: self.pane.board.is_flipped,
+            wishes: self.wishes.clone(),
         }
     }
 
     pub fn restore(&mut self, kept: Kept) {
         (self.engine, self.is_shown) = (kept.engine, kept.is_shown);
+        self.wishes = kept.wishes;
         self.pane.board.is_flipped = kept.is_flipped;
+    }
+
+    /// Has the translations keep their files somewhere else.
+    pub fn set_home(&mut self, folder: &Path) {
+        self.home = translator::Home(folder.to_path_buf());
     }
 
     /// Shows the pane when the user goes to a file of games, which is for it.
@@ -171,6 +187,7 @@ impl Studio {
             }
             Act::CopyFen
             | Act::Import
+            | Act::TranslateGames
             | Act::Fonts
             | Act::Engine
             | Act::ReadDiagram
@@ -224,7 +241,8 @@ impl Studio {
             }
             Act::ExportPgn => self.export_pgn(),
             Act::Rebuild => self.rebuild_book(false),
-            Act::Translate => self.run_named(ctx, crate::dialogs::TRANSLATOR),
+            Act::Translate => self.translate_book(ctx),
+            Act::TranslateGames => self.translate_games(ctx),
             Act::Style => self.rebuild_book(true),
             Act::ExportPage => self.export_page(),
             Act::ExportFolder => self.export_folder(),

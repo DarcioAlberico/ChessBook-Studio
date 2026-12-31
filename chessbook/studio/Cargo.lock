@@ -4211,6 +4211,7 @@ dependencies = [
  "serde_json",
  "sigil-chess",
  "ureq",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

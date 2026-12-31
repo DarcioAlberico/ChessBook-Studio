@@ -459,35 +459,8 @@ class TranslationMemory(MutableMapping):
         self._native.close()
 
 
-GLOSSARY_TEMPLATE = """# -*- coding: utf-8 -*-
-# Glossário dos tradutores do ChessBook Studio (TranslateBook e TranslatePGN).
-#
-# Cada regra é uma tupla de 2 a 5 campos: (padrão, substituição, tipo,
-# prioridade, escopo). Só escreva os campos que precisar.
-#
-#   tipo:       'cleanup'    aplicada ao ORIGINAL antes de enviar ao serviço
-#               'automatic'  aplicada à TRADUÇÃO ao voltar, sem revisão
-#               'suggestion' nunca aplicada; vira aviso no relatório de QA
-#                            quando o padrão ainda aparece na tradução
-#   prioridade: inteiro, maior roda antes (padrão 0); entre iguais, o padrão
-#               mais longo roda antes
-#   escopo:     idioma de destino ('pt'), par ('en>pt') ou '*' para todos
-#
-# Um padrão todo em minúsculas casa sem distinguir maiúsculas; qualquer
-# maiúscula torna a regra sensível a caixa. '@casa@' no padrão vale pelas 64
-# casas do tabuleiro. O texto substituído por uma regra fica congelado para as
-# seguintes, então a ordem em que você escreve as regras não muda o resultado.
-#
-# O programa já vem com terminologia de xadrez (inglês -> pt, es, fr, de, it,
-# ru) como sugestão; uma regra sua com o mesmo padrão e escopo substitui a dele.
-
-escopo = 'pt'
-
-substituicoes = [
-    ('(D)', '', 'cleanup', 0, '*'),
-    ('×', 'x', 'automatic', 0, '*'),
-]
-"""
+#: The file a first run writes, for the user to edit.
+GLOSSARY_TEMPLATE: str = call("translate.glossary_template")
 
 
 def load_glossary(log: Callable[[str], object] = print) -> list[Rule]:

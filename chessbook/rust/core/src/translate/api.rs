@@ -37,6 +37,7 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value, Error>> {
     Some(Ok(match function {
         // -- glossary
         "seed_rules" => glossary::seed_rules().map(|rule| rule.to_value()).collect(),
+        "glossary_template" => json!(glossary_file::TEMPLATE),
         "parse_glossary" => {
             let rules = glossary_file::parse(&text(), &args.text("default_scope"));
             return Some(rules.map(|rules| values(&rules)));

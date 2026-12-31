@@ -423,6 +423,7 @@ impl Studio {
         self.checkpoints = checkpoints::folder(folder);
         self.plugins = Plugins::new(folder);
         self.automation = Automation::new(folder);
+        self.chess.set_home(folder);
     }
 
     pub(crate) fn spell(&mut self, ctx: &Context, act: Act) {

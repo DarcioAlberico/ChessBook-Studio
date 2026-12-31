@@ -138,8 +138,8 @@ impl Runner {
     }
 }
 
-/// The one that translates the book, which the menu of chess has too.
-pub const TRANSLATOR: &str = "TranslateBook";
+/// The one that translates the book, for the lists of the automation.
+const TRANSLATOR: &str = "TranslateBook";
 
 impl Dialog for Runner {
     fn title(&self) -> &'static str {

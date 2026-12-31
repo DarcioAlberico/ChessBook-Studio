@@ -14,10 +14,10 @@ const TWO: &str = "[Event \"Copa\"]\n[White \"Ana\"]\n[Black \"Bia\"]\n[Result \
                    1. d4 d5 *\n";
 
 /// A file that goes away with the test.
-struct Scrap(PathBuf);
+pub struct Scrap(pub PathBuf);
 
 impl Scrap {
-    fn new(name: &str, data: &[u8]) -> Scrap {
+    pub fn new(name: &str, data: &[u8]) -> Scrap {
         let path = std::env::temp_dir().join(format!("studio-{}-{name}", std::process::id()));
         std::fs::write(&path, data).unwrap();
         Scrap(path)
@@ -62,12 +62,12 @@ pub fn has(window: &Window, label: &str) -> bool {
 }
 
 /// Clicks a button after which the window may not come to rest.
-fn tap(window: &mut Window, label: &str) {
+pub fn tap(window: &mut Window, label: &str) {
     window.get_all_by_role_and_label(Role::Button, label).last().unwrap().click();
     settle(window);
 }
 
-fn chess(window: &mut Window, label: &str) {
+pub fn chess(window: &mut Window, label: &str) {
     window.get_by_role_and_label(Role::Button, "Chess").click();
     settle(window);
     window.get_by_label_contains(label).click();

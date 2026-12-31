@@ -52,7 +52,7 @@ pub use insert::Insert;
 pub use layout::EmptyBook;
 pub use meaning::Meaning;
 pub use metadata::Metadata;
-pub use plugins::{Plugins, Runner, TRANSLATOR};
+pub use plugins::{Plugins, Runner};
 pub use preferences::Preferences;
 pub use rename::Rename;
 pub use replacements::Replacements;

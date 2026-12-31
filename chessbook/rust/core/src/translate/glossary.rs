@@ -200,6 +200,14 @@ pub fn seeds_kept(user: &[Rule], seed: &[Rule]) -> Vec<usize> {
     (0..seed.len()).filter(|&index| !overridden(&seed[index])).collect()
 }
 
+/// The user's rules, and the seeds they leave room for.
+pub fn with_seeds(mut user: Vec<Rule>) -> Vec<Rule> {
+    let seed: Vec<Rule> = seed_rules().collect();
+    let kept = seeds_kept(&user, &seed);
+    user.extend(kept.into_iter().map(|index| seed[index].clone()));
+    user
+}
+
 /// The rules of one kind that apply to a language pair, expanded.
 pub fn rules_for(
     rules: impl IntoIterator<Item = Rule>,

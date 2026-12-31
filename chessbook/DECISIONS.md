@@ -115,6 +115,9 @@ e uma nota no changelog.
 - **O que fica em Python:** as janelas dos plugins; a pasta de dados e os seus
   arquivos de texto (`translator.json`, `glossary.txt`, relatório de QA); e a
   pergunta sobre qual proxy usar, porque o Python sabe onde cada sistema o guarda.
+- **Desde a etapa 11 da interface (2026-12-31):** o programa também usa este
+  módulo, para traduzir sem plugin. Os arquivos da pasta de dados são os mesmos
+  dos plugins, e o proxy vem de `io/src/proxy.rs`, que segue as regras do Python.
 - **Compatibilidade:** os nomes públicos de `translation_service` e `write_epub`
   são os mesmos, e a memória já existente continua valendo. Uma falha do banco
   chega como `OSError`, não mais como `sqlite3.Error`. O texto de uma falha de

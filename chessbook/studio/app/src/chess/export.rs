@@ -78,7 +78,7 @@ pub fn page_of(book: &Book) -> String {
 }
 
 /// Writes a file whole or not at all.
-fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".part");
     let part = path.with_file_name(name);

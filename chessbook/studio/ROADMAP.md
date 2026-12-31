@@ -67,8 +67,8 @@ onde são os nomes da terceira coluna, é
 
 ## Limites da etapa 5
 
-- Traduzir o livro, e recuperar as partidas de um livro traduzido, dependem dos
-  plugins `TranslateBook` e `BuildBook`.
+- Recuperar as partidas de um livro traduzido por outro programa depende do plugin
+  `BuildBook`.
 - Remontar o livro muda os capítulos das partidas e não pode ser desfeito. O sumário
   do livro não é gerado de novo: isso é um comando à parte, em *Ferramentas*.
 - Depois de trocar imagens por diagramas, as originais ficam no livro. *Excluir arquivos
@@ -176,6 +176,12 @@ funcionando e com os seus testes, como as etapas.
 | 10.4 Instalador | O lançador das extensões e o Python junto do programa, sem precisar do Sigil; instalador para Windows | feita |
 | 10.5 macOS e Linux | A página do capítulo no Linux; o programa testado e empacotado nos dois | feita |
 | 10.6 O C++ sai | PDF do livro, página de exemplo do estilo e diagnóstico, que ainda faltavam; o C++ sai do projeto | feita |
+
+A etapa 11 traz para o programa a tradução, o último comando de xadrez que era um plugin:
+
+| Etapa | O que entra | Situação |
+|---|---|---|
+| 11. Tradução | *Traduzir livro* e *Traduzir PGN* sem Python, com a mesma memória, o mesmo glossário e as mesmas chaves dos plugins | feita |
 
 ## Limites da parte 10.1
 
@@ -290,3 +296,16 @@ funcionando e com os seus testes, como as etapas.
 - O diagnóstico é do Python dos plugins. As janelas de xadrez não dependem dele.
 - *Converter Notação da Seleção* e *Regerar Todos os Diagramas* não existem: o primeiro só
   mostrava um aviso, e o segundo era o mesmo que reconstruir o livro.
+
+## Limites da etapa 11
+
+- Se o serviço para de responder no meio, o livro não muda. O que já foi traduzido fica na
+  memória e não é pedido de novo.
+- As chaves do DeepL e do Google Cloud, e o glossário, são editados nos arquivos
+  `translator.json` e `glossary.txt`. *Chaves e glossário* abre a pasta deles.
+- O motivo de uma falha e o relatório de conferência vêm do núcleo e estão em português em
+  qualquer idioma da interface. O que não pôde ser lido de um PGN é explicado em inglês.
+- Um proxy definido por um arquivo de configuração automática (PAC) não é usado.
+- Os testes usam um Ollama de mentira na própria máquina. A tradução com os serviços de
+  verdade não foi testada por esta janela.
+- O plugin `TranslateBook` continua instalado, para as listas de automação.

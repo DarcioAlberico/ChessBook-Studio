@@ -19,7 +19,8 @@ que o resto faz diferente do Sigil está no [roteiro](studio/ROADMAP.md).
 | **Importar PGN…** | O assistente de importação. Também acionado por **Arquivo > Abrir** num `.pgn`. |
 | **Exportar PGN…** | Grava as partidas que o livro carrega. Não remonta a partir dos capítulos — isso perderia todo cabeçalho que o layout não imprime. |
 | **Reconstruir Livro a partir do PGN** | Refaz capítulos, diagramas e índices, reaproveitando as partidas que não mudaram. |
-| **Traduzir Livro…** | Traduz a prosa do livro aberto (parágrafos, títulos, sumário, comentários) e deixa o resultado no próprio livro; lances, cabeçalhos, diagramas e marcação ficam como estão. É o plugin `TranslateBook`, na posição em que as outras operações do livro estão — ver [Plugins](#plugins). |
+| **Traduzir Livro…** | Traduz a prosa do livro aberto (parágrafos, títulos, sumário, comentários) e deixa o resultado no próprio livro; lances, cabeçalhos, diagramas e marcação ficam como estão. Ver [Traduzir o livro aberto](#traduzir-o-livro-aberto). |
+| **Traduzir PGN…** | Traduz os comentários das partidas de um arquivo e grava outro. Não precisa de livro aberto. |
 | **Salvar Livro Como ▸ Arquivo HTML único** | Um arquivo só, autocontido: estilos embutidos, diagramas embutidos, nada a buscar. |
 | **Salvar Livro Como ▸ Pasta de HTML** | A árvore sem o empacotamento EPUB, com `index.html` na porta. |
 | **Salvar Livro Como ▸ PDF…** | Abre o diálogo de impressão com o livro inteiro; escolha nele salvar como PDF. |
@@ -286,12 +287,13 @@ chega de outro lugar:
 
 ### Traduzir o livro aberto
 
-`TranslateBook` traduz o EPUB que está aberto, arquivo por arquivo,
-e deixa o resultado no próprio livro — salve-o se gostar do que viu. Ele pede
-o idioma de origem (sugere o `dc:language` do livro), o de destino e, quando
-os dois têm notação conhecida, se deve **converter as letras das peças na
-prosa** (`Кf3` → `Cf3` num livro russo). Se houver arquivos selecionados no
-navegador do livro, oferece traduzir só esses.
+**Xadrez > Traduzir Livro…** traduz o EPUB que está aberto, arquivo por arquivo,
+e deixa o resultado no próprio livro — salve-o se gostar do que viu. A janela pede
+o idioma de origem (sugere o do alfabeto do livro, ou o `dc:language`), o de
+destino, o serviço e, quando os dois idiomas têm notação conhecida, se deve
+**converter as letras das peças na prosa** (`Кf3` → `Cf3` num livro russo). Se
+houver capítulos selecionados no navegador do livro, oferece traduzir só esses. **Cancelar** no meio deixa o livro como estava, e cada capítulo traduzido
+pode ser desfeito. O plugin `TranslateBook` faz o mesmo em listas de automação.
 
 O que ele traduz: parágrafos, títulos, itens de lista, células de tabela, o
 `<title>` de cada arquivo, a navegação (sumário) e os comentários *run-in*
@@ -304,7 +306,7 @@ local), os lances marcados pelo construtor (`cb-move`, `cb-movenum`,
 oculto e todos os atributos. Um bloco só de lances nem é enviado. O idioma
 dos lances marcados é escolhido ao construir o livro, não aqui.
 
-Como o `TranslatePGN`, ele usa lotes, o glossário, a memória de tradução e
+Como **Traduzir PGN…**, ele usa lotes, o glossário, a memória de tradução e
 grava um relatório de QA em `%APPDATA%\ChessBook Studio\reports\`. Um bloco
 cuja resposta volte com uma sentinela a menos, a mais ou com as tags fora de
 ordem fica no idioma original e entra no relatório; nada quebra a marcação.
@@ -315,8 +317,9 @@ traduzidos.
 
 ### Traduzir os comentários de um PGN
 
-`TranslatePGN` pede o PGN, o idioma de origem e o de destino, e grava um PGN
-novo ao lado (`livro_pt.pgn`) mais um relatório (`livro_pt.qa.txt`). Serve
+**Xadrez > Traduzir PGN…** pede o PGN, o idioma de origem e o de destino, e grava
+um PGN novo (sugere `livro_pt.pgn`, ao lado) mais um relatório
+(`livro_pt.qa.txt`). O plugin `TranslatePGN` faz o mesmo. Serve
 para traduzir **antes** de construir o livro. Não exige chave nem pacote
 extra: usa o endpoint público do Google Translate.
 

@@ -664,6 +664,104 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
         "The folder of each file stays, and the extension is part of the name.",
         "A pasta de cada arquivo continua a mesma, e a extensão faz parte do nome.",
     ),
+    ("Ollama, on this computer (%1)", "Ollama, neste computador (%1)"),
+    ("DeepL, with your key", "DeepL, com a sua chave"),
+    ("Google Cloud Translation, with your key", "Google Cloud Translation, com a sua chave"),
+    ("Google Translate, free and without a key", "Google Tradutor, grátis e sem chave"),
+    ("Let the service guess", "Deixar o serviço adivinhar"),
+    ("Preparing the translation...", "Preparando a tradução..."),
+    (
+        "The service asked to wait. It is asked again in %1 s.",
+        "O serviço pediu para esperar. Novo pedido em %1 s.",
+    ),
+    (
+        "The service did not answer (%2). It is asked again in %1 s.",
+        "O serviço não respondeu (%2). Novo pedido em %1 s.",
+    ),
+    (
+        "Cancel changes nothing. What was translated until then is kept, and is not asked for again the next time.",
+        "Cancelar não muda nada. O que já foi traduzido fica guardado e não é pedido de novo na próxima vez.",
+    ),
+    (
+        "Translates the prose of the book. The moves, the diagrams, the names of the players and the code stay as they are.",
+        "Traduz o texto do livro. Os lances, os diagramas, os nomes dos jogadores e o código ficam como estão.",
+    ),
+    (
+        "The book says its language is %1, but it is written in the letters of %2.",
+        "O livro diz que está em %1, mas está escrito com as letras de %2.",
+    ),
+    ("Only the selected chapters (%1)", "Só os capítulos selecionados (%1)"),
+    (
+        "Translates the comments of the games into another file. The moves stay as they are, in English notation.",
+        "Traduz os comentários das partidas em outro arquivo. Os lances ficam como estão, em notação inglesa.",
+    ),
+    ("Games: %1", "Partidas: %1"),
+    (
+        "%1 part(s) of the file could not be read, and will not be in the translated one. The first: %2",
+        "%1 parte(s) do arquivo não puderam ser lidas e não estarão no traduzido. A primeira: %2",
+    ),
+    ("Translate from:", "Traduzir de:"),
+    ("Translate into:", "Traduzir para:"),
+    ("Service:", "Serviço:"),
+    (
+        "In a short text, such as a comment, the service often guesses wrong.",
+        "Em textos curtos, como um comentário, o serviço erra bastante ao adivinhar.",
+    ),
+    (
+        "Change the letters of the pieces in the prose (%1 to %2)",
+        "Trocar as letras das peças no texto (%1 por %2)",
+    ),
+    (
+        "The moves of the games do not change here: their letters are chosen in Book Style.",
+        "Os lances das partidas não mudam aqui: as letras deles são escolhidas em Estilo do livro.",
+    ),
+    (
+        "The text is sent to this service over the internet.",
+        "O texto é enviado a este serviço pela internet.",
+    ),
+    (
+        "The settings of the services could not be read: %1",
+        "Não foi possível ler os ajustes dos serviços: %1",
+    ),
+    ("Keys and glossary", "Chaves e glossário"),
+    (
+        "Opens the folder of translator.json, which has the keys of the services, and of glossary.txt, which has your own words for the translation.",
+        "Abre a pasta de translator.json, que tem as chaves dos serviços, e de glossary.txt, que tem as suas palavras para a tradução.",
+    ),
+    (
+        "Different texts: %1. Translated now: %2, from memory: %3, left as they were: %4, to be checked: %5.",
+        "Textos diferentes: %1. Traduzidos agora: %2, da memória: %3, deixados como estavam: %4, para conferir: %5.",
+    ),
+    (
+        "Not in the letters of the language they are translated from, and left as they were: %1.",
+        "Sem as letras do idioma de origem, e deixados como estavam: %1.",
+    ),
+    ("The service stopped answering: %1", "O serviço parou de responder: %1"),
+    ("The most common reason: %1", "O motivo mais comum: %1"),
+    ("These settings could not be read: %1", "Não foi possível ler estes ajustes: %1"),
+    ("What to check is in %1.", "O que conferir está em %1."),
+    ("There is no prose to translate.", "Não há texto para traduzir."),
+    (
+        "The service stopped answering, and the book was not changed: %1\nWhat was translated is kept, and is not asked for again the next time.",
+        "O serviço parou de responder, e o livro não foi alterado: %1\nO que foi traduzido fica guardado e não é pedido de novo na próxima vez.",
+    ),
+    (
+        "Nothing was saved. What was translated is kept: translate again to choose where to save it.",
+        "Nada foi salvo. O que foi traduzido fica guardado: traduza de novo para escolher onde salvar.",
+    ),
+    ("Translated games saved to %1.", "Partidas traduzidas salvas em %1."),
+    ("Translate Book", "Traduzir livro"),
+    ("Translate PGN", "Traduzir PGN"),
+    ("Translate PGN...", "Traduzir PGN..."),
+    ("Translate", "Traduzir"),
+    ("Could not translate: %1", "Não foi possível traduzir: %1"),
+    ("Choose two different languages.", "Escolha dois idiomas diferentes."),
+    (
+        "Book translated in memory. Save it to keep the translation.",
+        "Livro traduzido na memória. Salve para manter a tradução.",
+    ),
+    ("Brazilian Portuguese", "Português do Brasil"),
+    ("European Portuguese", "Português de Portugal"),
 ];
 
 /// What is as good as a text of Sigil that says it a little differently.

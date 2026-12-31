@@ -102,7 +102,11 @@
 - Menu *Extensões*: os plugins do Sigil rodam no programa novo, com o texto do que fazem
   aparecendo na hora e um botão para parar. Dá para adicionar, remover e pôr até dez
   deles em botões.
-- *Traduzir livro...*, no menu *Xadrez*, com o plugin `TranslateBook`.
+- *Traduzir livro...*, no menu *Xadrez*, em uma janela do programa, sem plugin nem
+  Python: idiomas, serviço, só os capítulos selecionados e troca das letras das peças.
+  Dá para cancelar no meio sem mudar o livro e desfazer em cada capítulo. A memória de
+  tradução, o glossário e as chaves são os que você já tem.
+- *Traduzir PGN...*, no mesmo menu, traduz os comentários das partidas em outro arquivo.
 - Menu *Automação*: listas de ferramentas, plugins e buscas salvas que rodam uma depois
   da outra, com um registro no fim. São as mesmas listas do Sigil.
 - Funções em Python como substituição em *Localizar e substituir*, com um editor delas.

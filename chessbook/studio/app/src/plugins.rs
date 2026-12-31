@@ -330,18 +330,6 @@ impl Studio {
         Ok(())
     }
 
-    /// Runs the plugin with this name, and says something once it is done.
-    pub(crate) fn run_named(&mut self, ctx: &Context, name: &str) {
-        let place = self.plugins.place(name);
-        let done = match place.map(|place| self.plugins.found()[place].clone()) {
-            Some(plugin) => self.run_plugin(ctx, &plugin, None),
-            None => Err(self.words.with("The %1 plugin is not installed.", name)),
-        };
-        if let Err(reason) = done {
-            self.question = Some(Question::Notice(reason));
-        }
-    }
-
     /// A new book, laid out like this or else as the user has every one.
     pub(crate) fn blank(&self, is_epub3: bool, layout: Option<&Layout>) -> Book {
         let design = self.design();

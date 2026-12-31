@@ -6,8 +6,10 @@ mod correction;
 mod formatting;
 mod history;
 mod inspection;
+mod ollama;
 mod plugins;
 mod preferences;
+mod translation;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

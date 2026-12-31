@@ -112,7 +112,7 @@ fn sample(profile: &str) -> Sample {
 }
 
 /// Shows a folder in the program of the system for them.
-fn open_folder(folder: &Path) -> std::io::Result<()> {
+pub fn open_folder(folder: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
     let program = if cfg!(windows) {
         "explorer"

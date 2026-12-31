@@ -19,6 +19,7 @@ resvg = { version = "0.50.0", default-features = false, features = ["raster-imag
 rfd = "0.18.0"
 serde = { version = "1.0.228", features = ["derive"] }
 sigil-chess = { path = "../../rust/core" }
+sigil-chess-io = { path = "../../rust/io" }
 studio-book = { path = "../book" }
 sys-locale = "0.3.2"
 unicode-segmentation = "1.12.0"
@@ -55,7 +56,6 @@ winresource = "0.1.34"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.0", features = ["eframe"] }
-sigil-chess-io = { path = "../../rust/io" }
 
 # It opens a window, which on a Mac only the first thread can.
 [[test]]
