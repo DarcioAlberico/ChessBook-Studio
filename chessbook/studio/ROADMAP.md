@@ -67,8 +67,6 @@ onde são os nomes da terceira coluna, é
 
 ## Limites da etapa 5
 
-- Recuperar as partidas de um livro traduzido por outro programa depende do plugin
-  `BuildBook`.
 - Remontar o livro muda os capítulos das partidas e não pode ser desfeito. O sumário
   do livro não é gerado de novo: isso é um comando à parte, em *Ferramentas*.
 - Depois de trocar imagens por diagramas, as originais ficam no livro. *Excluir arquivos
@@ -189,6 +187,12 @@ plugins carrega ([D-010](../DECISIONS.md)):
 | Etapa | O que entra | Situação |
 |---|---|---|
 | 12. Bibliotecas do lançador | `sigilgumbo`, que lê as páginas, e `hunspell`, que confere palavras, em Rust e com os mesmos nomes e funções; o C e o C++ saem | feita |
+
+A etapa 13 traz para o programa o que só os plugins de xadrez em Python faziam:
+
+| Etapa | O que entra | Situação |
+|---|---|---|
+| 13. Xadrez sem plugins | *Pôr diagramas nas marcas* `[[FEN: ...]]`; traduzir o livro numa lista de automação; recuperar um livro traduzido que perdeu as partidas; o instalador não leva mais plugins | feita |
 
 ## Limites da parte 10.1
 
@@ -315,7 +319,7 @@ plugins carrega ([D-010](../DECISIONS.md)):
 - Um proxy definido por um arquivo de configuração automática (PAC) não é usado.
 - Os testes usam um Ollama de mentira na própria máquina. A tradução com os serviços de
   verdade não foi testada por esta janela.
-- O plugin `TranslateBook` continua instalado, para as listas de automação.
+- Numa lista de automação, a tradução dependia do plugin `TranslateBook` até a etapa 13.
 
 ## Limites da etapa 12
 
@@ -332,3 +336,16 @@ plugins carrega ([D-010](../DECISIONS.md)):
   alemão: foi a mesma em 52 de 80 palavras.
 - Alguns dicionários de fora, com regras raras para palavras compostas, podem dar respostas
   diferentes das do Hunspell.
+
+## Limites da etapa 13
+
+- Traduzir numa lista não pergunta nada. O passo diz os idiomas e, se quiser, o serviço. Se
+  o serviço não pode ser usado, a lista para: o texto nunca vai para outro.
+- Uma lista que chama `BuildBook`, `InsertDiagram`, `TranslateBook` ou `ValidateChess` faz o
+  passo do programa quando o plugin não está instalado. Se está, roda o plugin.
+- Os diagramas recuperados de um livro traduzido são desenhos, com o tamanho e o estilo dos
+  outros. O plugin usava a fonte Chess Merida, que o leitor precisava ter.
+- Um livro sem partidas não pergunta mais por um PGN ao ser remontado. *Importar PGN* faz um
+  livro novo dele.
+- O que uma lista fez num capítulo pode ser desfeito nele. Os desenhos que entraram no livro
+  ficam.

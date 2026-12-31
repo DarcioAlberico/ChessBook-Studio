@@ -106,9 +106,14 @@
   Python: idiomas, serviço, só os capítulos selecionados e troca das letras das peças.
   Dá para cancelar no meio sem mudar o livro e desfazer em cada capítulo. A memória de
   tradução, o glossário e as chaves são os que você já tem.
+- *Pôr Diagramas nas Marcas [[FEN: ...]]*, no menu *Xadrez*: cada marca que você escreveu
+  no texto vira um diagrama. Um livro traduzido que voltou sem o PGN é recuperado por
+  *Reconstruir Livro a partir do PGN*. Antes, os dois precisavam de um plugin.
 - *Traduzir PGN...*, no mesmo menu, traduz os comentários das partidas em outro arquivo.
 - Menu *Automação*: listas de ferramentas, plugins e buscas salvas que rodam uma depois
-  da outra, com um registro no fim. São as mesmas listas do Sigil.
+  da outra, com um registro no fim. São as mesmas listas do Sigil. Os passos novos
+  `ChessInsertDiagrams` e `ChessTranslateBook` põem os diagramas e traduzem o livro sem
+  plugin, e o instalador não traz mais o `TranslateBook`.
 - Funções em Python como substituição em *Localizar e substituir*, com um editor delas.
 - Reformatar as folhas de estilo, em várias linhas ou uma linha por regra.
 - Reestruturar o livro no padrão do Sigil e usar as extensões padrão de arquivo, com os

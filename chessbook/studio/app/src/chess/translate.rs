@@ -12,11 +12,12 @@ use sigil_chess::core::san::PIECE_LETTERS;
 use sigil_chess::translate::language::{declare, from_script};
 use sigil_chess::translate::notation::convert_notation;
 use sigil_chess::translate::service::{LANGUAGE_NAMES, language_name};
-use studio_book::{Book, Kind};
+use studio_book::Book;
 
 use super::core::{Job, News};
 use super::export::write_whole;
 use super::fonts::open_folder;
+use super::marks::Chapters;
 use super::settings::{check, choose, row};
 use super::translator::{
     AUTO, Home, Offer, Order, Product, Provider, Told, Translated, Work, losses, main_language,
@@ -73,6 +74,16 @@ pub struct Translate {
     done: (usize, usize),
     waits: Option<(f64, String)>,
     opens: bool,
+    /// How far it is, when a list of the automation has it done and there is
+    /// nobody to ask.
+    alone: Option<Alone>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Alone {
+    Waits,
+    Begun,
+    Over,
 }
 
 /// A language as the user reads it.
@@ -119,6 +130,7 @@ impl Translate {
             done: (0, 0),
             waits: None,
             opens: false,
+            alone: None,
         }
     }
 
@@ -316,8 +328,19 @@ fn write_report(words: &Words, path: &Path, text: &str) -> String {
 
 impl Translate {
     fn finish(&self, studio: &mut Studio, ctx: &Context, done: Translated) -> Result<(), String> {
+        let is_alone = self.alone.is_some();
         if done.report.total == 0 {
-            return Err(studio.words.get("There is no prose to translate.").into());
+            let said = "There is no prose to translate.";
+            studio.say(said);
+            return if is_alone { Ok(()) } else { Err(studio.words.get(said).into()) };
+        }
+        // A list is not to go on as if it were in the other language.
+        if is_alone
+            && done.stopped.is_none()
+            && done.report.translated + done.report.cached == 0
+            && let Some((_, reason)) = done.report.failures.first()
+        {
+            return Err(studio.words.with("Could not translate: %1", reason));
         }
         let target = &self.wishes.target;
         match (&done.product, &self.subject) {
@@ -346,8 +369,13 @@ impl Translate {
                 });
                 let count = studio.words.with("Chapters changed: %1", &changed.len().to_string());
                 let text = account(&studio.words, &done, &report);
-                studio.question =
-                    Some(Question::Notice(format!("{}\n\n{count}\n\n{text}", studio.status)));
+                let text = format!("{}\n\n{count}\n\n{text}", studio.status);
+                if is_alone {
+                    // The log has it.
+                    studio.status = text.replace("\n\n", "\n");
+                } else {
+                    studio.question = Some(Question::Notice(text));
+                }
             }
             (Product::Games(text), Subject::Games { path, .. }) => {
                 // A copy with nothing translated in it is no use.
@@ -380,18 +408,22 @@ impl Translate {
     }
 
     /// Takes what was being found out beside the window.
-    fn learn(&mut self) {
+    fn learn(&mut self, words: &Words) -> Result<(), String> {
         if let Some(job) = &self.asking {
             match job.news() {
                 News::Waiting => {}
                 News::Some(offer) => {
+                    self.asking = None;
                     let has = |id: &str| offer.providers.iter().any(|it| it.id == id);
+                    if self.alone.is_some() {
+                        self.mind_service(words, &offer)?;
+                    }
                     if !has(&self.wishes.provider) {
                         let usual = offer.providers.first().map(|it| it.id.clone());
                         let own = Some(offer.preferred.clone()).filter(|id| has(id));
                         self.wishes.provider = own.or(usual).unwrap_or_default();
                     }
-                    (self.asking, self.offer) = (None, Some(offer));
+                    self.offer = Some(offer);
                 }
                 News::Done => self.asking = None,
             }
@@ -405,6 +437,54 @@ impl Translate {
                 News::Done => (*reading, *read) = (None, Some(Read { count: 0, lost: Vec::new() })),
             }
         }
+        Ok(())
+    }
+
+    /// Sees that the service is the one that was asked for. With nobody to look,
+    /// the book is not to go to another one instead.
+    fn mind_service(&mut self, words: &Words, offer: &Offer) -> Result<(), String> {
+        if let Some(problem) = &offer.problem {
+            let said = "The settings of the services could not be read: %1";
+            return Err(words.with(said, problem));
+        }
+        if self.wishes.provider.is_empty() {
+            self.wishes.provider.clone_from(&offer.preferred);
+        }
+        let wanted = &self.wishes.provider;
+        if offer.providers.iter().any(|it| it.id == *wanted) {
+            return Ok(());
+        }
+        let there: Vec<&str> = offer.providers.iter().map(|it| it.id.as_str()).collect();
+        let said = "The service %1 cannot be used now. These can: %2";
+        Err(words.with(said, wanted).replace("%2", &there.join(", ")))
+    }
+
+    /// Takes the news of the translation, and says whether it is over.
+    fn go_on(&mut self, studio: &mut Studio, ctx: &Context) -> Result<bool, String> {
+        self.learn(&studio.words)?;
+        if std::mem::take(&mut self.opens) {
+            open_folder(&self.home.0).map_err(|error| error.to_string())?;
+        }
+        while let Some(job) = &self.job {
+            let ended = match job.news() {
+                News::Waiting => break,
+                News::Some(Told::Done(done, total)) => {
+                    (self.done, self.waits) = ((done, total), None);
+                    continue;
+                }
+                News::Some(Told::Waits(left, reason)) => {
+                    self.waits = Some((left, reason));
+                    continue;
+                }
+                News::Some(Told::Ended(ended)) => ended,
+                News::Done => Err(String::new()),
+            };
+            self.job = None;
+            let explain = |reason: String| studio.words.with("Could not translate: %1", &reason);
+            let done = ended.map_err(explain)?;
+            return self.finish(studio, ctx, *done).map(|()| true);
+        }
+        Ok(false)
     }
 }
 
@@ -430,6 +510,14 @@ impl Dialog for Translate {
         has_games && has_languages && self.job.is_none() && self.provider().is_some()
     }
 
+    fn wants_to_be_accepted(&mut self) -> bool {
+        match self.alone {
+            Some(Alone::Waits) => self.can_accept(),
+            Some(Alone::Over) => true,
+            Some(Alone::Begun) | None => false,
+        }
+    }
+
     fn goes_on(&self) -> bool {
         self.job.is_some()
     }
@@ -439,37 +527,32 @@ impl Dialog for Translate {
     }
 
     fn show(&mut self, ui: &mut Ui, words: &Words, _: Option<&Book>) {
-        if self.job.is_some() { self.progress(ui, words) } else { self.form(ui, words) }
+        if self.job.is_some() || self.alone.is_some() {
+            self.progress(ui, words);
+        } else {
+            self.form(ui, words);
+        }
     }
 
     fn follow_up(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
-        self.learn();
-        if std::mem::take(&mut self.opens) {
-            open_folder(&self.home.0).map_err(|error| error.to_string())?;
+        if self.alone == Some(Alone::Over) {
+            return Ok(());
         }
-        while let Some(job) = &self.job {
-            let ended = match job.news() {
-                News::Waiting => break,
-                News::Some(Told::Done(done, total)) => {
-                    (self.done, self.waits) = ((done, total), None);
-                    continue;
-                }
-                News::Some(Told::Waits(left, reason)) => {
-                    self.waits = Some((left, reason));
-                    continue;
-                }
-                News::Some(Told::Ended(ended)) => ended,
-                News::Done => Err(String::new()),
-            };
-            self.job = None;
-            let explain = |reason: String| studio.words.with("Could not translate: %1", &reason);
-            let done = ended.map_err(explain)?;
-            return self.finish(studio, ctx, *done);
+        let done = self.go_on(studio, ctx);
+        if self.alone.is_none() {
+            return done.map(|_| ());
+        }
+        if done != Ok(false) {
+            self.alone = Some(Alone::Over);
+            studio.chess.translated = Some(done.map(|_| ()));
         }
         Ok(())
     }
 
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
+        if self.alone == Some(Alone::Over) {
+            return Ok(());
+        }
         let converts = self.converts && self.notations().is_some();
         let Some(provider) = self.provider().cloned() else { return Ok(()) };
         let Wishes { source, target, .. } = &mut self.wishes;
@@ -480,7 +563,11 @@ impl Dialog for Translate {
             return Err(studio.words.get("Choose two different languages.").into());
         }
         let (source, target) = (source.clone(), target.clone());
-        studio.chess.wishes = self.wishes.clone();
+        if self.alone.is_some() {
+            self.alone = Some(Alone::Begun);
+        } else {
+            studio.chess.wishes = self.wishes.clone();
+        }
         let work = self.work(studio.book());
         let (order, home) = (Order { source, target, converts, provider, work }, self.home.clone());
         (self.done, self.waits) = ((0, 0), None);
@@ -498,11 +585,8 @@ impl Studio {
         chapters: &[(String, String)],
         language: Option<&String>,
     ) {
+        self.rewrite_chapters(ctx, chapters);
         let Some(open) = &mut self.open else { return };
-        for (path, text) in chapters {
-            open.rewrite(path, text);
-        }
-        open.settle(ctx.input(|input| input.time));
         let (Some(language), Some(opf)) = (language, open.book.opf().map(str::to_string)) else {
             return;
         };
@@ -513,16 +597,16 @@ impl Studio {
         }
     }
 
-    pub(crate) fn translate_book(&mut self, ctx: &Context) {
-        let Some(open) = &self.open else { return };
+    /// The open book as something to translate, and how it probably is to be.
+    fn book_to_translate(&self) -> Option<(Subject, Wishes)> {
+        let open = self.open.as_ref()?;
         let book = &open.book;
-        let is_chapter = |path: &&str| book.kind(path) == Kind::Chapter;
-        let chapters: Vec<String> = book.paths().filter(is_chapter).map(str::to_string).collect();
+        let found = Chapters::of(open);
+        let is_only_chosen = found.is_choice();
+        let Chapters { all: chapters, selected: chosen } = found;
         if chapters.is_empty() {
-            return self.say("There is no prose to translate.");
+            return None;
         }
-        let mut chosen = open.selection();
-        chosen.retain(|path| is_chapter(&path.as_str()));
         let texts: Vec<String> =
             chapters.iter().take(SNIFFED).filter_map(|path| book.text(path)).collect();
         let seen = from_script(&texts);
@@ -533,14 +617,53 @@ impl Studio {
         let mut wishes = self.chess.wishes.clone();
         let own = [seen, &said, &wishes.source, "en"].into_iter().find(|code| !code.is_empty());
         wishes.source = own.unwrap_or_default().to_string();
-        let subject = Subject::Book {
-            // One is selected by being open; only more are a choice.
-            is_only_chosen: chosen.len() > 1 && chosen.len() < chapters.len(),
-            chapters,
-            chosen,
-            doubt: is_doubtful.then_some((said, seen)),
+        if wishes.target.is_empty() {
+            wishes.target = "pt".into();
+        }
+        let doubt = is_doubtful.then_some((said, seen));
+        Some((Subject::Book { chapters, chosen, is_only_chosen, doubt }, wishes))
+    }
+
+    pub(crate) fn translate_book(&mut self, ctx: &Context) {
+        match self.book_to_translate() {
+            Some((subject, wishes)) => self.open_translation(ctx, subject, wishes),
+            None => self.say("There is no prose to translate."),
+        }
+    }
+
+    /// Translates the book for a list of the automation, which says from what
+    /// into what, and may say by which service. Without it, it is as the last
+    /// time in the window. Whether there is something to wait for.
+    pub(crate) fn translate_alone(&mut self, ctx: &Context, how: &str) -> Result<bool, String> {
+        let Some((subject, mut wishes)) = self.book_to_translate() else {
+            self.say("There is no prose to translate.");
+            return Ok(false);
         };
-        self.open_translation(ctx, subject, wishes);
+        let how = how.to_lowercase();
+        let said: Vec<&str> = how.split_whitespace().collect();
+        let is_code = |code: &str| code.chars().all(|it| it.is_ascii_alphanumeric() || it == '-');
+        match said.as_slice() {
+            [] if !self.chess.wishes.target.is_empty() => {}
+            [source, target, service @ ..]
+                if service.len() < 2 && is_code(source) && is_code(target) && *target != AUTO =>
+            {
+                (wishes.source, wishes.target) = (source.to_string(), target.to_string());
+                if let [service] = service {
+                    wishes.provider = service.to_string();
+                }
+            }
+            _ => {
+                let said = "Say from which language into which, as in: %1";
+                return Err(self.words.with(said, "ChessTranslateBook en pt"));
+            }
+        }
+        if wishes.source == wishes.target {
+            return Err(self.words.get("Choose two different languages.").into());
+        }
+        self.chess.translated = None;
+        let dialog = Translate::new(ctx, subject, self.chess.home.clone(), wishes);
+        self.dialog = Some(Opened::new(Translate { alone: Some(Alone::Waits), ..dialog }));
+        Ok(true)
     }
 
     pub(crate) fn translate_games(&mut self, ctx: &Context) {
@@ -563,14 +686,14 @@ impl Studio {
         if wishes.source.is_empty() {
             wishes.source = "en".into();
         }
+        if wishes.target.is_empty() {
+            wishes.target = "pt".into();
+        }
         let subject = Subject::Games { path, data, reading: Some(reading), read: None };
         self.open_translation(ctx, subject, wishes);
     }
 
-    fn open_translation(&mut self, ctx: &Context, subject: Subject, mut wishes: Wishes) {
-        if wishes.target.is_empty() {
-            wishes.target = "pt".into();
-        }
+    fn open_translation(&mut self, ctx: &Context, subject: Subject, wishes: Wishes) {
         let home = self.chess.home.clone();
         self.dialog = Some(Opened::new(Translate::new(ctx, subject, home, wishes)));
     }

@@ -34,13 +34,14 @@ pub const LISTS_WITH_KEYS: [Entry; QUICK] = [
     plain("Run Automate List 3", Command::Automation(Act::Quick(2))),
 ];
 
+const TRANSLATE: &str = "ChessTranslateBook";
 const PARAMETER: &str = "SetPluginParameter";
 const SEARCH: &str = "RunSavedSearchReplaceAll";
 const AFTER_FAILURE: &str = "OnFailedRunSavedSearchReplaceAll";
 const AFTER_SUCCESS: &str = "OnSuccessRunSavedSearchReplaceAll";
 
 /// What a list may have besides the plugins, and what each does.
-pub const TOOLS: [(&str, &str); 33] = [
+pub const TOOLS: [(&str, &str); 35] = [
     ("AddCover", "Add Cover to epub."),
     ("AddNavToSpine", "Add Nav to OPF Spine."),
     ("AddNavToSpineNonLinear", "Add Nav to OPF Spine with linear='no'."),
@@ -84,6 +85,20 @@ pub const TOOLS: [(&str, &str); 33] = [
         "ChessRebuildBook",
         "Rebuild the chapters, diagrams and indexes from the PGN the book carries.",
     ),
+    ("ChessInsertDiagrams", "Put a diagram where each [[FEN: ...]] mark of the chapters is."),
+    (
+        TRANSLATE,
+        "Translate the prose of the book. Say from which language into which and, if you want, by \
+         which service: google, ollama, deepl or google-cloud.",
+    ),
+];
+
+/// The plugins whose work the program does now, for the lists that have them.
+const RETIRED: [(&str, &str); 4] = [
+    ("BuildBook", "ChessRebuildBook"),
+    ("InsertDiagram", "ChessInsertDiagrams"),
+    ("TranslateBook", TRANSLATE),
+    ("ValidateChess", "ChessValidate"),
 ];
 
 /// The ones that a book of EPUB 2 has no use for.
@@ -101,6 +116,7 @@ pub fn parameter_of(tool: &str) -> Option<&'static str> {
     match tool {
         PARAMETER => Some("[String parameter for next Plugin run here]"),
         SEARCH | AFTER_FAILURE | AFTER_SUCCESS => Some("[SavedSearch full name here]"),
+        TRANSLATE => Some("[Languages here, as in: en pt]"),
         _ => None,
     }
 }
@@ -172,6 +188,7 @@ enum Wait {
     Plugin(Role),
     /// A dialog, which is accepted or not.
     Dialog,
+    Translation,
     Chess(Job<Result<Value, String>>),
     /// Whether to go on over what was found.
     Answer(bool),
@@ -367,6 +384,10 @@ impl Studio {
             },
             Wait::Dialog if self.was_accepted => Ok(Step::Done),
             Wait::Dialog => Err(String::new()),
+            Wait::Translation => match self.chess.translated.take() {
+                Some(ended) => ended.map(|()| Step::Done),
+                None => Err(self.words.get("The translation was cancelled.").into()),
+            },
             Wait::Answer(true) => {
                 self.say("Ignored Validation Errors");
                 Ok(Step::Done)
@@ -399,6 +420,8 @@ impl Studio {
         }
         let (tool, parameter) = command.split_once(' ').unwrap_or((&command, ""));
         let parameter = parameter.trim();
+        let retired = RETIRED.iter().find(|(plugin, _)| *plugin == tool);
+        let tool = retired.map_or(tool, |(_, tool)| tool);
         let is_epub3 = self.book().is_some_and(|book| book.package().is_epub3());
         if OF_EPUB3.contains(&tool) && !is_epub3 {
             self.say("skipped since not an epub3");
@@ -488,8 +511,20 @@ impl Studio {
                 return Ok(Step::Wait(Wait::Chess(job)));
             }
             "ChessRegenerateDiagrams" | "ChessRebuildBook" => {
-                self.rebuild_book(false);
-                return Ok(Step::Wait(Wait::Dialog));
+                if self.rebuild_book(ctx, false) {
+                    return Ok(Step::Wait(Wait::Dialog));
+                }
+            }
+            "ChessInsertDiagrams" => {
+                let unreadable = self.fill_marks(ctx)?;
+                if !unreadable.is_empty() {
+                    self.status += &format!("\n{}", self.said_of_marks(&unreadable));
+                }
+            }
+            TRANSLATE => {
+                if self.translate_alone(ctx, parameter)? {
+                    return Ok(Step::Wait(Wait::Translation));
+                }
             }
             "SetBookBrowserToAllCSS" => select(open, |kind| kind == Kind::Style),
             "SetBookBrowserToAllHTML" => select(open, |kind| kind == Kind::Chapter),
@@ -566,5 +601,6 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), TOOLS.len());
         assert!(OF_EPUB3.iter().all(|name| names.contains(name)));
+        assert!(RETIRED.iter().all(|(_, tool)| names.contains(tool)));
     }
 }

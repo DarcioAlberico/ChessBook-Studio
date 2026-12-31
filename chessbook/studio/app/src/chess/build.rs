@@ -369,12 +369,18 @@ impl Dialog for Rebuild {
 }
 
 impl Studio {
-    pub(crate) fn rebuild_book(&mut self, has_form: bool) {
-        let Some(book) = self.book() else { return };
+    /// Whether there is something to wait for.
+    pub(crate) fn rebuild_book(&mut self, ctx: &Context, has_form: bool) -> bool {
+        let Some(book) = self.book() else { return false };
         let sources = Sources::of(book);
         if sources.games.is_empty() {
-            self.question = Some(Question::Notice(self.no_games()));
-            return;
+            let recovered = if has_form { Ok(false) } else { self.recover_chapters(ctx) };
+            match recovered {
+                Ok(true) => {}
+                Ok(false) => self.question = Some(Question::Notice(self.no_games())),
+                Err(reason) => self.question = Some(Question::Notice(reason)),
+            }
+            return false;
         }
         let settings = Settings::new(sources.spec.clone());
         let dialog = Rebuild {
@@ -388,6 +394,7 @@ impl Studio {
             unmade: None,
         };
         self.dialog = Some(Opened::new(dialog));
+        true
     }
 
     pub(crate) fn no_games(&self) -> String {

@@ -15,10 +15,11 @@ que o resto faz diferente do Sigil está no [roteiro](studio/ROADMAP.md).
 |---|---|
 | **Inserir Diagrama…** `Ctrl+Shift+D` | Monta uma posição e a insere depois do parágrafo do cursor. Abre na posição que o painel está mostrando. |
 | **Converter Seleção em Diagrama** | Aceita uma FEN selecionada no texto. Só FEN: uma sequência de lances não diz de que posição parte, e supor o início da partida produziria um diagrama de outra posição em silêncio. |
+| **Pôr Diagramas nas Marcas [[FEN: ...]]** | Escreva `[[FEN: posição]]` no texto, onde quer cada diagrama, e troque todas as marcas de uma vez. Vale para o livro inteiro, ou para os capítulos selecionados se houver mais de um. Uma posição que não pode ser lida fica como está, e o programa diz qual é. |
 | **Copiar Posição como FEN** | A posição do tabuleiro, para a área de transferência. |
 | **Importar PGN…** | O assistente de importação. Também acionado por **Arquivo > Abrir** num `.pgn`. |
 | **Exportar PGN…** | Grava as partidas que o livro carrega. Não remonta a partir dos capítulos — isso perderia todo cabeçalho que o layout não imprime. |
-| **Reconstruir Livro a partir do PGN** | Refaz capítulos, diagramas e índices, reaproveitando as partidas que não mudaram. |
+| **Reconstruir Livro a partir do PGN** | Refaz capítulos, diagramas e índices, reaproveitando as partidas que não mudaram. Num livro traduzido que voltou sem o PGN, recupera os cabeçalhos e põe o diagrama que falta em cada partida. |
 | **Traduzir Livro…** | Traduz a prosa do livro aberto (parágrafos, títulos, sumário, comentários) e deixa o resultado no próprio livro; lances, cabeçalhos, diagramas e marcação ficam como estão. Ver [Traduzir o livro aberto](#traduzir-o-livro-aberto). |
 | **Traduzir PGN…** | Traduz os comentários das partidas de um arquivo e grava outro. Não precisa de livro aberto. |
 | **Salvar Livro Como ▸ Arquivo HTML único** | Um arquivo só, autocontido: estilos embutidos, diagramas embutidos, nada a buscar. |
@@ -256,13 +257,20 @@ não funciona: `C` é o cavalo em português, espanhol e francês.
 
 ## Automação
 
-Três passos ficam disponíveis no editor de listas do menu **Automação**:
+Cinco passos de xadrez ficam disponíveis no editor de listas do menu **Automação**:
 
 | Passo | O que faz |
 |---|---|
 | `ChessValidate` | Checa o xadrez. **Erros param a execução; avisos não.** |
 | `ChessRegenerateDiagrams` | Renderiza tudo de novo com as configurações atuais. |
 | `ChessRebuildBook` | Reconstrói a partir do PGN que o livro carrega. |
+| `ChessInsertDiagrams` | Põe um diagrama no lugar de cada marca `[[FEN: ...]]`. |
+| `ChessTranslateBook en pt` | Traduz o livro, aqui do inglês para o português. |
+
+Em `ChessTranslateBook`, os idiomas vêm depois do nome do passo. O serviço pode vir
+depois deles: `google`, `ollama`, `deepl` ou `google-cloud`. Sem ele, vale o último que você
+usou na janela, ou o de `translator.json`. A lista não pergunta nada, e com um serviço que
+não é o `ollama` o texto do livro vai para a internet.
 
 Um aviso não para a execução de propósito: é o livro discordando de si mesmo de
 um jeito que uma pessoa tem de arbitrar, e parar toda noite por causa de um
@@ -272,9 +280,7 @@ ensinaria todo mundo a tirar o passo do pipeline.
 
 ## Plugins
 
-Seis. O programa já faz sozinho o que quase todos fazem, e só `TranslateBook` vem
-instalado; os outros servem para automatizar, ou para um livro que
-chega de outro lugar:
+Seis, em Python. O programa faz sozinho o trabalho deles, e nenhum vem instalado:
 
 | Plugin | Tipo | O que faz |
 |---|---|---|
@@ -293,7 +299,7 @@ o idioma de origem (sugere o do alfabeto do livro, ou o `dc:language`), o de
 destino, o serviço e, quando os dois idiomas têm notação conhecida, se deve
 **converter as letras das peças na prosa** (`Кf3` → `Cf3` num livro russo). Se
 houver capítulos selecionados no navegador do livro, oferece traduzir só esses. **Cancelar** no meio deixa o livro como estava, e cada capítulo traduzido
-pode ser desfeito. O plugin `TranslateBook` faz o mesmo em listas de automação.
+pode ser desfeito. Numa lista de automação, é o passo `ChessTranslateBook`.
 
 O que ele traduz: parágrafos, títulos, itens de lista, células de tabela, o
 `<title>` de cada arquivo, a navegação (sumário) e os comentários *run-in*

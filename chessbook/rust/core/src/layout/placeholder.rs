@@ -28,21 +28,32 @@ pub struct Filled {
     pub drawings: IndexMap<String, RenderResult>,
 }
 
-impl Filled {
-    /// The figure showing `fen`, whose drawing is noted.
-    fn figure(&mut self, fen: &str, options: &RenderOptions) -> Result<String> {
-        let drawing = render_svg(fen, options)?;
-        let name = format!("dg_{}.svg", drawing.cache_key);
-        let figure = format!(
-            r#"<figure class="cb-diagram" data-fen="{}" data-stm="{}"><img src="../Images/{name}" alt="{}"/></figure>"#,
-            xml_escape(&drawing.fen),
-            side_to_move(&drawing.fen),
-            xml_escape(&drawing.alt_text)
-        );
-        self.placed += 1;
-        self.drawings.insert(name, drawing);
-        Ok(figure)
-    }
+/// A chapter with a figure in each placeholder that could be read.
+#[derive(Default)]
+pub struct Placed {
+    pub text: String,
+    /// How many figures were placed.
+    pub placed: usize,
+    /// What stood in the placeholders left alone, for the author to correct.
+    pub unreadable: Vec<String>,
+}
+
+/// The figure showing `fen`, whose drawing is noted.
+fn figure(
+    fen: &str,
+    options: &RenderOptions,
+    drawings: &mut IndexMap<String, RenderResult>,
+) -> Result<String> {
+    let drawing = render_svg(fen, options)?;
+    let name = format!("dg_{}.svg", drawing.cache_key);
+    let figure = format!(
+        r#"<figure class="cb-diagram" data-fen="{}" data-stm="{}"><img src="../Images/{name}" alt="{}"/></figure>"#,
+        xml_escape(&drawing.fen),
+        side_to_move(&drawing.fen),
+        xml_escape(&drawing.alt_text)
+    );
+    drawings.insert(name, drawing);
+    Ok(figure)
 }
 
 pub(super) fn side_to_move(fen: &str) -> char {
@@ -51,19 +62,35 @@ pub(super) fn side_to_move(fen: &str) -> char {
 
 /// Puts a diagram where each placeholder stands; `None` when there is none.
 pub fn fill(text: &str, options: &RenderOptions) -> Result<Option<Filled>> {
+    let mut drawings = IndexMap::new();
+    let done = fill_with(text, |fen| figure(fen, options, &mut drawings))?;
+    Ok(done.map(|Placed { text, placed, unreadable }| Filled {
+        text,
+        placed,
+        unreadable,
+        drawings,
+    }))
+}
+
+/// Puts what `figure` makes of its position where each placeholder stands;
+/// `None` when there is none.
+pub fn fill_with<E>(
+    text: &str,
+    mut figure: impl FnMut(&str) -> std::result::Result<String, E>,
+) -> std::result::Result<Option<Placed>, E> {
     if !PLACEHOLDER.is_match(text) {
         return Ok(None);
     }
     let text = lift(text);
-    let mut filled = Filled::default();
+    let mut filled = Placed::default();
     let mut done = 0;
     for found in PLACEHOLDER.captures_iter(&text) {
         let (whole, written) = (found.get_match(), &found[1]);
         filled.text += &text[done..whole.start()];
         match readable(written) {
             Some(fen) => {
-                let figure = filled.figure(&fen, options)?;
-                filled.text += &figure;
+                filled.text += &figure(&fen)?;
+                filled.placed += 1;
             }
             None => {
                 filled.unreadable.push(written.to_string());
@@ -78,10 +105,10 @@ pub fn fill(text: &str, options: &RenderOptions) -> Result<Option<Filled>> {
 
 /// Puts a diagram of `fen` at the end of a chapter.
 pub fn append(text: &str, fen: &str, options: &RenderOptions) -> Result<Filled> {
-    let mut filled = Filled::default();
-    let figure = filled.figure(fen, options)?;
-    filled.text = append_to_body(text, &figure).unwrap_or_else(|| format!("{text}{figure}"));
-    Ok(filled)
+    let mut drawings = IndexMap::new();
+    let figure = figure(fen, options, &mut drawings)?;
+    let text = append_to_body(text, &figure).unwrap_or_else(|| format!("{text}{figure}"));
+    Ok(Filled { text, placed: 1, unreadable: Vec::new(), drawings })
 }
 
 fn readable(written: &str) -> Option<String> {

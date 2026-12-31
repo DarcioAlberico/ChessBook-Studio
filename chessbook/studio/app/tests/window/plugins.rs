@@ -275,7 +275,7 @@ fn every_tool_of_a_list_works_on_a_new_book() {
                 AddNavToSpine\nRemoveNavFromSpine\nAddNavToSpineNonLinear\n\
                 UpdateManifestProperties\nSplitOnSGFSectionMarkers\nDeleteUnusedMedia\n\
                 DeleteUnusedStyles\nSetBookBrowserToAllCSS\nSetBookBrowserToAllImages\n\
-                SetBookBrowserToAllHTML\nSetBookBrowserToInitialSelection\nChessValidate\n\
+                SetBookBrowserToAllHTML\nSetBookBrowserToInitialSelection\nChessInsertDiagrams\nChessValidate\n\
                 RepoCommit\nSave\n";
     user.write("automateTudo.txt", list);
     user.write("automateErrada.txt", "MendHTML\nNada\nSave\n");

@@ -130,22 +130,36 @@ pub struct Redrawn {
 /// Puts a diagram under the header of every game that shows none, from the
 /// position its first move or its snapshot records.
 pub fn restore_diagrams(text: &str) -> Redrawn {
-    let mut redrawn = Redrawn { text: String::new(), placed: 0, css: String::new() };
-    redrawn.text = replace(text, GAME.find_iter(text).map(|game| game.range()), |game| {
-        let Some((at, diagram)) = missing_diagram(game) else { return game.to_string() };
-        redrawn.placed += 1;
-        if redrawn.css.is_empty() {
+    let options =
+        FontDiagramOptions { profile: PROFILE.into(), border: BORDER.into(), ..Default::default() };
+    let mut css = String::new();
+    let (text, placed) = redraw(text, |fen| {
+        let diagram = render_font_diagram(fen, &options).ok()?;
+        if css.is_empty() {
             let href = format!("../Fonts/{FONT_NAME}");
-            let css = Css { font_href: &href, border: BORDER, ..Css::default() };
-            redrawn.css = css_for_profile(&diagram.profile, css);
+            let settings = Css { font_href: &href, border: BORDER, ..Css::default() };
+            css = css_for_profile(&diagram.profile, settings);
         }
-        format!("{}\n{}{}", &game[..at], figure(&diagram), &game[at..])
+        Some(figure(&diagram))
     });
-    redrawn
+    Redrawn { text, placed, css }
 }
 
-/// Where a game's diagram is missing, and the diagram.
-fn missing_diagram(game: &str) -> Option<(usize, FontDiagram)> {
+/// Puts what `draw` makes of the position under the header of every game that
+/// shows no diagram, and says how many there were.
+pub fn redraw(text: &str, mut draw: impl FnMut(&str) -> Option<String>) -> (String, usize) {
+    let mut placed = 0;
+    let text = replace(text, GAME.find_iter(text).map(|game| game.range()), |game| {
+        let figure = missing_diagram(game).and_then(|(at, fen)| Some((at, draw(&fen)?)));
+        let Some((at, figure)) = figure else { return game.to_string() };
+        placed += 1;
+        format!("{}\n{figure}{}", &game[..at], &game[at..])
+    });
+    (text, placed)
+}
+
+/// Where a game's diagram is missing, and the position it is to show.
+fn missing_diagram(game: &str) -> Option<(usize, String)> {
     static FEN: LazyLock<Regex> = LazyLock::new(|| compile(r#"data-fen="([^"]+)""#));
     const HEADER_END: &str = "</header>";
     let at = game.find(HEADER_END)? + HEADER_END.len();
@@ -156,9 +170,7 @@ fn missing_diagram(game: &str) -> Option<(usize, FontDiagram)> {
         Some(found) => found[1].to_string(),
         None => extract_snapshots(game).first()?.some_text("start_fen")?,
     };
-    let options =
-        FontDiagramOptions { profile: PROFILE.into(), border: BORDER.into(), ..Default::default() };
-    Some((at, render_font_diagram(&fen, &options).ok()?))
+    Some((at, fen))
 }
 
 fn figure(diagram: &FontDiagram) -> String {
@@ -166,12 +178,19 @@ fn figure(diagram: &FontDiagram) -> String {
     format!(
         "<figure class=\"cb-diagram\" data-fen=\"{}\" data-stm=\"{}\" data-mode=\"font\">{}\
          <figcaption class=\"cb-diagram-caption\"><span class=\"cb-stm-marker\" \
-         aria-label=\"Side to move\"></span></figcaption></figure>\n\
-         <p class=\"cb-lichess-link\"><a href=\"https://lichess.org/analysis/{}\" \
-         rel=\"external\">Analisar esta posição no Lichess</a></p>\n",
+         aria-label=\"Side to move\"></span></figcaption></figure>\n{}",
         xml_escape(fen),
         side_to_move(fen),
         diagram.to_xhtml(Css::default().css_class),
+        lichess_link(fen)
+    )
+}
+
+/// What the author's own books have under such a diagram.
+pub fn lichess_link(fen: &str) -> String {
+    format!(
+        "<p class=\"cb-lichess-link\"><a href=\"https://lichess.org/analysis/{}\" \
+         rel=\"external\">Analisar esta posição no Lichess</a></p>\n",
         // Nothing in a FEN needs percent-encoding but its spaces.
         fen.replace(' ', "_"),
     )

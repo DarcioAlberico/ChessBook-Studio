@@ -496,6 +496,39 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
         "Rebuild the chapters, diagrams and indexes from the PGN the book carries.",
         "Refazer os capítulos, os diagramas e os índices a partir do PGN que o livro traz.",
     ),
+    (
+        "Put a diagram where each [[FEN: ...]] mark of the chapters is.",
+        "Pôr um diagrama no lugar de cada marca [[FEN: ...]] dos capítulos.",
+    ),
+    (
+        "Translate the prose of the book. Say from which language into which and, if you want, by \
+         which service: google, ollama, deepl or google-cloud.",
+        "Traduzir a prosa do livro. Diga de que idioma para qual e, se quiser, por qual serviço: \
+         google, ollama, deepl ou google-cloud.",
+    ),
+    ("[Languages here, as in: en pt]", "[Idiomas aqui, como em: en pt]"),
+    ("Say from which language into which, as in: %1", "Diga de que idioma para qual, como em: %1"),
+    (
+        "The service %1 cannot be used now. These can: %2",
+        "O serviço %1 não pode ser usado agora. Estes podem: %2",
+    ),
+    ("The translation was cancelled.", "A tradução foi cancelada."),
+    ("Put Diagrams in [[FEN: ...]] Marks", "Pôr Diagramas nas Marcas [[FEN: ...]]"),
+    (
+        "There is no [[FEN: ...]] mark in the chapters.",
+        "Não há nenhuma marca [[FEN: ...]] nos capítulos.",
+    ),
+    (
+        "The book has lost its games, and was repaired from its chapters. Values of the headers: \
+         %1, diagrams: %2.",
+        "O livro perdeu as partidas e foi recuperado a partir dos capítulos. Valores dos \
+         cabeçalhos: %1, diagramas: %2.",
+    ),
+    ("Diagrams put in place: %1", "Diagramas colocados: %1"),
+    (
+        "These marks do not have a position that can be read, and were left as they are:",
+        "Estas marcas não têm uma posição que se possa ler e ficaram como estavam:",
+    ),
     ("Exit code: %1 (0x%2)", "Código de saída: %1 (0x%2)"),
     (
         "access violation (memory corruption, often a Qt/DLL mismatch)",

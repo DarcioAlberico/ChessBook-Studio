@@ -14,6 +14,7 @@ mod export;
 mod fonts;
 mod game;
 mod import;
+mod marks;
 mod pane;
 mod read;
 mod read_all;
@@ -42,6 +43,7 @@ pub use game::is_pgn;
 pub enum Act {
     InsertDiagram,
     SelectionToDiagram,
+    FillMarks,
     CopyFen,
     Import,
     ExportPgn,
@@ -64,9 +66,10 @@ pub enum Act {
 }
 
 /// The keys are Sigil's.
-const DIAGRAMS: [Entry; 5] = [
+const DIAGRAMS: [Entry; 6] = [
     entry("Insert Diagram...", Command::Chess(Act::InsertDiagram), CTRL_SHIFT, Key::D),
     plain("Convert Selection to Diagram", Command::Chess(Act::SelectionToDiagram)),
+    plain("Put Diagrams in [[FEN: ...]] Marks", Command::Chess(Act::FillMarks)),
     plain("Copy Position as FEN", Command::Chess(Act::CopyFen)),
     plain("Read Diagram from Image...", Command::Chess(Act::ReadDiagram)),
     plain("Read All Diagrams in Book...", Command::Chess(Act::ReadAll)),
@@ -111,6 +114,8 @@ pub struct Chess {
     pub home: translator::Home,
     /// What the last translation was asked to be.
     pub wishes: translate::Wishes,
+    /// How the one of a list of the automation ended.
+    pub translated: Option<Result<(), String>>,
     /// Where the last sample of a design is, for the browser to read it.
     sample: Option<Scratch>,
     /// The file being edited when the pane was last thought of.
@@ -230,6 +235,7 @@ impl Studio {
         match act {
             Act::InsertDiagram => self.open_diagram(),
             Act::SelectionToDiagram => self.selection_to_diagram(),
+            Act::FillMarks => self.marks_to_diagrams(ctx),
             Act::CopyFen => {
                 ctx.copy_text(self.chess.pane.board.fen());
                 self.say("Position copied as FEN.");
@@ -240,10 +246,14 @@ impl Studio {
                 }
             }
             Act::ExportPgn => self.export_pgn(),
-            Act::Rebuild => self.rebuild_book(false),
+            Act::Rebuild => {
+                self.rebuild_book(ctx, false);
+            }
             Act::Translate => self.translate_book(ctx),
             Act::TranslateGames => self.translate_games(ctx),
-            Act::Style => self.rebuild_book(true),
+            Act::Style => {
+                self.rebuild_book(ctx, true);
+            }
             Act::ExportPage => self.export_page(),
             Act::ExportFolder => self.export_folder(),
             Act::ExportPdf => self.export_pdf(ctx),

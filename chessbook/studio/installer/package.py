@@ -33,9 +33,6 @@ STUDIO = HERE.parent
 #: What cargo makes for a package: the program and the libraries of the launcher.
 CRATES = ("chessbook-studio", "launcher-gumbo", "launcher-hunspell")
 
-#: The plugins of this project whose work the program does not do by itself.
-PLUGINS = ("TranslateBook",)
-
 #: Of Qt, what the plugins of Sigil may use, without the web engine.
 QT = {
     *("Concurrent", "Core", "Gui", "Network", "OpenGL", "OpenGLWidgets", "Pdf", "PdfWidgets"),
@@ -124,8 +121,6 @@ def copy_resources(home: Path) -> None:
     copy(RESOURCES / "python3lib", home / "python3lib", "_native.*")
     copy(RESOURCES / "plugin_launchers" / "python", home / "plugin_launchers" / "python")
     copy(RESOURCES / "dictionaries", home / "hunspell_dictionaries")
-    for name in PLUGINS:
-        copy(ROOT / "chessbook" / "plugins" / name, home / "plugins" / name)
 
 
 def crates() -> list[dict]:
@@ -175,7 +170,7 @@ def compile_python(system: System, home: Path) -> None:
     """The program may be where it cannot write, and must not start slowly."""
     command = [home / system.python, "-m", "compileall", "-q", "-j", "0"]
     command += ["--invalidation-mode", "unchecked-hash", "-s", home]
-    folders = (system.library, "python3lib", "plugin_launchers", "plugins")
+    folders = (system.library, "python3lib", "plugin_launchers")
     command += [home / name for name in folders]
     run(*command, env=system.environment(home))
 

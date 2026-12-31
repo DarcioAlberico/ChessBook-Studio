@@ -186,6 +186,22 @@ e uma nota no changelog.
   continua com as bibliotecas dela.
 - **O que se perde:** uma correção no Gumbo do Sigil precisa ser escrita aqui.
 
+## D-011 — O xadrez não precisa mais de plugins
+
+- **Status:** aceita (2026-12-31)
+- **Decisão:** o que ainda só os plugins de xadrez em Python faziam passa para o programa,
+  em Rust: pôr diagramas nas marcas `[[FEN: ...]]`, traduzir o livro numa lista de automação
+  e recuperar um livro traduzido que perdeu as partidas. O instalador deixa de levar o
+  `TranslateBook`.
+- **O que fica em Python:** o lançador e o Python que vai junto, porque os plugins do Sigil e
+  as funções de substituição do usuário são escritos em Python; e `sigil_chess`, a camada
+  fina que os plugins e os testes chamam.
+- **Alternativa rejeitada:** traduzir com o serviço que estivesse disponível quando o
+  escolhido não está. Uma lista roda sem ninguém olhando, e o texto iria para um serviço que
+  o usuário não escolheu.
+- **Compatibilidade:** uma lista de automação que chama um desses plugins continua valendo.
+  `TranslateBook` sem idiomas usa os da última tradução feita na janela.
+
 ## Como registrar uma nova quebra
 
 1. Descreva o motivo e a alternativa rejeitada.

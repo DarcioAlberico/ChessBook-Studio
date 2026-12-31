@@ -3,6 +3,7 @@
 use super::chess::{Scrap, chess, has, settle, tap, wait};
 use super::ollama::Ollama;
 use super::*;
+use sigil_chess::translate::protect::encode_header;
 
 const CHAPTER: &str = "<html><body><p>White plays <b>Nf3</b> and wins.</p></body></html>";
 
@@ -147,4 +148,140 @@ fn what_could_not_be_read_of_the_games_is_told_before() {
     window.state_mut().ask = Box::new(|_, _| Vec::new());
     tap(&mut window, "Translate");
     wait(&mut window, "the refusal", |window| has(window, "Nothing was saved."));
+}
+
+/// Does this list, and gives its log.
+fn do_list(window: &mut Window, folder: &Path, lines: &str) -> String {
+    std::fs::write(folder.join("automateLista.txt"), lines).unwrap();
+    tap(window, "Automation");
+    tap(window, "Lista");
+    wait(window, "the log", |window| has(window, "Automate Log"));
+    let log = window.get_by_role_and_label(Role::MultilineTextInput, "Automate Log");
+    let log = log.value().unwrap();
+    // It finds its place only once it knows how high it is.
+    settle(window);
+    tap(window, "Close");
+    assert!(!has(window, "Automate Log"));
+    log
+}
+
+#[test]
+fn a_list_translates_the_book_with_nobody_to_ask() {
+    let (sample, ollama) = (Sample::new("traduzir-lista"), Ollama::new("lista-livro", 9));
+    let mut window = translating(Some(&sample.0), &ollama);
+    put(&mut window, "a.xhtml", CHAPTER);
+    // The service is the one of the settings.
+    let log = do_list(&mut window, &ollama.folder, "ChessTranslateBook EN pt\nSave\n");
+    assert!(log.contains("Different texts:") && log.ends_with("List Completed"), "{log}");
+    assert!(sample.text("a.xhtml").contains("PT White plays <b>Cf3</b> and wins."));
+    assert!(!is_modified(&window) && reports(&ollama.folder).len() == 1);
+    // What a list says is not what the user chose the last time.
+    let log = do_list(&mut window, &ollama.folder, "TranslateBook\nSave\n");
+    assert!(log.contains("Say from which language into which") && !log.contains("Save"), "{log}");
+}
+
+#[test]
+fn a_list_goes_to_no_other_service_and_says_what_is_missing() {
+    let (sample, ollama) = (Sample::new("traduzir-errada"), Ollama::new("lista-errada", 0));
+    let mut window = translating(Some(&sample.0), &ollama);
+    put(&mut window, "a.xhtml", CHAPTER);
+    for (line, reason) in [
+        ("ChessTranslateBook en pt deepl", "The service deepl cannot be used now."),
+        ("ChessTranslateBook en", "as in: ChessTranslateBook en pt"),
+        ("ChessTranslateBook en auto", "as in: ChessTranslateBook en pt"),
+        ("ChessTranslateBook [en pt]", "as in: ChessTranslateBook en pt"),
+        ("ChessTranslateBook pt pt", "Choose two different languages."),
+        // Every text failed.
+        ("ChessTranslateBook en pt ollama", "Could not translate:"),
+    ] {
+        let log = do_list(&mut window, &ollama.folder, &format!("{line}\nSave\n"));
+        assert!(log.contains(reason) && log.ends_with("List Failed"), "{line}: {log}");
+        assert!(!has(&window, "Translate from:") && is_modified(&window), "{line}");
+    }
+    std::fs::write(ollama.folder.join("translator.json"), "[quebrado").unwrap();
+    let log = do_list(&mut window, &ollama.folder, "ChessTranslateBook en pt\n");
+    assert!(log.contains("The settings of the services could not be read"), "{log}");
+    assert_eq!(text(&window, "a.xhtml"), CHAPTER);
+}
+
+#[test]
+fn a_translation_of_a_list_can_be_cancelled() {
+    let (sample, ollama) = (Sample::new("traduzir-desiste"), Ollama::new("lista-desiste", 9));
+    let mut window = translating(Some(&sample.0), &ollama);
+    let slow = "<html><body><p>First text</p><p>Slowly now</p></body></html>";
+    put(&mut window, "a.xhtml", slow);
+    std::fs::write(ollama.folder.join("automateLista.txt"), "ChessTranslateBook en pt\n").unwrap();
+    tap(&mut window, "Automation");
+    window.get_by_label("Lista").click();
+    wait_moving(&mut window, "Cancel changes nothing.");
+    (0..4).for_each(|_| window.step());
+    window.get_by_role_and_label(Role::Button, "Cancel").click();
+    wait(&mut window, "the log", |window| has(window, "Automate Log"));
+    let log = window.get_by_role_and_label(Role::MultilineTextInput, "Automate Log");
+    assert!(log.value().unwrap().contains("The translation was cancelled."));
+    assert_eq!(text(&window, "a.xhtml"), slow);
+}
+
+#[test]
+fn a_diagram_takes_the_place_of_each_mark() {
+    let (sample, folder) = (Sample::new("marcas"), Folder::new("marcas-user"));
+    let mut window = window(Some(&sample.0));
+    window.state_mut().set_user_folder(&folder.0);
+    let kings = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+    let marked =
+        format!("<html><body><p>um [[FEN: {kings}]] dois</p><p>[[fen: nada]]</p></body></html>");
+    put(&mut window, "a.xhtml", &marked);
+    put(&mut window, "b.xhtml", &marked.replace("um ", ""));
+    chess(&mut window, "Put Diagrams in [[FEN: ...]] Marks");
+    assert!(has(&window, "Diagrams put in place: 2"));
+    assert!(has(&window, "were left as they are:\nnada\nnada"));
+    tap(&mut window, "Close");
+    let new = text(&window, "b.xhtml");
+    assert!(new.starts_with("<html><body><figure class=\"cb-diagram\""), "{new}");
+    assert!(new.contains(kings) && new.ends_with("<p> dois</p><p>[[fen: nada]]</p></body></html>"));
+    // The two chapters share the drawing, and it is where they look for it.
+    let book = window.state().book().unwrap();
+    let drawings: Vec<&str> = book.paths().filter(|path| path.contains("dg_")).collect();
+    let [drawing] = drawings.as_slice() else { panic!("{drawings:?}") };
+    assert!(new.contains(&format!("src=\"{drawing}\"")), "{drawing}: {new}");
+
+    let log = do_list(&mut window, &folder.0, "InsertDiagram\nChessValidate\nSave\n");
+    assert!(log.contains("Diagrams put in place: 0") && log.contains("nada\nnada"), "{log}");
+    put(&mut window, "a.xhtml", CHAPTER);
+    put(&mut window, "b.xhtml", CHAPTER);
+    let log = do_list(&mut window, &folder.0, "ChessInsertDiagrams\n");
+    assert!(log.contains("There is no [[FEN: ...]] mark"), "{log}");
+}
+
+#[test]
+fn a_translated_book_without_its_games_is_repaired() {
+    let (sample, folder) = (Sample::new("recuperar"), Folder::new("recuperar-user"));
+    let mut window = window(Some(&sample.0));
+    window.state_mut().set_user_folder(&folder.0);
+    let game = |fen: &str| {
+        format!(
+            "<html><body><section class=\"cb-game\"><header><p class=\"cb-player cb-white\">\
+             <span class=\"cb-name\">{}</span></p></header><p data-fen=\"{fen}\">Lances</p>\
+             </section></body></html>",
+            encode_header("Ana & Bia")
+        )
+    };
+    let kings = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+    put(&mut window, "a.xhtml", &game(kings));
+    // This one is without a position that can be read.
+    put(&mut window, "b.xhtml", &game("nada"));
+    chess(&mut window, "Rebuild Book from PGN");
+    assert!(has(&window, "Values of the headers: 2, diagrams: 1."));
+    let (first, second) = (text(&window, "a.xhtml"), text(&window, "b.xhtml"));
+    assert!(first.contains("<span class=\"cb-name\">Ana &amp; Bia</span>"), "{first}");
+    assert!(second.contains("Ana &amp; Bia") && !second.contains("<figure"), "{second}");
+    assert!(first.contains("</header>\n<figure class=\"cb-diagram\""), "{first}");
+    assert!(first.contains("lichess.org/analysis/4k3/8/8/8/8/8/8/4K3_w_-_-_0_1"), "{first}");
+    assert!(window.state().book().unwrap().paths().any(|path| path.contains("dg_")));
+    // There is nothing left to repair, and a list is told so.
+    let log = do_list(&mut window, &folder.0, "BuildBook\nSave\n");
+    assert!(log.contains("This book carries no PGN.") && log.ends_with("List Failed"), "{log}");
+    put(&mut window, "a.xhtml", &game(kings));
+    let log = do_list(&mut window, &folder.0, "BuildBook\nSave\n");
+    assert!(log.contains("headers: 1, diagrams: 1") && log.ends_with("List Completed"), "{log}");
 }
