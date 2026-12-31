@@ -1,7 +1,7 @@
-"""Tests for the C++ boundary in sigil_chess.bridge.
+"""Tests for the boundary in sigil_chess.bridge.
 
 The contract these lock down: JSON in, JSON out, never an exception, always a
-schema field. The C++ side has no way to recover from a thrown Python error, so
+schema field. A caller that only knows JSON has no way to recover from a thrown error, so
 the boundary must turn every failure into data.
 """
 
@@ -156,8 +156,8 @@ def test_annotations_added_to_a_game_survive_the_write():
 def test_raw_bytes_go_through_encoding_detection():
     """A Russian PGN in Windows-1251 keeps its Cyrillic comments.
 
-    The C++ importers send the file as ``bytes_base64`` precisely so that the
-    core, not Qt, decides the encoding. Decoding CP1251 as UTF-8 first would
+    An importer sends the file as ``bytes_base64`` precisely so that the
+    core, not the caller, decides the encoding. Decoding CP1251 as UTF-8 first would
     hand over a string full of U+FFFD, and that is what the reader used to see
     in every comment of a Chess Assistant export.
     """

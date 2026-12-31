@@ -174,8 +174,8 @@ def parse_pgn_text(text: str, *, path: str = "") -> ParseReport:
     Never raises. A game that cannot be read is reported and skipped.
 
     Line endings are normalised here rather than only where bytes are decoded,
-    because most of the callers never touch bytes: the application reads the
-    file with Qt and hands the text across the bridge. Putting it only in
+    because most of the callers never touch bytes: an editor hands
+    over the text it already has. Putting it only in
     ``read_pgn_bytes`` would fix the tests and leave the program broken, which
     is the wrong half to fix.
     """

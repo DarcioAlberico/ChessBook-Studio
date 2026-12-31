@@ -15,13 +15,6 @@ CMakeCache.txt
 CMakeFiles/
 install_manifest.txt
 
-# Qt
-*.moc
-moc_*.cpp
-qrc_*.cpp
-ui_*.h
-*.qm
-
 # Python
 __pycache__/
 *.py[cod]
@@ -60,7 +53,7 @@ chessbook/dist/
 
 # A UCI engine unpacked beside the checkout for local testing. ChessBook does
 # not ship one -- see chessbook/ROADMAP.md, Phase 6 -- and committing somebody's
-# 70 MB Stockfish build into a fork of an EPUB editor helps nobody.
+# 70 MB Stockfish build here helps nobody.
 stockfish*/
 aqtinstall.log
 

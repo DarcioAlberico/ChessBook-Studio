@@ -1,4 +1,4 @@
-//! The C++ layer's calls about books and their chapters.
+//! The calls about books and their chapters.
 
 use std::sync::LazyLock;
 
@@ -151,8 +151,8 @@ fn export_book(request: &Value) -> Result<Value> {
     })
 }
 
-/// Everything a book-settings dialog offers, and the defaults, so that the C++
-/// does not keep the same lists a second time.
+/// Everything a book-settings dialog offers, and the defaults, so that
+/// nobody keeps the same lists a second time.
 fn book_options() -> Value {
     let mut languages: Vec<&str> = PIECE_LETTERS.iter().map(|(code, _)| *code).collect();
     languages.sort_unstable();

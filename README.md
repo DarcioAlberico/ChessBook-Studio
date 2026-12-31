@@ -4,10 +4,10 @@ Editor de livros de xadrez em EPUB, derivado do [Sigil](https://sigil-ebook.com)
 Você abre um PGN e recebe um livro diagramado, com capítulos, diagramas e
 índices, que continua editável como qualquer EPUB.
 
-![Um livro de xadrez aberto no editor: arquivos à esquerda, código no centro e página diagramada à direita](chessbook/images/editor.png)
-
-Tudo o que o Sigil faz continua aqui. O xadrez fica no menu **Xadrez**, em um
-painel com tabuleiro e lista de lances e em seis plugins.
+O programa é escrito em Rust e faz o que o Sigil faz com um EPUB, com as
+diferenças que o [roteiro](chessbook/studio/ROADMAP.md) lista. O xadrez fica no
+menu **Xadrez** e em um painel com tabuleiro e lista de lances. Os plugins do Sigil
+rodam nele.
 
 > Este projeto não é o Sigil oficial nem é mantido pela equipe dele. Ainda não há
 > instalador publicado: para usar, compile a partir do código.
@@ -49,45 +49,38 @@ O que vem do Sigil está no
 
 ## Compilar
 
-O programa é compilado e usado no Windows 11. Linux e macOS são sistemas do Sigil,
-mas o ChessBook Studio ainda não foi testado neles.
+São necessários o [Rust](https://rustup.rs) 1.95 ou mais novo e um compilador C, que
+no Windows vem com o Visual Studio:
 
-No Windows são necessários o Visual Studio com C++, CMake, Qt 6 com QtWebEngine,
-Python 3.14 e [Rust](https://rustup.rs). Com tudo instalado:
-
-```powershell
-pwsh -File chessbook/tools/native_build.ps1 -BuildDirectory build-native -Generator 'Visual Studio 18 2026' -Architecture x64 -Build -Deploy
+```bash
+cd chessbook/studio
+cargo run --release -- livro.epub
 ```
 
-O programa fica em `build-native/bin/Sigil.exe`. Versões, caminhos fora do padrão
-e problemas conhecidos estão em [BUILD.md](chessbook/BUILD.md).
+Os instaladores para Windows, Linux e Mac, com o Python dos plugins junto, são feitos
+como explica o [README do programa](chessbook/studio/README.md).
 
 ## Desenvolver
 
 | Pasta | Conteúdo |
 |---|---|
-| `chessbook/rust/` | O núcleo: toda a lógica de xadrez, em Rust |
-| `src/Chess/` | As janelas de xadrez, em C++ e Qt |
-| `src/Resource_Files/python3lib/sigil_chess/` | A camada em Python que os plugins usam |
+| `chessbook/rust/` | O núcleo: toda a lógica de xadrez |
+| `chessbook/studio/` | O programa: o livro, a janela e os instaladores |
+| `src/Resource_Files/python3lib/sigil_chess/` | O núcleo para os plugins e os scripts, em Python |
 | `chessbook/plugins/` | Os seis plugins |
-| `chessbook/tests/`, `chessbook/tools/` | Testes e ferramentas |
-| O resto de `src/`, `internal/`, `3rdparty/` | O Sigil |
+| `chessbook/tests/`, `chessbook/tools/` | Testes e ferramentas do núcleo em Python |
+| O resto de `src/`, `internal/`, `3rdparty/` | O que vem do Sigil: o lançador dos plugins e as bibliotecas dele, as traduções, os dicionários e os ícones |
 
-O núcleo é testado sem compilar o programa:
-
-```bash
-py -3.14 -m venv chessbook/.venv
-chessbook/.venv/Scripts/python -m pip install -e ".[dev]"
-chessbook/.venv/Scripts/python chessbook/tools/build_core.py
-chessbook/.venv/Scripts/python -m pytest
-```
-
-No Windows, um teste que abre janelas deve rodar em uma área de trabalho oculta,
-para elas não aparecerem na tela:
+Os comandos de teste estão em [BUILD.md](chessbook/BUILD.md). No Windows, um teste que
+abre janelas deve rodar em uma área de trabalho oculta, para elas não aparecerem na
+tela:
 
 ```bash
-chessbook/.venv/Scripts/python chessbook/tools/hidden_run.py --timeout 60 PROGRAMA ARGUMENTOS
+python chessbook/tools/hidden_run.py --timeout 60 PROGRAMA ARGUMENTOS
 ```
+
+O programa anterior, em C++ e Qt, saiu do projeto. O último commit com ele é
+[`f52b3a29b`](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b).
 
 ## Problemas e sugestões
 
@@ -105,8 +98,7 @@ O ChessBook Studio existe graças ao trabalho da
 [equipe do Sigil](https://github.com/Sigil-Ebook/Sigil). Dele vêm também estes
 componentes, cada um com a sua licença na própria pasta:
 
-- Hunspell, MiniZip, PCRE2 e zlib (`3rdparty/`)
-- jQuery e jQuery.ScrollTo (`src/Resource_Files/javascript/`)
-- MathJax (`src/Resource_Files/polyfills/`)
+- Hunspell (`3rdparty/`)
 - Beautiful Soup 4, modificado (`src/Resource_Files/plugin_launchers/`)
-- Gumbo e lexbor, modificados (`internal/`)
+- Gumbo, modificado (`internal/`)
+- Os dicionários, as traduções e os ícones (`src/Resource_Files/`)

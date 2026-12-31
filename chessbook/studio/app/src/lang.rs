@@ -17,6 +17,16 @@ const MORE: &str = include_str!("more_words.txt");
 /// What Sigil has no words for, or none in Portuguese, or only half of them.
 const MORE_PORTUGUESE: &[(&str, &str)] = &[
     (
+        "To have a PDF, choose to save as PDF in the dialog to print.",
+        "Para ter um PDF, escolha salvar como PDF na janela de impressão.",
+    ),
+    (
+        "Shows the first game with this design in your web browser.",
+        "Mostra a primeira partida com este estilo no navegador.",
+    ),
+    ("Python did not answer.", "O Python não respondeu."),
+    ("The chess plugins cannot work: %1", "As extensões de xadrez não podem funcionar: %1"),
+    (
         "The document has been modified.\nDo you want to save your changes?",
         "O livro foi modificado.\nVocê quer salvar as alterações?",
     ),

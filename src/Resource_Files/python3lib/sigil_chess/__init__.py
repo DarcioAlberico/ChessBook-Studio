@@ -1,9 +1,8 @@
 """ChessBook Studio — chess domain core.
 
-This package holds every piece of chess logic in the application. The C++ layer
-owns presentation and integration only; it reaches this package through
-``ChessRoutines`` (see chessbook/SPEC.md §2.2). Keeping the domain here means it
-stays testable with plain pytest, without a Qt build.
+This package is how plugins and scripts reach the chess logic, which is compiled
+from ``chessbook/rust`` into ``_native`` (see chessbook/SPEC.md §2.2). The program
+uses the same Rust code without going through here.
 
 Sub-packages
 ------------
@@ -19,8 +18,7 @@ Licensed under the GNU General Public License v3 or later.
 
 __version__ = "0.1.0"
 
-#: Bumped whenever the JSON exchanged with the C++ layer changes shape.
-#: ChessRoutines refuses to talk to a core with an unexpected value.
+#: Bumped whenever the JSON of the bridge changes shape.
 BRIDGE_SCHEMA = 1
 
 __all__ = ["BRIDGE_SCHEMA", "__version__"]

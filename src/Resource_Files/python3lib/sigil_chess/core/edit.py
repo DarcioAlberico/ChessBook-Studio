@@ -5,7 +5,7 @@ to the main line, demote the main line into a variation, delete a sub-line,
 strip an annotation. Those are the operations that make the difference between
 reading someone else's PGN and writing your own book.
 
-They live here rather than in C++ for the same reason the rules do: there is
+They live in the core rather than in the interface for the same reason the rules do: there is
 one game model, and an editing bug that corrupts a tree should be catchable by
 a test rather than by a reader noticing that move 23 vanished.
 

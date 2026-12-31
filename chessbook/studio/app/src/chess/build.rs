@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui::{Context, ScrollArea, Ui};
+use eframe::egui::{Context, OpenUrl, ScrollArea, Ui};
 use sigil_chess::core::desk::collection_title;
 use sigil_chess::core::game::Game;
 use sigil_chess::core::pgn::read_pgn_bytes;
@@ -13,9 +13,12 @@ use sigil_chess::translate::protect::restore_game;
 use studio_book::{Book, Built, path};
 
 use super::core::{Job, News};
+use super::export::page_of;
 use super::settings::Settings;
+use crate::correct::address;
 use crate::dialogs::{Dialog, Opened};
 use crate::lang::Words;
+use crate::python::Scratch;
 use crate::{Question, Studio};
 
 /// A book that was built, and what there is to say of it.
@@ -140,6 +143,18 @@ fn rebuild(sources: &[Built], was_protected: bool, spec: &BookSpec) -> Result<Re
     Ok(Rebuilt { made: Made { book, notes }, lossy })
 }
 
+/// The first game that can be read as a page of its own, to show what a design
+/// looks like.
+fn sample(sources: &[Built], was_protected: bool, spec: &BookSpec) -> Result<String, String> {
+    let games = sources.iter().flat_map(|(path, data)| read_pgn_bytes(data, path).games);
+    let game = games.into_iter().next().ok_or("The sample game could not be read.")?;
+    let mut games = vec![if was_protected { restore_game(&game) } else { game }];
+    // A page, not a book: an index of one entry would only cost time.
+    let spec = BookSpec { indexes: Vec::new(), keep_source: false, ..spec.clone() };
+    let book = build(&mut games, &spec, None).map_err(|error| error.message)?;
+    Ok(page_of(&Book::of(files(book))))
+}
+
 /// The open book made again out of its games, with its settings as they are or
 /// after the user went through them.
 pub struct Rebuild {
@@ -148,9 +163,53 @@ pub struct Rebuild {
     sources: Sources,
     job: Option<Job<Result<Rebuilt, String>>>,
     begun: bool,
+    wants_sample: bool,
+    sample: Option<Job<Result<String, String>>>,
+    /// Why there was no sample.
+    unmade: Option<String>,
 }
 
 impl Rebuild {
+    /// The settings to build with, and whether the names were protected.
+    fn wanted(&self) -> (BookSpec, bool) {
+        let was_protected = self.sources.spec.translation_mode;
+        let mut spec = self.settings.spec.clone();
+        if was_protected && spec.translation_mode {
+            // It came back translated: now it gets what was left out for that.
+            spec.translation_mode = false;
+            spec.diagram_mode = "font".into();
+            spec.font_profile = "chessmerida".into();
+            spec.embed_font = true;
+        }
+        (spec, was_protected)
+    }
+
+    /// Has the sample made, and shown by the browser once it is.
+    fn mind_sample(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
+        if std::mem::take(&mut self.wants_sample) {
+            self.unmade = None;
+            let ((spec, was_protected), games) = (self.wanted(), self.sources.games.clone());
+            self.sample = Some(Job::start(ctx, move |teller| {
+                teller.tell(sample(&games, was_protected, &spec));
+            }));
+        }
+        let Some(job) = &self.sample else { return Ok(()) };
+        let made = match job.news() {
+            News::Waiting => return Ok(()),
+            News::Some(made) => made,
+            News::Done => Err("The sample produced no page.".into()),
+        };
+        self.sample = None;
+        let page = made.map_err(|reason| studio.words.get(&reason).to_string())?;
+        let explain = |error: std::io::Error| error.to_string();
+        let scratch = Scratch::new().map_err(explain)?;
+        let path = scratch.folder("sample").map_err(explain)?.join("sample.html");
+        std::fs::write(&path, page).map_err(explain)?;
+        studio.chess.sample = Some(scratch);
+        ctx.open_url(OpenUrl::new_tab(address(&path.to_string_lossy())));
+        Ok(())
+    }
+
     fn put(&mut self, studio: &mut Studio, ctx: &Context, built: Rebuilt) -> Result<(), String> {
         let Rebuilt { made, lossy } = built;
         let book = studio.book().ok_or_else(String::new)?;
@@ -273,10 +332,21 @@ impl Dialog for Rebuild {
                 .max_height(height)
                 .min_scrolled_height(height)
                 .show(ui, |ui| self.settings.show(ui, words));
+            ui.add_enabled_ui(self.sample.is_none(), |ui| {
+                let button = ui.button(words.get("Sample page"));
+                let said = "Shows the first game with this design in your web browser.";
+                self.wants_sample = button.on_hover_text(words.get(said)).clicked();
+            });
+            if let Some(reason) = &self.unmade {
+                ui.colored_label(ui.visuals().error_fg_color, reason);
+            }
         }
     }
 
     fn follow_up(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
+        if let Err(reason) = self.mind_sample(studio, ctx) {
+            self.unmade = Some(reason);
+        }
         let Some(job) = &self.job else { return Ok(()) };
         let built = match job.news() {
             News::Waiting => return Ok(()),
@@ -289,15 +359,7 @@ impl Dialog for Rebuild {
     }
 
     fn accept(&mut self, _: &mut Studio, ctx: &Context) -> Result<(), String> {
-        let was_protected = self.sources.spec.translation_mode;
-        let mut spec = self.settings.spec.clone();
-        if was_protected && spec.translation_mode {
-            // It came back translated: now it gets what was left out for that.
-            spec.translation_mode = false;
-            spec.diagram_mode = "font".into();
-            spec.font_profile = "chessmerida".into();
-            spec.embed_font = true;
-        }
+        let (spec, was_protected) = self.wanted();
         let games = self.sources.games.clone();
         self.job = Some(Job::start(ctx, move |teller| {
             teller.tell(rebuild(&games, was_protected, &spec));
@@ -315,7 +377,16 @@ impl Studio {
             return;
         }
         let settings = Settings::new(sources.spec.clone());
-        let dialog = Rebuild { settings, has_form, sources, job: None, begun: false };
+        let dialog = Rebuild {
+            settings,
+            has_form,
+            sources,
+            job: None,
+            begun: false,
+            wants_sample: false,
+            sample: None,
+            unmade: None,
+        };
         self.dialog = Some(Opened::new(dialog));
     }
 
@@ -346,6 +417,15 @@ mod tests {
         let book = Book::of(files(made.book));
         assert_eq!((book.problem(), book.package().title.as_str()), (None, "torneio"));
         assert!(from_pgn(PGN.as_bytes(), "a.pgn", &[9], BookSpec::default()).is_err());
+    }
+
+    #[test]
+    fn a_sample_is_the_first_game_with_its_diagrams() {
+        let sources = [("a.pgn".to_string(), PGN.replace("e5 *", "{[#]} e5 *").into_bytes())];
+        let page = sample(&sources, false, &BookSpec::default()).unwrap();
+        assert!(page.contains("data:image/svg+xml") && page.contains("cb-move"), "{page}");
+        assert!(!page.contains("d4"));
+        assert!(sample(&[], false, &BookSpec::default()).is_err());
     }
 
     #[test]

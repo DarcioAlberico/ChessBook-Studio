@@ -174,7 +174,7 @@ fn translate_run<'py>(
     to_python(args.py(), &outcome.to_value())
 }
 
-/// Run one of the C++ layer's calls: JSON text in, JSON text out.
+/// Run one of the calls of the bridge: JSON text in, JSON text out.
 #[pyfunction]
 fn bridge_call(py: Python<'_>, name: &str, request: &str) -> String {
     py.detach(|| bridge::call(name, request))

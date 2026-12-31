@@ -98,7 +98,7 @@ impl Studio {
 }
 
 /// The address of a file of this machine.
-fn address(path: &str) -> String {
+pub fn address(path: &str) -> String {
     // The colon of a drive is no escape.
     let path = path::encode(&path.replace('\\', "/")).replacen("%3A", ":", 1);
     format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" })

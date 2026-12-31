@@ -1,11 +1,10 @@
 # Roteiro da interface em Rust
 
-O programa novo (`chessbook/studio`) cresce ao lado do Sigil atual, que continua
-sendo o que se usa até o novo fazer tudo o que ele faz. A decisão e o que ela
-custa estão na [D-008](../DECISIONS.md).
-
-Cada etapa termina com o programa funcionando e com os seus testes. Uma janela só
-sai do C++ quando a etapa 10 fecha.
+O programa (`chessbook/studio`) cresceu ao lado do Sigil, em C++, até fazer o que ele
+fazia, e ficou no lugar dele. A decisão e o que ela custa estão na
+[D-008](../DECISIONS.md) e na [D-009](../DECISIONS.md). O último commit com o C++, de
+onde são os nomes da terceira coluna, é
+[`f52b3a29b`](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b).
 
 | Etapa | O que entra | O que substitui em `src/` | Estado |
 |---|---|---|---|
@@ -18,7 +17,7 @@ sai do C++ quando a etapa 10 fecha.
 | 7. Formatação e buscas salvas | Botões de formatação, edição por tags, ir ao link ou ao estilo, clipes, buscas salvas, escolher o que substituir, caracteres especiais | `ClipEditor`, `SearchEditor`, `SelectCharacter` | feita |
 | 8. Relatórios e histórico | Relatórios, pontos de restauração, comparação | `Reports`, `ManageRepos`, `ChgViewer` | feita |
 | 9. Plugins e automação | Execução dos plugins em Python que já existem | `PluginRunner`, `EmbedPython`, `AutomateEditor` | feita |
-| 10. Troca | Preferências, atalhos, todos os idiomas, instalador, macOS e Linux; o C++ sai | o resto de `src/` | em partes, abaixo |
+| 10. Troca | Preferências, atalhos, todos os idiomas, instalador, macOS e Linux; o C++ sai | o resto de `src/` | feita |
 
 ## Limites da etapa 1
 
@@ -68,7 +67,6 @@ sai do C++ quando a etapa 10 fecha.
 
 ## Limites da etapa 5
 
-- Faltam a exportação para PDF e a página de amostra em *Estilo do livro*.
 - Traduzir o livro, e recuperar as partidas de um livro traduzido, dependem dos
   plugins `TranslateBook` e `BuildBook`.
 - Remontar o livro muda os capítulos das partidas e não pode ser desfeito. O sumário
@@ -177,7 +175,7 @@ funcionando e com os seus testes, como as etapas.
 | 10.3 Idiomas | Os outros idiomas do Sigil | feita |
 | 10.4 Instalador | O lançador das extensões e o Python junto do programa, sem precisar do Sigil; instalador para Windows | feita |
 | 10.5 macOS e Linux | A página do capítulo no Linux; o programa testado e empacotado nos dois | feita |
-| 10.6 O C++ sai | Só depois de o usuário aprovar | |
+| 10.6 O C++ sai | PDF do livro, página de exemplo do estilo e diagnóstico, que ainda faltavam; o C++ sai do projeto | feita |
 
 ## Limites da parte 10.1
 
@@ -282,3 +280,13 @@ funcionando e com os seus testes, como as etapas.
   Linux e no Mac com as deste projeto; as de outros autores podem depender do Windows.
 - Os testes em Linux e Mac foram feitos nas máquinas do GitHub, que não têm placa de
   vídeo, impressora nem tela de alta resolução.
+
+## Limites da parte 10.6
+
+- *Salvar Livro Como > PDF* abre o diálogo de impressão do sistema com o livro inteiro, e
+  é nele que se escolhe salvar como PDF. O programa anterior gravava o arquivo direto. Num
+  livro grande, o diálogo demora alguns segundos para aparecer.
+- A página de exemplo do estilo abre no navegador do sistema, e não numa janela do programa.
+- O diagnóstico é do Python dos plugins. As janelas de xadrez não dependem dele.
+- *Converter Notação da Seleção* e *Regerar Todos os Diagramas* não existem: o primeiro só
+  mostrava um aviso, e o segundo era o mesmo que reconstruir o livro.

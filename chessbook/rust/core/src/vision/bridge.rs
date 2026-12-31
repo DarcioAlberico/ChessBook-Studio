@@ -1,4 +1,4 @@
-//! The C++ layer's calls about diagrams in pictures.
+//! The calls about diagrams in pictures.
 
 use super::api;
 use super::array::Grey;

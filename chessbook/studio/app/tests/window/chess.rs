@@ -3,6 +3,7 @@
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
 
+use eframe::egui::OutputCommand;
 use sigil_chess::board::Board;
 
 use super::*;
@@ -324,6 +325,48 @@ fn a_book_gives_away_its_games_and_itself_as_a_page() {
     settle(&mut window);
     let page = std::fs::read_to_string(&page.0).unwrap();
     assert!(page.contains("Caio") && page.contains("data:image/svg+xml") | !page.contains("<img"));
+}
+
+#[test]
+fn a_design_is_seen_before_the_book_is_built_with_it() {
+    let mut window = imported();
+    let before = paths(&window, "");
+    chess(&mut window, "Book Style...");
+    window.get_by_role_and_label(Role::Button, "Sample page").click();
+    let start = Instant::now();
+    let address = loop {
+        assert!(start.elapsed() < Duration::from_secs(60), "the sample never came");
+        window.step();
+        let opened = window.output().platform_output.commands.iter().find_map(|it| match it {
+            OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+            _ => None,
+        });
+        if let Some(address) = opened {
+            break address;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    settle(&mut window);
+    assert!(address.starts_with("file:///") && address.ends_with("/sample.html"), "{address}");
+    // Nothing of the book changed.
+    tap(&mut window, "Cancel");
+    assert_eq!(paths(&window, ""), before);
+}
+
+#[test]
+fn what_the_plugins_have_is_told_or_why_it_cannot_be() {
+    let mut window = window(None);
+    window.state_mut().set_sigil(env!("CARGO_MANIFEST_DIR"), "");
+    chess(&mut window, "Diagnostics...");
+    assert!(has(&window, "The chess plugins cannot work"));
+    tap(&mut window, "Close");
+    let sigil = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/Resource_Files");
+    window.state_mut().set_sigil(&sigil.to_string_lossy(), "");
+    chess(&mut window, "Diagnostics...");
+    // What it says depends on what the Python here has.
+    wait(&mut window, "what Python has", |window| {
+        has(window, "Core version") || has(window, "The chess plugins cannot work")
+    });
 }
 
 /// A diagram seen from Black's side, as a book may have one.

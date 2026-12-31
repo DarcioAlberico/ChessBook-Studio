@@ -1,9 +1,9 @@
 # ChessBook Studio — Python core tooling.
 #
-# The chess domain lives in src/Resource_Files/python3lib/sigil_chess/ so that
-# it ships inside the application's embedded Python. This file exists only to
-# make that package testable and lintable from the repository root, without a
-# Qt build. See chessbook/SPEC.md §2.1.
+# The Python side of the chess core lives in
+# src/Resource_Files/python3lib/sigil_chess/, which goes with the program for the
+# plugins to use. This file exists only to make that package testable and lintable
+# from the repository root. See chessbook/SPEC.md §2.1.
 
 [project]
 name = "sigil-chess"
@@ -39,16 +39,14 @@ line-length = 100
 target-version = "py311"
 src = ["src/Resource_Files/python3lib"]
 
-# Lint only what this project owns. Everything else under src/ is upstream
-# Sigil code that we deliberately leave untouched to keep rebases clean.
+# Lint only what this project owns. Everything else under src/ is Sigil's, for
+# the plugins, and stays as it came.
 extend-exclude = [
     ".github",
     "3rdparty",
-    "ci_scripts",
     "docs",
     "internal",
     "src/Resource_Files/plugin_launchers",
-    "src/Resource_Files/python_pkg",
     # By name: ruff's "*" also matches "/", so "python3lib/*.py" would leave
     # out sigil_chess, the package this file is here to check.
     "src/Resource_Files/python3lib/cssreformatter.py",

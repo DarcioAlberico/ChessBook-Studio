@@ -88,7 +88,7 @@ e uma nota no changelog.
 
 ## D-006 — As janelas de xadrez chamam o Rust direto
 
-- **Status:** aceita (2026-12-25)
+- **Status:** encerrada pela D-009 (era aceita desde 2026-12-25)
 - **Decisão:** o executável liga o núcleo como biblioteca C
   (`chessbook/rust/capi`), em vez de passar pelo Python embutido. A lógica que
   ainda estava nas janelas em C++ foi para o Rust: onde uma partida começa e
@@ -127,8 +127,8 @@ e uma nota no changelog.
 
 ## D-008 — A interface inteira em Rust, com egui
 
-- **Status:** aceita (2026-12-26); substitui a parte da D-006 que mantinha as
-  janelas e o Sigil original em C++
+- **Status:** aceita (2026-12-26), concluída pela D-009; substitui a parte da D-006
+  que mantinha as janelas e o Sigil original em C++
 - **Decisão:** um programa novo em `chessbook/studio`, com `egui`, cresce ao lado
   do atual, uma etapa por vez ([roteiro](studio/ROADMAP.md)). O C++ só sai
   quando o novo fizer tudo o que ele faz. A página do capítulo é desenhada pelo
@@ -145,6 +145,25 @@ e uma nota no changelog.
   salvo com os mesmos bytes, mesmo fora do manifesto, que o Sigil descarta.
 - **Consequência:** o programa novo exige Rust 1.95 e o WebView2, que já vem no
   Windows 11. Os plugins e o `Sigil.exe` continuam como estão.
+
+## D-009 — O C++ sai do projeto
+
+- **Status:** aceita (2026-12-30); encerra a D-006 e conclui a D-008
+- **Decisão:** o programa em C++ e Qt, a biblioteca C que ele usava
+  (`chessbook/rust/capi`) e tudo o que só servia para compilá-lo ou empacotá-lo saem.
+  O ChessBook Studio passa a ser `chessbook/studio`. O último commit com o C++ é
+  [`f52b3a29b`](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b).
+- **O que fica do Sigil:** o lançador dos plugins, em Python, com as duas bibliotecas
+  que ele carrega (Gumbo e Hunspell, em C e C++, sem mudanças); as traduções, os
+  dicionários, os exemplos de recortes e buscas e os ícones.
+- **Alternativa rejeitada:** manter os dois programas. Cada mudança teria de ser feita
+  duas vezes, e o C++ já não era o que se usava para o que é novo.
+- **O que se perde:** não há mais rebase com o Sigil. Uma correção de lá só entra se
+  alguém a escrever aqui, a não ser no lançador dos plugins, que pode ser copiado de
+  novo. O que o programa novo faz diferente está nos limites do
+  [roteiro](studio/ROADMAP.md).
+- **Compatibilidade:** os livros, os plugins, `BRIDGE_SCHEMA` e a pasta de preferências
+  são os mesmos. Um `Sigil.exe` já compilado continua funcionando.
 
 ## Como registrar uma nova quebra
 

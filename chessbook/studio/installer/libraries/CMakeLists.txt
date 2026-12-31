@@ -11,6 +11,5 @@ endforeach()
 
 set( ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." )
 add_subdirectory( "${ROOT}/internal/gumbo" gumbo )
-# It has others, which are only made when asked for.
-add_subdirectory( "${ROOT}/3rdparty" 3rdparty EXCLUDE_FROM_ALL )
+add_subdirectory( "${ROOT}/3rdparty" 3rdparty )
 add_custom_target( launcher_libraries ALL DEPENDS sigilgumbo hunspell )

@@ -1,4 +1,4 @@
-//! The C++ layer's calls answered by this area.
+//! The calls answered by this area.
 
 use crate::error::Result;
 use crate::json::Value;

@@ -3,7 +3,7 @@
 Everything downstream — the layout engine, the move list widget, the validator —
 reads this model rather than PGN text. It is deliberately a plain tree of
 dataclasses: no chess logic, no rendering, no I/O. That keeps it cheap to
-serialize across the C++ bridge and cheap to reason about.
+serialize across the bridge and cheap to reason about.
 
 Design notes
 ------------

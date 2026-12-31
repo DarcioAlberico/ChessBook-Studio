@@ -2,6 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use eframe::egui::Context;
 use sigil_chess::core::desk::join_pgn;
 use sigil_chess::layout::epub::Files;
 use sigil_chess::layout::export::{Assets, assemble, count_sections, html_folder};
@@ -69,6 +70,11 @@ fn site(book: &Book) -> Files {
         }
     }
     site
+}
+
+/// A book as one page with everything inside it.
+pub fn page_of(book: &Book) -> String {
+    assemble(&files_of(book), &book.package().title, &language(book), true, Assets::Inline).0
 }
 
 /// Writes a file whole or not at all.
@@ -148,9 +154,7 @@ impl Studio {
             return;
         };
         let Some(book) = self.book() else { return };
-        let package = book.package();
-        let (page, _) =
-            assemble(&files_of(book), &package.title, &language(book), true, Assets::Inline);
+        let page = page_of(book);
         let name = path.display().to_string();
         if write_whole(&path, page.as_bytes()).is_ok() {
             let said = "Saved %1. Everything is inside it -- styles and diagrams both.";
@@ -158,6 +162,19 @@ impl Studio {
         } else {
             self.not_written(&name);
         }
+    }
+
+    /// Has the user print the whole book, which every system also does to a PDF.
+    pub(crate) fn export_pdf(&mut self, ctx: &Context) {
+        if !self.has_chapters() {
+            return;
+        }
+        let Some(book) = self.book() else { return };
+        let title = &book.package().title;
+        let (page, beside) =
+            assemble(&files_of(book), title, &language(book), true, Assets::Beside);
+        self.print_sheet(ctx, page, beside.into_iter().collect());
+        self.say("To have a PDF, choose to save as PDF in the dialog to print.");
     }
 
     pub(crate) fn export_folder(&mut self) {

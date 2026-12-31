@@ -1,19 +1,15 @@
 # ChessBook Studio — Build and development
 
-Three things build separately, on purpose.
+Two things build separately, on purpose.
 
-The **chess core** is a Rust library, `chessbook/rust/`, with no Qt dependency.
-You can develop and test all of it without a C++ build. This is where nearly all
-the domain work happens — see chessbook/SPEC.md §2.1 for why. The Python package
-`sigil_chess` is a thin layer over it: the plugins and scripts call that, and
-it calls the compiled `sigil_chess/_native`. The program's own windows do not go
-through Python: the executable links the same core as a C library, `rust/capi`.
+The **program**, `chessbook/studio/`, is the editor, in Rust. Its
+[README](studio/README.md) (in Portuguese) says how to run it and how to make the
+installers.
 
-The **new interface**, `chessbook/studio/`, is a separate Rust program that will
-replace the C++ one; its [README](studio/README.md) says how to build it.
-
-The **application** is the Sigil C++/Qt6 build, which needs the full toolchain.
-You only need it when touching `src/` C++ code.
+The **chess core** is a Rust library, `chessbook/rust/`, with no window in it. The
+program links it. The Python package `sigil_chess` is a thin layer over it: the
+plugins and scripts call that, and it calls the compiled `sigil_chess/_native`.
+This is where nearly all the chess work happens — see chessbook/SPEC.md §2.1 for why.
 
 ---
 
@@ -41,8 +37,8 @@ The module goes to `src/Resource_Files/python3lib/sigil_chess/` and is not
 committed. One build serves every Python from 3.11 on. Library versions are
 locked in `chessbook/rust/Cargo.lock`.
 
-Python 3.14 matches the interpreter Sigil embeds. 3.11 is the floor and is also
-covered in CI, so the core stays runnable on older embedded builds.
+Python 3.14 is the one the installers carry. 3.11 is the floor and is also covered
+in CI.
 
 ### Test and lint
 
@@ -52,7 +48,7 @@ chessbook/.venv/Scripts/python -m pytest --cov=sigil_chess --cov-report=term-mis
 chessbook/.venv/Scripts/python -m ruff check .
 
 cd chessbook/rust
-cargo test --package sigil-chess --package sigil-chess-io --package sigil-chess-capi
+cargo test --package sigil-chess --package sigil-chess-io
 cargo clippy --workspace --all-targets
 cargo fmt --check
 ```
@@ -62,8 +58,7 @@ cargo fmt --check
 into the tree.
 
 Ruff is scoped to code this project owns. Everything else under `src/`,
-`3rdparty/`, `internal/` and `.github/` is upstream Sigil and is excluded — do
-not lint or reformat it, or rebases stop being cheap.
+`3rdparty/` and `internal/` came from Sigil and is excluded.
 
 ### Validating the books
 
@@ -93,7 +88,7 @@ validate them, which is enough to check one by hand.
 
 ### Exercising the bridge by hand
 
-The Python side of the bridge answers the same calls as the C library, which is
+The Python side of the bridge answers the same calls the program makes, which is
 the fastest way to check one:
 
 ```bash
@@ -115,145 +110,42 @@ Confirmed working on 2026-07-31, Windows 11:
 | fontTools | 4.63.0 |
 | Pillow | 12.3.0 |
 
-Note that Sigil pins Pillow 11.1.0 in
-[winreqs.txt](../src/Resource_Files/python_pkg/winreqs.txt). The development
-venv floats ahead; nothing in the core depends on the difference yet, but the
-raster backend (Phase 2) must be tested against the pinned version.
+The installers carry the versions in
+[requirements.txt](studio/installer/requirements.txt), without NumPy and fontTools,
+which only the tests and tools use.
 
 ---
 
-## Application
-
-Follow the upstream Sigil documentation, which is unchanged:
-
-* Windows — [docs/Building_Sigil_on_Windows_with_Qt6.md](../docs/Building_Sigil_on_Windows_with_Qt6.md)
-* Linux — [docs/Building_on_Linux.md](../docs/Building_on_Linux.md)
-* macOS — [docs/Building_Sigil_On_MacOSX_With_Qt6.txt](../docs/Building_Sigil_On_MacOSX_With_Qt6.txt)
-
-### Configuração nativa reproduzível
-
-Para o primeiro build local, use uma pasta fora da árvore de fontes. No
-Windows, com CMake, MSVC e Qt6 disponíveis:
-
-```powershell
-pwsh -File chessbook/tools/native_build.ps1 `
-  -BuildDirectory build-native `
-  -Generator 'Visual Studio 18 2026' `
-  -Architecture x64 `
-  -Build `
-  -Deploy
-```
-
-O script detecta automaticamente o CMake instalado pelo Visual Studio e uma
-instalação Qt6 em `C:\Qt`. Para outros caminhos, use `-CMakePath` e `-Qt6Dir`,
-ou defina `Qt6_DIR`/`CMAKE_PREFIX_PATH`. O script configura o projeto com
-`PKG_SYSTEM_PYTHON=1`, que é o modo usado para validar a integração com o
-Python empacotado. Ninja continua disponível com `-Generator Ninja` quando o
-ambiente já tiver um compilador configurado no `PATH`.
-
-`-Deploy` copia as DLLs Qt detectadas pelo `windeployqt`, o processo
-`QtWebEngineProcess`, recursos Chromium, `python314.dll` e as pastas `Lib`/`DLLs`
-do Python para `build-native/bin`. Essas últimas são necessárias porque o
-interpretador embutido usa configuração isolada e não enxerga a instalação
-externa do Python.
-
-> **PySide6 ≥ 6.11.2 no Python de origem.** Com Python 3.14, o PySide6 6.11.0
-> derruba o processo de qualquer plugin que deixe um diálogo aberto por alguns
-> segundos (*access violation* em `PyObject_Malloc`). O `-Deploy` copia o
-> `site-packages` do Python do sistema e avisa se encontrar uma versão anterior;
-> corrija com `python -m pip install --upgrade "PySide6>=6.11.2"` e repita.
-Sem essa etapa, `Sigil.exe` compila mas não é executável diretamente a partir da
-pasta de build.
-
-Critérios do smoke test nativo:
-
-1. CMake encontra Qt6, Python3 e todas as bibliotecas internas.
-2. O alvo `Sigil` compila sem erros de MOC/UIC ou link.
-3. O executável inicia e carrega `sigil_chess.bridge`.
-4. Um PGN abre, uma posição FEN é validada e um diagrama SVG é renderizado.
-5. O processo termina sem traceback Python ou recurso ausente.
-
-O diretório de build não deve ser commitado. Para ambientes CI, mantenha o
-build em um diretório temporário e publique apenas logs e o artefato final.
-
-Antes de um build nativo, a integração dos arquivos novos pode ser verificada
-sem Qt ou compilador:
+## The program
 
 ```bash
-python chessbook/tools/check_native_manifest.py
+cd chessbook/studio
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
 ```
 
-### How the chess core gets packaged
+On Windows, a test that opens windows should run on a hidden desktop, with
+`chessbook/tools/hidden_run.py`.
 
-It rides along automatically. The build copies
-`src/Resource_Files/python3lib/` wholesale — see
-[src/qt6sigil.cmake:469](../src/qt6sigil.cmake#L469) for the desktop copy and
-[:671](../src/qt6sigil.cmake#L671) for the install rule — so `sigil_chess/`
-needs no CMake entry of its own. Only C++ files do.
+### The launcher of the plugins
 
-The compiled core has to be in that directory before it is copied, so the
-`chesscore` target runs `chessbook/tools/build_core.py` before the executable is
-linked. The same step makes the C library the executable links. This needs
-`cargo` on the `PATH`. If you compiled the core yourself, with
-`build_core.py --with-library`, configure with `-DCHESSBOOK_BUILD_CORE=OFF` and
-`-DCHESSBOOK_CORE_LIBRARY=<path>`; the path is `sigil_chess_capi.lib`, or
-`libsigil_chess_capi.a`, in cargo's target directory.
+The plugins of Sigil run in Python, through Sigil's own launcher:
+`src/Resource_Files/plugin_launchers` and `src/Resource_Files/python3lib`. It loads two
+libraries in C and C++, Gumbo (`internal/gumbo`) and Hunspell (`3rdparty/hunspell`),
+which `chessbook/studio/installer/package.py` builds with CMake. That is all the C and
+C++ there is in this repository. A program run from the source finds the launcher in
+the package that was made from it, in `chessbook/studio/dist`, or in an installed Sigil.
 
-### Runtime dependencies
+### Translations
 
-`chess`, `numpy` and `fonttools` were added to
-[winreqs.txt](../src/Resource_Files/python_pkg/winreqs.txt). The macOS and Linux
-packaging paths need the same addition before a release build; `numpy` on the
-relocatable macOS framework is the known-awkward one (native extensions plus
-signing) and is called out as a Phase 0 risk in the roadmap.
+A text of the program is written in English and looked up as it is written:
 
----
+* in Portuguese, in `MORE_PORTUGUESE` of `chessbook/studio/app/src/lang.rs`, then in
+  `src/Resource_Files/ts/chessbook_pt_BR.ts` and `sigil_pt_BR.ts`;
+* in the other languages, in `chessbook/studio/app/src/more_words.txt`, then in the
+  `sigil_*.ts` of that language.
 
-## Working against upstream
-
-```bash
-git fetch upstream
-git log --oneline upstream-tracking..upstream/master
-```
-
-`upstream-tracking` holds the pristine snapshot; `main` holds our work. Rebase
-monthly. The C++ files we modify are listed in chessbook/ROADMAP.md under
-"Arquivos existentes que serão modificados" — keeping that list short is the
-whole strategy.
-
-## Traduções
-
-O ChessBook mantém um catálogo **próprio**, separado dos dezoito `sigil_*.ts` do
-upstream. Mesclar as strings de xadrez no `base.ts` reescreveria todos eles a
-cada extração, que é exatamente o conflito que a estratégia de rebase evita. Um
-segundo `QTranslator` em [main.cpp](../src/main.cpp) custa doze linhas; o Qt
-consulta os catálogos instalados em ordem, então uma string encontrada aqui e
-uma encontrada no catálogo do Sigil se comportam igual.
-
-Extrair as strings depois de mexer na interface de xadrez:
-
-```bash
-cd src/Resource_Files/ts
-lupdate -locations none \
-    ../../Chess \
-    ../../EmbedPython/ChessRoutines.cpp ../../EmbedPython/ChessRoutines.h \
-    ../../Tabs/PgnTab.cpp ../../Tabs/PgnTab.h \
-    ../../Importers/ImportPGN.cpp ../../Importers/ImportPGN.h \
-    ../../Misc/PgnHighlighter.cpp ../../ResourceObjects/PgnResource.cpp \
-    ../../Dialogs/ReportsWidgets/ChessReportWidget.cpp \
-    -ts chessbook_base.ts chessbook_pt_BR.ts
-```
-
-`-locations none` é deliberado: sem números de linha, o arquivo só muda quando
-uma string muda, e não a cada edição em volta dela.
-
-`chessbook_base.ts` é o catálogo de origem, sem traduções — é dele que um
-tradutor parte. Cada `chessbook_<lang>.ts` é editado no **Qt Linguist**. O
-CMake compila todos os `chessbook_*.ts` menos o `base` e os copia junto com os
-do Sigil; uma linguagem sem catálogo simplesmente não carrega nenhum e as
-strings aparecem em inglês, uma a uma.
-
-> **No build de desenvolvimento no Windows** os `.qm` ficam em
-> `build/src/` e **não** são copiados para junto do executável — isso só
-> acontece ao montar o pacote. Para testar a tradução rodando, copie-os à mão
-> para `build/bin/translations/`.
+The `.ts` files are the ones Sigil and the program before this one had. They are read
+when the program is compiled, and no tool writes them any more: a new text goes to
+`lang.rs`. A text without a translation shows in English.

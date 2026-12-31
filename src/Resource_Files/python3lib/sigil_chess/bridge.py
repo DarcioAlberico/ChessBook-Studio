@@ -1,15 +1,15 @@
-"""The single entry point the C++ layer calls into.
+"""The calls of the chess core, as plugins and scripts make them.
 
-``ChessRoutines`` on the C++ side does not import chess modules directly. It
-calls the functions here, hands over a JSON string, and gets a JSON string back.
-Keeping the boundary that narrow means the domain can be refactored freely
-without touching Qt, and every call is trivially reproducible from a shell.
+Each function takes a JSON string and gives one back. Keeping the boundary that
+narrow means the core can be refactored freely without touching its callers, and
+every call is trivially reproducible from a shell. The program itself asks the
+same calls of the Rust core, without Python.
 
 Every function follows the same contract:
 
 * it takes and returns ``str`` (JSON), never Python objects;
 * it never raises — failures come back as ``{"ok": false, "error": ...}``;
-* the reply always carries ``schema``, so a stale core and a new binary notice
+* the reply always carries ``schema``, so a stale core and a new caller notice
   each other instead of misreading fields.
 
 Copyright (C) 2026 ChessBook Studio contributors.
@@ -78,8 +78,8 @@ def _failure(error: str, *, detail: str = "") -> str:
 def _guard(handler: Callable[..., dict[str, Any]], *args: Any) -> str:
     """Run *handler*, turning any exception into a structured reply.
 
-    An unhandled exception here would surface as a Python traceback inside a Qt
-    dialog, so the boundary swallows everything and reports it as data.
+    An unhandled exception here would surface as a traceback inside a dialog of
+    a plugin, so the boundary swallows everything and reports it as data.
     """
     try:
         return _reply(handler(*args))
@@ -88,10 +88,10 @@ def _guard(handler: Callable[..., dict[str, Any]], *args: Any) -> str:
 
 
 def diagnostics() -> str:
-    """Report what the embedded interpreter actually has available.
+    """Report what the Python of the plugins actually has available.
 
-    This is the Phase 0 smoke test: if the packaging step forgot a dependency,
-    this is where it shows up, with a name instead of an ImportError.
+    If the packaging forgot a dependency, this is where it shows up, with a name
+    instead of an ImportError. *Chess > Diagnostics* shows it.
     """
 
     def run() -> dict[str, Any]:
@@ -165,7 +165,7 @@ def parse_pgn_json(request_json: str) -> str:
     ``text`` is for PGN that is already Unicode -- the editor buffer, a sample
     typed into a dialog. A file read from disk must come as ``bytes_base64``
     so that ``detect_encoding`` sees the raw bytes: a Windows-1251 export from
-    a Russian ChessBase or Chess Assistant decoded as UTF-8 on the C++ side
+    a Russian ChessBase or Chess Assistant decoded as UTF-8 by the caller
     arrives with every Cyrillic comment already turned into U+FFFD, and no
     amount of detection afterwards can bring the letters back.
 
@@ -336,7 +336,7 @@ def build_book_json(request_json: str) -> str:
         {"games": [...], "spec": {...}, "cache_path": "..."}
 
     This can run for minutes on a large book, so it must never be called from
-    the UI thread — see the note on ``ChessRoutines``. ``cache_path`` opts into
+    the thread of a window. ``cache_path`` opts into
     the incremental rebuild; without it every build is a full one.
     """
     return bridge_call("build_book", request_json)
@@ -368,7 +368,7 @@ def export_book_json(request_json: str) -> str:
 def book_options_json(request_json: str = "{}") -> str:
     """Everything a book-settings dialog needs to offer, and the defaults.
 
-    The alternative was to write the same lists again in C++, where they would
+    The alternative was to write the same lists again in the interface, where they would
     be right on the day they were written. A template added to the core would
     then be invisible to the interface until somebody remembered to add it
     twice; asking is how the two stay in step.
@@ -387,8 +387,8 @@ def book_options_json(request_json: str = "{}") -> str:
 def tools_json(request_json: str = "{}") -> str:
     """List the shared user-facing ChessBook tools.
 
-    The native UI and automation can discover the same tool names as the
-    command-line and plugin callers without duplicating a catalog in C++.
+    Whoever offers them can discover their names here, without a catalog of its
+    own.
     """
     return bridge_call("tools", request_json)
 
@@ -497,9 +497,8 @@ def scan_diagrams_json(request_json: str) -> str:
     so the caller already has real files and moving a book's worth of images
     through a JSON string would cost more than the recognition does.
 
-    This one runs for about a minute over a two-hundred-diagram book. It is the
-    reason the C++ side dispatches to a worker thread — see the note on
-    ``ChessRoutines``.
+    This one runs for about a minute over a two-hundred-diagram book. It is not
+    for the thread of a window.
     """
     return bridge_call("scan_diagrams", request_json)
 

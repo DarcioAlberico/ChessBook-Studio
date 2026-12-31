@@ -1,4 +1,4 @@
-//! The C++ layer's calls about checking a book.
+//! The calls about checking a book.
 
 use super::api::{report, validate};
 use crate::error::Result;

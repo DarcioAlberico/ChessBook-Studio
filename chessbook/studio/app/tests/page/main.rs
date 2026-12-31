@@ -269,6 +269,19 @@ fn steps() -> VecDeque<Step> {
         step("another dress", |walk, _, _| walk.preview.wear(dress(true), (1, false)), |_| true),
         load("its chapter", "a b.xhtml", "", 4),
         say("where the scripts run", "String(window.ran)", |_, said| said == "true"),
+        step(
+            "a whole book is lent",
+            |walk, _, _| {
+                let page = "<!DOCTYPE html><html><body><img src=\"Images/d.svg\"/></body></html>";
+                let drawing =
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"9\"/>";
+                walk.preview.pages.lend("whole/", "text/html", page.into());
+                walk.preview.pages.lend("whole/Images/d.svg", "image/svg+xml", drawing.into());
+            },
+            |_| true,
+        ),
+        load("to be printed", "whole/", "", 4),
+        say("with the images beside it", "document.images[0].naturalWidth", |_, said| said == "30"),
     ]);
     steps.into()
 }

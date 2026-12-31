@@ -1,5 +1,10 @@
 # ChessBook Studio — Roadmap de implementação
 
+> **Histórico.** Este documento acompanhou o programa em C++, que saiu do projeto na
+> parte 10.6 da [interface em Rust](studio/ROADMAP.md). Os caminhos em `src/` que ele
+> cita são os do último commit com aquele código,
+> [`f52b3a29b`](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b).
+
 Este documento converte o estado atual do projeto em uma sequência de entrega
 técnica. O objetivo é chegar a uma versão demonstrável, reproduzível e
 empacotável sem bloquear o desenvolvimento do Sigil upstream.

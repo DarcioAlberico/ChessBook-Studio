@@ -1,4 +1,4 @@
-//! The C++ layer's calls about engines.
+//! The calls about engines.
 //!
 //! Analysing a game is the one job in this program that is both slow and
 //! open-ended, so it is split: ask what work there is, do one unit of it,

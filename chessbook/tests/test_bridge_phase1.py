@@ -1,4 +1,4 @@
-"""Tests for the Phase 1 additions to the C++ bridge."""
+"""Tests for the Phase 1 additions to the bridge."""
 
 from __future__ import annotations
 

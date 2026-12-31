@@ -1,7 +1,7 @@
 //! ChessBook Studio -- chess domain core.
 //!
-//! Every piece of chess logic in the application lives here. The C++ layer owns
-//! presentation; the Python package `sigil_chess` is the surface plugins and
+//! Every piece of chess logic in the application lives here. The program,
+//! `chessbook/studio`, uses this crate itself; the Python package `sigil_chess` is the surface plugins and
 //! scripts import, and forwards to this crate.
 //!
 //! Copyright (C) 2026 ChessBook Studio contributors.

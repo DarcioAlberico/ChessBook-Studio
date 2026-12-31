@@ -87,10 +87,10 @@ class Match:
 
 def why(error):
     """What went wrong, and in which line of the function."""
-    said = "%s: %s" % (type(error).__name__, error)
+    said = f"{type(error).__name__}: {error}"
     lines = [at.lineno for at in traceback.extract_tb(error.__traceback__)
              if at.filename == "<string>"]
-    return "%s (line %d)" % (said, lines[-1]) if lines else said
+    return f"{said} (line {lines[-1]})" if lines else said
 
 
 def answer(request):

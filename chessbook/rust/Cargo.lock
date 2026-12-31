@@ -1037,13 +1037,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sigil-chess-capi"
-version = "0.1.0"
-dependencies = [
- "sigil-chess",
-]
-
-[[package]]
 name = "sigil-chess-io"
 version = "0.1.0"
 dependencies = [

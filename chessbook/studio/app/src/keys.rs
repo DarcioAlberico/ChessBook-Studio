@@ -316,7 +316,7 @@ fn entry_of_sigil(id: &str) -> Option<&'static Entry> {
 }
 
 /// What Sigil calls each command where it stores its keys.
-const OF_SIGIL: [(&str, &str); 155] = [
+const OF_SIGIL: [(&str, &str); 157] = [
     ("SaveACopy", "Save A Copy..."),
     ("Print", "Print..."),
     ("Close", "Close Book"),
@@ -463,6 +463,8 @@ const OF_SIGIL: [(&str, &str); 155] = [
     ("ChessTranslateBook", "Translate Book..."),
     ("ChessExportHtml", "Single HTML File..."),
     ("ChessExportHtmlFolder", "Folder of HTML..."),
+    ("ChessExportPdf", "PDF..."),
+    ("ChessDiagnostics", "Diagnostics..."),
     ("ChessReadDiagram", "Read Diagram from Image..."),
     ("ChessReadAllDiagrams", "Read All Diagrams in Book..."),
     ("ChessAnalysePosition", "Analyse Position"),

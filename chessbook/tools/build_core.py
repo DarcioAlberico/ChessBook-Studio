@@ -1,10 +1,8 @@
 """Compile the Rust chess core and put it where Python finds it.
 
     python chessbook/tools/build_core.py [--debug] [--target-dir DIR] [--output DIR]
-                                         [--library | --with-library]
 
-The program links the same core as a C library, which stays in the target
-directory: `--library` makes that one alone, `--with-library` makes both.
+It is for the plugins and the scripts: the program has the same core inside it.
 
 The extension uses Python's stable ABI, so one build serves every Python from
 3.11 on. Needs a Rust toolchain (https://rustup.rs).
@@ -33,22 +31,14 @@ NAMES = {
     "darwin": ("lib_native.dylib", "_native.abi3.so"),
 }
 EXTENSION_PACKAGE = "sigil-chess-py"
-LIBRARY_PACKAGE = "sigil-chess-capi"
 
 LIBRARY, EXTENSION = NAMES.get(sys.platform, ("lib_native.so", "_native.abi3.so"))
 
 
-def build(
-    *,
-    debug: bool = False,
-    target_dir: Path | None = None,
-    packages: tuple[str, ...] = (EXTENSION_PACKAGE,),
-) -> Path:
-    """Run cargo and return where it put the libraries."""
+def build(*, debug: bool = False, target_dir: Path | None = None) -> Path:
+    """Run cargo and return where it put the library."""
     target_dir = target_dir or WORKSPACE / "target"
-    command = ["cargo", "build", "--locked"]
-    for package in packages:
-        command += ["--package", package]
+    command = ["cargo", "build", "--locked", "--package", EXTENSION_PACKAGE]
     if not debug:
         command.append("--release")
     environment = {
@@ -82,24 +72,15 @@ def main() -> int:
     parser.add_argument("--debug", action="store_true", help="build without optimisation")
     parser.add_argument("--target-dir", type=Path, help="where cargo keeps its work")
     parser.add_argument("--output", type=Path, default=PACKAGE, help="where the module goes")
-    which = parser.add_mutually_exclusive_group()
-    which.add_argument("--library", action="store_true", help="build only the C library")
-    which.add_argument("--with-library", action="store_true", help="build the C library too")
     options = parser.parse_args()
     if shutil.which("cargo") is None:
         print("cargo was not found. Install Rust from https://rustup.rs", file=sys.stderr)
         return 1
-    packages = () if options.library else (EXTENSION_PACKAGE,)
-    if options.library or options.with_library:
-        packages += (LIBRARY_PACKAGE,)
     try:
-        directory = build(
-            debug=options.debug, target_dir=options.target_dir, packages=packages
-        )
+        directory = build(debug=options.debug, target_dir=options.target_dir)
     except subprocess.CalledProcessError as error:
         return error.returncode
-    if not options.library:
-        print(install(directory / LIBRARY, options.output))
+    print(install(directory / LIBRARY, options.output))
     return 0
 
 

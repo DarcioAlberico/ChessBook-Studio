@@ -1,8 +1,8 @@
-//! The page of a chapter on paper, or the source of a file, both by the web
-//! view.
+//! The page of a chapter on paper, the source of a file, or the whole book, all
+//! by the web view.
 
 use eframe::egui::Context;
-use studio_book::escape;
+use studio_book::{Built, escape, media_type};
 
 use crate::Studio;
 use crate::view::Pane;
@@ -11,8 +11,9 @@ use crate::view::Pane;
 const PLACE: &str = "chessbook-studio-print/";
 
 pub struct Printing {
-    /// The name of the file and its text, or nothing to print the page.
-    source: Option<(String, String)>,
+    /// A page of ours and the files it wants beside it, or nothing to print the
+    /// one of the chapter.
+    sheet: Option<(String, Vec<Built>)>,
     stage: Stage,
     /// What the user was at, for them to go on to something else.
     since: (u64, Option<String>),
@@ -21,7 +22,7 @@ pub struct Printing {
 #[derive(PartialEq)]
 enum Stage {
     Asked,
-    /// The web view is reading the source.
+    /// The web view is reading the sheet.
     Loading,
     /// The user has the dialog of the web view.
     Shown,
@@ -42,17 +43,27 @@ impl Studio {
     pub(crate) fn print(&mut self, ctx: &Context, is_source: bool) {
         self.settle(ctx);
         let Some(open) = &self.open else { return };
-        let since = (open.book.revision(), open.page.clone());
-        let source = if is_source {
+        let sheet = if is_source {
             let Some(path) = open.active_path() else { return };
-            Some((studio_book::path::name(path).to_string(), open.text(path).into_owned()))
+            Some((sheet(studio_book::path::name(path), &open.text(path)), Vec::new()))
         } else {
             if open.page.is_none() {
                 return self.say("Open a chapter to see its page.");
             }
             None
         };
-        self.printing = Some(Printing { source, stage: Stage::Asked, since });
+        self.begin_printing(ctx, sheet);
+    }
+
+    /// Prints a page that no file of the book is, with what it wants beside it.
+    pub(crate) fn print_sheet(&mut self, ctx: &Context, page: String, beside: Vec<Built>) {
+        self.begin_printing(ctx, Some((page, beside)));
+    }
+
+    fn begin_printing(&mut self, ctx: &Context, sheet: Option<(String, Vec<Built>)>) {
+        let Some(open) = &self.open else { return };
+        let since = (open.book.revision(), open.page.clone());
+        self.printing = Some(Printing { sheet, stage: Stage::Asked, since });
         // The dialog is in the place of the page.
         self.focus(ctx, Pane::Page);
     }
@@ -62,17 +73,23 @@ impl Studio {
     pub(crate) fn go_on_printing(&mut self, ctx: &Context, window: &eframe::EmbeddedViews) -> bool {
         let (Some(printing), Some(open)) = (&mut self.printing, &self.open) else { return false };
         let present = (open.book.revision(), open.page.clone());
-        if printing.since != present && printing.stage != Stage::Asked {
+        // Other colours are another web view, which does not have the sheet.
+        let is_lost = printing.sheet.is_some() && !self.preview.shows(PLACE);
+        if printing.stage != Stage::Asked && (is_lost || printing.since != present) {
             self.end_printing();
             return false;
         }
-        match (&printing.stage, &printing.source) {
-            (Stage::Asked, Some((name, text))) => {
-                self.preview.pages.lend(PLACE, "text/html", sheet(name, text));
+        match (&printing.stage, &mut printing.sheet) {
+            (Stage::Asked, Some((page, beside))) => {
+                let pages = &self.preview.pages;
+                pages.lend(PLACE, "text/html", std::mem::take(page).into_bytes());
+                for (name, data) in std::mem::take(beside) {
+                    pages.lend(&format!("{PLACE}{name}"), media_type(&name), data);
+                }
                 let done = self.preview.load(ctx, window, PLACE, "", present.0);
                 printing.stage = Stage::Loading;
                 if let Err(reason) = done {
-                    self.printing = None;
+                    self.end_printing();
                     self.status = self.words.with("The preview is not available: %1", &reason);
                 }
                 true
@@ -92,15 +109,22 @@ impl Studio {
                 }
                 true
             }
-            (Stage::Shown, source) => source.is_some(),
+            (Stage::Shown, sheet) => sheet.is_some(),
         }
     }
 
     /// Has the web view go back to the page.
     pub(crate) fn end_printing(&mut self) {
-        if self.printing.take().is_some_and(|printing| printing.source.is_some()) {
+        if self.printing.take().is_some_and(|printing| printing.sheet.is_some()) {
             self.preview.forget();
+            // It may be a whole book.
+            self.preview.pages.take_back(PLACE);
         }
+    }
+
+    /// Whether the web view has something of ours to print, chapter or not.
+    pub(crate) fn is_printing_sheet(&self) -> bool {
+        self.printing.as_ref().is_some_and(|printing| printing.sheet.is_some())
     }
 }
 

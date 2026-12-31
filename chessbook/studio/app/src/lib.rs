@@ -1684,7 +1684,8 @@ impl Studio {
     fn page(&self, ui: &mut Ui) -> Option<Command> {
         let chosen = self.page_heading(ui);
         ui.separator();
-        if self.open.as_ref().is_some_and(|open| open.page.is_some()) {
+        let has_page = self.open.as_ref().is_some_and(|open| open.page.is_some());
+        if has_page || self.is_printing_sheet() {
             self.preview.place(ui);
         } else {
             ui.centered_and_justified(|ui| {

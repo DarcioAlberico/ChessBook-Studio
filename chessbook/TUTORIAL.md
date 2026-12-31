@@ -11,7 +11,7 @@ trezentas.
 
 ## 1 · Abrir o PGN · 2 minutos
 
-**Arquivo > Abrir**, e escolha o `.pgn`.
+**Xadrez > Importar PGN…**, e escolha o `.pgn`.
 
 Não é preciso converter nada antes. O ChessBook lê o arquivo, detecta a
 codificação — UTF-8, UTF-8 com BOM ou Latin-1 de uma exportação antiga do
@@ -22,7 +22,7 @@ O assistente tem duas abas.
 
 **Partidas** lista o que há no arquivo, lido **só pelos cabeçalhos**, para que
 uma base de cinco mil partidas apareça em vez de travar a janela. Os filtros da
-faixa **Mostrar só** são acumulativos:
+faixa **Mostrar apenas** são acumulativos:
 
 | Campo | Efeito |
 |---|---|
@@ -32,7 +32,7 @@ faixa **Mostrar só** são acumulativos:
 | **Rating mínimo:** | **os dois** jogadores precisam alcançá-lo |
 | **De/Até o ano:** | intervalo fechado |
 
-Depois de filtrar, **Marcar tudo o que está à vista** seleciona só o que sobrou
+Depois de filtrar, **Marcar as partidas exibidas** seleciona só o que sobrou
 — é o par de botões que torna "quero as partidas do Carlsen contra a Siciliana
 depois de 2015" um trabalho de vinte segundos.
 
@@ -61,24 +61,22 @@ origem guardado dentro dele.
 
 ## 2 · Olhar o que saiu · 3 minutos
 
-O **Book Browser** à esquerda agora tem uma pasta **Chess**. Dentro dela está o
-`.pgn` que o livro carrega — não uma cópia morta: é dele que uma reconstrução
+A lista de arquivos, à esquerda, tem em **Outros** o `.pgn` que o livro carrega — não uma cópia morta: é dele que uma reconstrução
 parte.
 
-Abra um capítulo em **Text** e ligue o **Preview**. Depois abra o `.pgn` da
-pasta Chess: ele abre em aba própria, com realce de sintaxe e um tabuleiro ao
+Abra um capítulo: a página dele aparece à direita. Depois abra o `.pgn`: ele abre em aba própria, com realce de sintaxe e um tabuleiro ao
 lado que **segue o cursor**. Ponha o cursor depois de `24.Rxd4` e é essa a
 posição que aparece. É assim que se revisa uma partida — passando as setas por
 ela.
 
-No Preview, **clicar num lance põe a posição no painel de xadrez**
+Na página, **clicar num lance põe a posição no painel de xadrez**
 (**Xadrez > Mostrar Painel de Xadrez** se ele não estiver visível).
 
 ---
 
 ## 3 · Acrescentar um diagrama · 2 minutos
 
-Ponha o cursor no capítulo onde o diagrama deve entrar e use
+Ponha o cursor no parágrafo depois do qual o diagrama deve entrar e use
 **Xadrez > Inserir Diagrama…** (`Ctrl+Shift+D`).
 
 O diálogo abre já na posição que o painel de xadrez está mostrando, então
@@ -105,8 +103,7 @@ apontando para um SVG que não existe, fonte de xadrez usada e não embutida,
 resultado do cabeçalho diferente do resultado impresso, ECO do cabeçalho
 diferente do derivado, nome de jogador não normalizado, diagrama sem `alt`.
 
-Os resultados aparecem no painel de validação de sempre, e um duplo-clique leva
-à linha.
+Os resultados aparecem numa lista, e um duplo-clique leva ao lugar no texto.
 
 **Erros** valem correção antes de publicar. **Avisos** são o livro discordando
 de si mesmo de um jeito que uma pessoa tem de arbitrar — não são bloqueio.
@@ -115,8 +112,7 @@ de si mesmo de um jeito que uma pessoa tem de arbitrar — não são bloqueio.
 
 ## 5 · Análise de motor, se você tiver um · 4 minutos
 
-*Pule esta seção se não tiver o Stockfish instalado; o menu **Análise** nem
-aparece, e é de propósito.*
+*Pule esta seção se não tiver o Stockfish ou outro motor instalado.*
 
 Se tiver: **Xadrez > Motor de Xadrez…**, aponte para o binário (ou deixe vazio
 e ele procura no `PATH` e nos lugares de sempre), e **Testar** confirma que ele
@@ -124,7 +120,7 @@ responde.
 
 Com o cursor dentro de uma partida no `.pgn`:
 
-**Xadrez > Análise > Analisar Partida…** → **Analisar**.
+**Xadrez > Analisar Partida…** → **Analisar**.
 
 Uma posição por vez, com barra de progresso e um **Parar** que para. Ao fim,
 três abas:
@@ -138,7 +134,7 @@ três abas:
 **Nada é aplicado sozinho.** Marque o que quiser e **Aplicar Marcados**: os
 símbolos entram no `.pgn`, como uma edição só, desfazível com `Ctrl+Z`.
 
-Para a posição em que você está trabalhando, **Xadrez > Análise > Analisar
+Para a posição em que você está trabalhando, **Xadrez > Analisar
 Posição** liga a faixa de avaliação no painel de xadrez.
 
 ---
@@ -153,12 +149,15 @@ Mudou o modelo, o idioma da notação ou o tamanho dos diagramas em
 índices a partir do PGN que o livro carrega, reaproveitando as partidas que não
 mudaram. Um livro de cem partidas reconstrói em cerca de um segundo.
 
-Depois, o Sigil de sempre: **Arquivo > Salvar Como** para gravar o `.epub`.
+Ali mesmo, **Página de exemplo** mostra a primeira partida com o estilo escolhido, no
+navegador, sem mudar o livro.
+
+Depois, **Arquivo > Salvar Como** grava o `.epub`.
 
 Se quiser o livro fora do EPUB, **Xadrez > Salvar Livro Como** dá três saídas:
 um **arquivo HTML único** (autocontido — estilos e diagramas dentro dele), uma
 **pasta de HTML** para pôr num site, e um **PDF** para ler na tela e imprimir em
-casa. Os três saem do mesmo documento montado.
+casa, que você escolhe salvar no diálogo de impressão. Os três saem do mesmo documento montado.
 
 Se você não quer o PGN dentro do livro final, desmarque **Manter o PGN dentro
 do livro** em **Estilo do Livro** e reconstrua. O livro fica menor e deixa de
@@ -188,4 +187,4 @@ mais uma razão para não apagar o `alt` de um diagrama à mão.
 | Entender os modos de diagrama e as fontes | [FONTS.md](FONTS.md) |
 | Saber o que posso distribuir | [LICENSES.md](LICENSES.md) |
 | Compilar o programa | [BUILD.md](BUILD.md) |
-| Ver o que existe e o que não existe | [ROADMAP.md](ROADMAP.md) |
+| Ver o que muda em relação ao Sigil | [studio/ROADMAP.md](studio/ROADMAP.md) |

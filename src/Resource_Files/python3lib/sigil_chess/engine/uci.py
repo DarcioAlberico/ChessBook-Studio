@@ -6,7 +6,7 @@ The protocol and the process are in the core. What a session is there for:
   milliseconds and warming its hash costs more; analysing a sixty-move game
   one position per event-loop turn would pay that eighty times. A session is
   opened once and kept until something closes it.
-* **every reply is JSON-shaped**, because the bridge hands it to C++.
+* **every reply is JSON-shaped**, because the bridge hands it on as text.
 * **nothing raises.** An engine that dies mid-game is a normal event — the user
   unplugged a drive, the binary was replaced by an update — and it has to
   arrive at the interface as a message, not as a traceback.

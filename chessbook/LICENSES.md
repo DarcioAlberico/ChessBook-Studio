@@ -2,9 +2,8 @@
 
 > Fase 7, item 8 · atualizado em 2026-08-04
 
-Este documento cobre o que o **fork** acrescenta. O que o Sigil já distribuía
-está em [3rdparty/about.md](../3rdparty/about.md) e em
-[COPYING.txt](../COPYING.txt), e não mudou.
+Este documento cobre o que os pacotes do programa levam. O que veio do Sigil está sob
+a licença dele, em [COPYING.txt](../COPYING.txt).
 
 Três perguntas diferentes se confundem com facilidade e são separadas aqui:
 
@@ -23,8 +22,8 @@ Três perguntas diferentes se confundem com facilidade e são separadas aqui:
 
 | Componente | Licença | Nota |
 |---|---|---|
-| Sigil (base do fork) | **GPL-3.0-or-later** | [COPYING.txt](../COPYING.txt) |
-| ChessBook Studio (este fork) | **GPL-3.0-or-later** | obrigatório: é obra derivada |
+| Sigil (o lançador dos plugins, as traduções e os ícones) | **GPL-3.0-or-later** | [COPYING.txt](../COPYING.txt) |
+| ChessBook Studio | **GPL-3.0-or-later** | obrigatório: é obra derivada |
 
 **Consequência que não dá para contornar.** Qualquer distribuição deste
 programa obriga a publicar o código-fonte sob GPLv3. Isso não impede cobrar
@@ -34,17 +33,15 @@ no [ROADMAP](ROADMAP.md), "Sequência recomendada de decisões de produto".
 ### Bibliotecas Python empacotadas
 
 Versões conforme
-[winreqs.txt](../src/Resource_Files/python_pkg/winreqs.txt).
+[requirements.txt](studio/installer/requirements.txt).
 
-| Pacote | Versão | Licença | Compatível com GPLv3 | Acrescentado pelo fork |
-|---|---|---|---|---|
-| `chess` (python-chess) | 1.11.2 | **GPL-3.0-or-later** | sim (mesma licença) | **sim** |
-| `numpy` | 2.5.1 | BSD-3-Clause | sim | **sim** |
-| `fonttools` | 4.63.0 | MIT | sim | **sim** |
-| `pillow` | 11.1.0 | HPND (MIT-like) | sim | não — já vinha |
-| `chardet` | 5.2.0 | LGPL-2.1-or-later | sim | não — já vinha |
-| `lxml`, `html5lib`, `regex`, `css-parser`, `cssselect`, `certifi`, `dulwich`, `six` | — | BSD/MIT/Apache/MPL | sim | não — já vinham |
-| `PySide6` | conforme o Qt | LGPL-3.0 | sim | não — já vinha |
+| Pacote | Versão | Licença | Compatível com GPLv3 |
+|---|---|---|---|
+| `chess` (python-chess) | 1.11.2 | **GPL-3.0-or-later** | sim (mesma licença) |
+| `pillow` | 12.0.0 | HPND (MIT-like) | sim |
+| `chardet` | 3.0.4 | LGPL-2.1-or-later | sim |
+| `lxml`, `html5lib`, `regex`, `css-parser`, `cssselect`, `certifi`, `dulwich`, `six`, `urllib3`, `webencodings` | — | BSD/MIT/Apache/MPL | sim |
+| `PySide6` (Essentials e Addons) | 6.11.2 | LGPL-3.0 | sim |
 
 `python-chess` ser GPLv3 é vantagem e não problema: o Sigil já é GPLv3, então
 não há incompatibilidade a resolver. Se ele fosse AGPL ou proprietário, o núcleo
@@ -52,7 +49,7 @@ deste produto teria de ser outro.
 
 ### Bibliotecas Rust
 
-Entram compiladas em `sigil_chess/_native`. As versões estão travadas em
+Entram compiladas no programa e em `sigil_chess/_native`. As versões estão travadas em
 [Cargo.lock](rust/Cargo.lock); a lista completa, com as dependências delas, sai
 de `cargo tree`.
 
@@ -80,7 +77,7 @@ de `cargo tree`.
 Todas são compatíveis com a GPLv3. Também entra compilada uma cópia reduzida da
 fonte Aileron (CC0), usada só para ler as coordenadas dos diagramas.
 
-### Bibliotecas da interface nova em Rust
+### Bibliotecas da interface
 
 Entram compiladas em `chessbook-studio`, além de parte das de cima. As versões
 estão travadas em [studio/Cargo.lock](studio/Cargo.lock).
@@ -112,13 +109,11 @@ Os dicionários de alemão, espanhol, francês e inglês que já vêm com o Sigi
 dentro do programa. As licenças deles (GPL, LGPL e MPL, conforme o idioma) estão em
 [About.txt](../src/Resource_Files/dictionaries/About.txt).
 
-### O instalador da interface nova
+### O instalador
 
 Leva o Python (PSF-2.0, com as licenças do que vem dentro dele), as bibliotecas do
 lançador das extensões (`sigilgumbo`, Apache-2.0; `hunspell`, GPL, LGPL ou MPL) e os
-pacotes de [requirements.txt](studio/installer/requirements.txt), com as versões de lá.
-São os da tabela de pacotes Python, sem `numpy` e `fonttools`, mais `urllib3` (MIT) e
-`webencodings` (BSD). O PySide6 é usado sob a LGPL-3.0: as bibliotecas do Qt são arquivos
+pacotes de Python da tabela acima. O PySide6 é usado sob a LGPL-3.0: as bibliotecas do Qt são arquivos
 separados, que podem ser trocados.
 
 A pasta `licenses` do programa instalado tem os textos, inclusive os de cada biblioteca
@@ -182,9 +177,9 @@ mais frequência do que certo.
 As versões vêm do arquivo de requisitos, não da memória:
 
 ```
-grep -v '^#' src/Resource_Files/python_pkg/winreqs.txt
+grep -v '^#' chessbook/studio/installer/requirements.txt
 ```
 
-E o que o interpretador embutido realmente carregou, na máquina onde o programa
+E o que o Python dos plugins realmente carregou, na máquina onde o programa
 está rodando, aparece em **Xadrez > Diagnóstico** — que é a resposta que vale
 quando as duas discordam.

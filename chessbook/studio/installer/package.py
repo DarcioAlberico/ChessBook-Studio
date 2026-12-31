@@ -99,7 +99,7 @@ def is_wanted(package: str, path: str) -> bool:
         case ["lib", *folders]:
             library = (folders or [name])[0]
             found = re.match(r"(?:libQt6|Qt)(\w+)\.", library)
-            return library.startswith("libicu") or bool(found) and found[1] in QT | QT_UNDER
+            return library.startswith("libicu") or (bool(found) and found[1] in QT | QT_UNDER)
         case ["plugins", kind]:
             return kind in QT_PLUGINS and not any(word in name for word in QT_BARE)
         case ["translations"]:

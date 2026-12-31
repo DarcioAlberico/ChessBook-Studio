@@ -4,14 +4,11 @@
 
 ### Núcleo em Rust
 
-- O núcleo de xadrez (`sigil_chess`) foi reescrito em Rust. As janelas e os
-  plugins funcionam do mesmo jeito e chamam as mesmas funções.
-- Compilar a partir do código-fonte passa a exigir o Rust. A compilação do
-  programa já constrói o núcleo; para usá-lo sem ela, rode
-  `python chessbook/tools/build_core.py`.
-- As janelas de xadrez chamam o núcleo direto, sem passar pelo Python embutido.
-  Continuam funcionando mesmo quando o Python não carrega; só os plugins
-  dependem dele.
+- O núcleo de xadrez (`sigil_chess`) foi reescrito em Rust. Os plugins funcionam do
+  mesmo jeito e chamam as mesmas funções.
+- Compilar a partir do código-fonte passa a exigir o Rust. Para usar o núcleo em
+  Python, rode `python chessbook/tools/build_core.py`.
+- As janelas de xadrez não dependem mais do Python; só os plugins dependem dele.
 - A lógica dos plugins, a leitura do glossário e a sincronização entre cursor e
   tabuleiro também passaram para o Rust.
 - `BuildBook`, num livro traduzido que perdeu o PGN: cada partida recupera os
@@ -35,11 +32,12 @@
 - A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
   nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
-### Interface nova em Rust (nove etapas e o começo da décima)
+### Programa novo, em Rust
 
-- Um programa novo, ainda à parte, abre um EPUB, mostra os arquivos, edita o
-  código, mostra a página e salva. Ele não substitui o atual: o que falta está em
+- O programa em C++ e Qt saiu, e um novo, em Rust, ficou no lugar dele. Os livros, os
+  plugins e as preferências são os mesmos. O que ele faz diferente do Sigil está em
   [studio/ROADMAP.md](studio/ROADMAP.md).
+- Abre um EPUB, mostra os arquivos, edita o código, mostra a página e salva.
 - O editor de código tem números de linha, destaca a tag em que o cursor está e o
   par dela, e continua rápido em capítulos grandes.
 - Localizar e substituir no arquivo, nos capítulos, nas folhas de estilo, no OPF,
@@ -62,7 +60,9 @@
 - Salvar atualiza a data de modificação do livro, e excluir um capítulo o tira
   também do sumário.
 - Menu *Xadrez*: importar um PGN e escolher as partidas, estilo do livro, remontar o
-  livro a partir do PGN, e exportar o PGN, uma página HTML ou o site em uma pasta.
+  livro a partir do PGN, e exportar o PGN, uma página HTML, o site em uma pasta ou um PDF.
+- *Página de exemplo*, no estilo do livro, mostra a primeira partida no navegador antes de
+  remontar o livro. *Diagnóstico* diz o que os plugins têm para usar.
 - O painel de xadrez mostra a posição do lance em que o cursor está. Na lista de
   lances dá para promover, rebaixar ou excluir uma variante; é uma mudança no texto
   e pode ser desfeita.

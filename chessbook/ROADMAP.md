@@ -1,5 +1,10 @@
 # ChessBook Studio — Roadmap de Implementação
 
+> **Histórico.** Este documento acompanhou o programa em C++, que saiu do projeto na
+> parte 10.6 da [interface em Rust](studio/ROADMAP.md). Os caminhos em `src/` que ele
+> cita são os do último commit com aquele código,
+> [`f52b3a29b`](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b).
+
 > Companion de [SPEC.md](SPEC.md) · Versão 1.0 — 2026-07-31
 > Estimativas para **1 desenvolvedor em tempo integral**. Multiplique por
 > ~0,6 para 2 devs (a paralelização é limitada pelas dependências entre fases).
@@ -47,11 +52,11 @@ de xadrez — sem nenhuma funcionalidade ainda.
    - Adicionar upstream `Sigil-Ebook/Sigil` como remote, branch `upstream-tracking`
    - Branch de trabalho `main`, política de rebase mensal contra upstream
 2. **Build reproduzível nas 3 plataformas**
-   - Windows: seguir [Building_Sigil_on_Windows_with_Qt6.md](../docs/Building_Sigil_on_Windows_with_Qt6.md); registrar toolchain exata
+   - Windows: seguir [Building_Sigil_on_Windows_with_Qt6.md](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/docs/Building_Sigil_on_Windows_with_Qt6.md); registrar toolchain exata
    - Linux e macOS conforme docs existentes
    - Documentar em `chessbook/BUILD.md`
 3. **Empacotamento das dependências Python**
-   - Adicionar `chess>=1.11`, `numpy>=2.1`, `fonttools>=4.55` a [winreqs.txt](../src/Resource_Files/python_pkg/winreqs.txt) e equivalentes
+   - Adicionar `chess>=1.11`, `numpy>=2.1`, `fonttools>=4.55` a [winreqs.txt](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Resource_Files/python_pkg/winreqs.txt) e equivalentes
    - Validar que `import chess` funciona no interpretador embutido
    - Medir impacto no tamanho do instalador (baseline vs. novo)
 4. **Esqueleto do núcleo**
@@ -62,11 +67,11 @@ de xadrez — sem nenhuma funcionalidade ainda.
    - `src/EmbedPython/ChessRoutines.{h,cpp}` com uma única função `PingChessInPython()` → devolve a versão do `python-chess`
    - Item de menu temporário "Xadrez → Diagnóstico" mostrando o resultado
 6. **Media types**
-   - Registrar `pgn`/`fen`/`epd` em [MediaTypes.cpp](../src/Misc/MediaTypes.cpp)
+   - Registrar `pgn`/`fen`/`epd` em [MediaTypes.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Misc/MediaTypes.cpp)
    - Os arquivos são tratados como `MiscTextResource` e aparecem sob **Misc**.
      A pasta `Chess` própria no `BookBrowser` foi movida para a Fase 4: as
      pastas são despachadas por `Resource::ResourceType` em
-     [OPFModel.cpp:135](../src/MainUI/OPFModel.cpp#L135), não pelo grupo do
+     [OPFModel.cpp:135](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/MainUI/OPFModel.cpp#L135), não pelo grupo do
      `MediaTypes`, então ela depende de `PgnResource` existir
 7. **Branding**
    - Nome, ícone, `SIGIL_FULL_VERSION` → versionamento próprio
@@ -218,7 +223,7 @@ a existir.
 8. **Normalização de nomes de jogadores** — algoritmo + tabela de aliases editável
 9. **`layout/indexes.py`** — 6 índices da §7.4, com âncoras e integração ao NAV
 10. **Agrupamento em capítulos** — por header do PGN, por arquivo, por quantidade, manual
-11. **Geração de NAV/NCX** — reaproveitar [NavProcessor.cpp](../src/ResourceObjects/NavProcessor.cpp) e o gerador Python já existente em `python3lib/ncxgenerator.py`
+11. **Geração de NAV/NCX** — reaproveitar [NavProcessor.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ResourceObjects/NavProcessor.cpp) e o gerador Python já existente em `python3lib/ncxgenerator.py`
 12. **Preservação do PGN** — `OEBPS/chess/games/*.pgn` + `project.json`; opção "exportação limpa"
 13. **Rebuild incremental** — cache por hash de partida
 14. **Plugin `BuildBook`** (tipo `output`/`edit`) — pipeline completo acionável
@@ -336,10 +341,10 @@ xadrez.
 1. **`BoardWidget`** — QWidget de tabuleiro: pintura, drag&drop, modo setup, girar, copiar/colar FEN, casas realçadas, setas
 2. **`MoveListWidget`** — árvore de lances com variações recolhíveis, navegação por teclado, promoção/demoção de variação, exclusão de sublinha
 3. **`ChessDock`** — dock reunindo tabuleiro + lances + navegação, no padrão dos docks existentes
-4. **Sincronização bidirecional** — cursor no `CodeViewEditor` sobre `.cb-move` → tabuleiro; clique no tabuleiro → cursor. Ponte via `data-fen`; usar [TagLister.cpp](../src/Parsers/TagLister.cpp) para localizar o span sob o cursor
+4. **Sincronização bidirecional** — cursor no `CodeViewEditor` sobre `.cb-move` → tabuleiro; clique no tabuleiro → cursor. Ponte via `data-fen`; usar [TagLister.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Parsers/TagLister.cpp) para localizar o span sob o cursor
 5. **`InsertDiagram` nativo** — substitui o plugin da Fase 1, com preview ao vivo
-6. **`PgnResource` + `PgnTab`** — abrir `.pgn` no livro, com highlighter próprio (modelo: [CSSHighlighter.cpp](../src/Misc/CSSHighlighter.cpp)) e tabuleiro sincronizado
-7. **`ImportPGN` nativo** — registrar em [ImporterFactory.cpp:55](../src/Importers/ImporterFactory.cpp#L55); "Abrir…" aceita `.pgn` diretamente
+6. **`PgnResource` + `PgnTab`** — abrir `.pgn` no livro, com highlighter próprio (modelo: [CSSHighlighter.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Misc/CSSHighlighter.cpp)) e tabuleiro sincronizado
+7. **`ImportPGN` nativo** — registrar em [ImporterFactory.cpp:55](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Importers/ImporterFactory.cpp#L55); "Abrir…" aceita `.pgn` diretamente
 8. **`PgnImportWizard`** — seleção de jogos, filtros (ELO, ano, jogador, ECO), mapeamento de capítulos, escolha de template
 9. **`ChessFontManager`** e **`BookStyleDesigner`** com preview ao vivo
 10. **Menu Xadrez** completo (§9.5) + atalhos configuráveis via `KeyboardShortcutManager`
@@ -1461,9 +1466,9 @@ limpa entregaria um programa cujo núcleo de xadrez não importa: todo recurso
 deste fork morreria num `ImportError` na primeira chamada.
 
 A causa são **duas listas que ninguém conciliou**.
-[winreqs.txt](../src/Resource_Files/python_pkg/winreqs.txt) é o que o `pip`
+[winreqs.txt](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Resource_Files/python_pkg/winreqs.txt) é o que o `pip`
 instala no ambiente de build;
-[windows_python_gather6.py:26](../src/Resource_Files/python_pkg/windows_python_gather6.py#L26)
+[windows_python_gather6.py:26](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Resource_Files/python_pkg/windows_python_gather6.py#L26)
 tem uma lista **fixa e separada** do que de fato entra no pacote. A Fase 0
 acrescentou as três dependências à primeira e não à segunda.
 
@@ -1542,7 +1547,7 @@ que quebra tudo está mostrando uma tipografia que o livro **não vai ter**, e u
 usuário lê isso como decisão do modelo.
 
 A causa é uma armadilha comum do `QSplitter`:
-[BookStyleDesigner.cpp:117](../src/Chess/BookStyleDesigner.cpp#L117) define
+[BookStyleDesigner.cpp:117](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Chess/BookStyleDesigner.cpp#L117) define
 `setStretchFactor(3, 2)` esperando uma divisão de 3 para 2, mas fator de
 esticamento **só distribui o espaço que sobra** depois de cada lado receber seu
 tamanho natural — e o formulário de ajustes, com quatro caixas de grupo de
@@ -1671,27 +1676,27 @@ Manter esta lista curta é o que torna o rebase contra o upstream viável.
 
 | Arquivo | Mudança | Fase |
 |---|---|---|
-| [CMakeLists.txt](../CMakeLists.txt) | Novos fontes, versão, nome | 0 |
-| [src/CMakeLists.txt](../src/CMakeLists.txt) | `src/Chess/`, novos diálogos | 0, 6 |
-| [src/Misc/MediaTypes.cpp](../src/Misc/MediaTypes.cpp) | `pgn`/`fen`/`epd`, grupo `Chess` | 0 |
-| [src/Resource_Files/python_pkg/winreqs.txt](../src/Resource_Files/python_pkg/winreqs.txt) | `chess`, `numpy`, `fonttools` | 0 |
-| [src/Importers/ImporterFactory.{h,cpp}](../src/Importers/ImporterFactory.cpp) | Despacho de `.pgn` | 4 |
-| [src/Importers/ImportEPUB.h](../src/Importers/ImportEPUB.h) | `private:` → `protected:`, `ExtractContainer` virtual | 4 |
-| [src/MainUI/MainWindow.{h,cpp}](../src/MainUI/MainWindow.cpp) | Menu Xadrez, dock, ações, passos de Automate | 0, 4, 5, 6 |
-| [src/MainUI/OPFModel.{h,cpp}](../src/MainUI/OPFModel.cpp) | Pasta `Chess` | 4 |
-| [src/MainUI/PreviewWindow.{h,cpp}](../src/MainUI/PreviewWindow.cpp) | Esquema `chessbook:` | 4 |
-| [src/Dialogs/Reports.{h,cpp}](../src/Dialogs/Reports.cpp) | Aba de relatório de xadrez | 4 |
-| [src/Dialogs/AutomateEditor.cpp](../src/Dialogs/AutomateEditor.cpp) | Passos de xadrez no seletor | 4 |
-| [src/Dialogs/PluginRunner.cpp](../src/Dialogs/PluginRunner.cpp) | `PgnResourceType` | 4 |
-| [src/ResourceObjects/Resource.h](../src/ResourceObjects/Resource.h) | `PgnResourceType` | 4 |
-| [src/BookManipulation/FolderKeeper.cpp](../src/BookManipulation/FolderKeeper.cpp) | Fábrica de `PgnResource` | 4 |
-| [src/Tabs/TabManager.cpp](../src/Tabs/TabManager.cpp) | Despacho de `PgnTab` | 4 |
-| [src/ViewEditors/CodeViewEditor.{h,cpp}](../src/ViewEditors/CodeViewEditor.cpp) | `Highlight_PGN` | 4 |
-| [src/ViewEditors/ViewPreview.{h,cpp}](../src/ViewEditors/ViewPreview.cpp) | Injeção de JS | 4 |
-| [src/Misc/OpenExternally.cpp](../src/Misc/OpenExternally.cpp) | `PgnResourceType` | 4 |
-| [src/Dialogs/About.{h,cpp}](../src/Dialogs/About.cpp) | Créditos de xadrez, numa função própria | 7 |
-| [src/main.cpp](../src/main.cpp) | Segundo `QTranslator` para o catálogo próprio | 7 |
-| [src/qt6sigil.cmake](../src/qt6sigil.cmake) | Compilar e copiar `chessbook_*.qm` | 5, 7 |
+| [CMakeLists.txt](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/CMakeLists.txt) | Novos fontes, versão, nome | 0 |
+| [src/CMakeLists.txt](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/CMakeLists.txt) | `src/Chess/`, novos diálogos | 0, 6 |
+| [src/Misc/MediaTypes.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Misc/MediaTypes.cpp) | `pgn`/`fen`/`epd`, grupo `Chess` | 0 |
+| [src/Resource_Files/python_pkg/winreqs.txt](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Resource_Files/python_pkg/winreqs.txt) | `chess`, `numpy`, `fonttools` | 0 |
+| [src/Importers/ImporterFactory.{h,cpp}](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Importers/ImporterFactory.cpp) | Despacho de `.pgn` | 4 |
+| [src/Importers/ImportEPUB.h](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Importers/ImportEPUB.h) | `private:` → `protected:`, `ExtractContainer` virtual | 4 |
+| [src/MainUI/MainWindow.{h,cpp}](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/MainUI/MainWindow.cpp) | Menu Xadrez, dock, ações, passos de Automate | 0, 4, 5, 6 |
+| [src/MainUI/OPFModel.{h,cpp}](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/MainUI/OPFModel.cpp) | Pasta `Chess` | 4 |
+| [src/MainUI/PreviewWindow.{h,cpp}](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/MainUI/PreviewWindow.cpp) | Esquema `chessbook:` | 4 |
+| [src/Dialogs/Reports.{h,cpp}](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Dialogs/Reports.cpp) | Aba de relatório de xadrez | 4 |
+| [src/Dialogs/AutomateEditor.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Dialogs/AutomateEditor.cpp) | Passos de xadrez no seletor | 4 |
+| [src/Dialogs/PluginRunner.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Dialogs/PluginRunner.cpp) | `PgnResourceType` | 4 |
+| [src/ResourceObjects/Resource.h](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ResourceObjects/Resource.h) | `PgnResourceType` | 4 |
+| [src/BookManipulation/FolderKeeper.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/BookManipulation/FolderKeeper.cpp) | Fábrica de `PgnResource` | 4 |
+| [src/Tabs/TabManager.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Tabs/TabManager.cpp) | Despacho de `PgnTab` | 4 |
+| [src/ViewEditors/CodeViewEditor.{h,cpp}](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ViewEditors/CodeViewEditor.cpp) | `Highlight_PGN` | 4 |
+| [src/ViewEditors/ViewPreview.{h,cpp}](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ViewEditors/ViewPreview.cpp) | Injeção de JS | 4 |
+| [src/Misc/OpenExternally.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Misc/OpenExternally.cpp) | `PgnResourceType` | 4 |
+| [src/Dialogs/About.{h,cpp}](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Dialogs/About.cpp) | Créditos de xadrez, numa função própria | 7 |
+| [src/main.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/main.cpp) | Segundo `QTranslator` para o catálogo próprio | 7 |
+| [src/qt6sigil.cmake](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/qt6sigil.cmake) | Compilar e copiar `chessbook_*.qm` | 5, 7 |
 
 A lista cresceu na Fase 4 e vale dizer por quê: quase toda entrada nova é **uma
 linha** despachando `Resource::PgnResourceType` num `switch` ou `if` que já

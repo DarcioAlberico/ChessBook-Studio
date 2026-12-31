@@ -1,4 +1,4 @@
-//! The C++ layer's calls about positions, games and notation.
+//! The calls about positions, games and notation.
 //!
 //! The board widget owns pixels and mouse events and knows nothing of chess:
 //! legality, promotion and the state of the game are all asked here.

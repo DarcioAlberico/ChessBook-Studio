@@ -1,16 +1,12 @@
-name: Feature Request
-description: New feature requests are not accepted here
+name: Sugestão
+description: Sugerir algo para o ChessBook Studio
+title: "[Sugestão]: "
+labels: ["enhancement"]
 body:
-  - type: markdown
+  - type: textarea
+    id: idea
     attributes:
-      value: |
-        **New Feature Requests are Not Accepted on Github**
-        If you would like to request a new feature, please visit the Sigil
-        Forum on www.mobileread.com.
-
-        https://www.mobileread.com/forums/forumdisplay.php?f=203
-
-        There you will find a community of dedicated users and epub developers
-        who can help evaluate any new feature requests and provide feedback.
-
-        Any new issues requesting new features placed on our GitHub site will be immediately closed.
+      label: O que você gostaria de fazer?
+      description: Conte o que falta e em que situação isso ajudaria.
+    validations:
+      required: true

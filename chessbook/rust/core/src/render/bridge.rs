@@ -1,4 +1,4 @@
-//! The C++ layer's calls about drawing positions.
+//! The calls about drawing positions.
 
 use super::fontdiag::{self, Css, DEFAULT_CSS_CLASS, FontDiagramOptions};
 use super::fontembed::installed_families;

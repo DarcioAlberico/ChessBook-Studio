@@ -93,8 +93,7 @@ impl<T> Teller<T> {
     }
 }
 
-/// `text` as the editor of the C++ interface has it, which the core still
-/// counts in.
+/// `text` in UTF-16, which the core counts in where it speaks of the cursor.
 pub fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }

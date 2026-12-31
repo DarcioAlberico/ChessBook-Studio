@@ -81,8 +81,15 @@ fn places() -> Vec<PathBuf> {
     let mut places = Vec::new();
     if let Some(own) = own_folder() {
         places.push(own.clone());
-        // Where this project builds it.
-        places.extend(own.ancestors().map(|folder| folder.join("build-native-vs/bin")));
+        // The package this project makes, for a program run from the source.
+        let made = if cfg!(windows) {
+            "dist/ChessBook Studio"
+        } else if cfg!(target_os = "macos") {
+            "dist/ChessBook Studio.app/Contents"
+        } else {
+            "dist/chessbook-studio"
+        };
+        places.extend(own.ancestors().map(|folder| folder.join(made)));
     }
     let variable = |name: &str| std::env::var_os(name).map(PathBuf::from);
     if cfg!(windows) {

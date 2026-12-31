@@ -1,8 +1,7 @@
 name: ChessBook core
 
-# The chess domain has no Qt dependency by design, so it is tested on its own
-# and on every push. A break here is a break in the product's foundation and
-# should not wait for a full application build to surface.
+# The chess domain has no window in it by design, so it is tested on its own and
+# on every push. A break here is a break in the product's foundation.
 
 on:
   push:
@@ -56,10 +55,7 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo test --locked --package sigil-chess --package sigil-chess-io --package sigil-chess-capi
-
-      - name: Check native CMake manifest
-        run: python chessbook/tools/check_native_manifest.py
+          cargo test --locked --package sigil-chess --package sigil-chess-io
 
       - name: Test
         run: python -m pytest --cov=sigil_chess --cov-report=term-missing

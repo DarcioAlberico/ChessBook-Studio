@@ -33,7 +33,7 @@ enum Work {
     Games(fn(Vec<Game>, &Value) -> Result<Fields>),
     /// On its request alone.
     Request(fn(&Value) -> Result<Value>),
-    /// As one of the calls of the C++ layer, which stay the authority for what
+    /// As one of the calls of the bridge, which stay the authority for what
     /// they do: tools, plugins and the program share one contract.
     Bridge(&'static str),
 }
@@ -91,7 +91,7 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value>> {
     }
 }
 
-/// The C++ layer's call about tools.
+/// The call about tools.
 pub fn bridge_call(name: &str, _request: &Value) -> Option<Result<Value>> {
     (name == "tools").then(|| Ok(json!({"tools": catalog()})))
 }

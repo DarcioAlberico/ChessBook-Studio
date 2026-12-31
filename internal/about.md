@@ -1,6 +1,10 @@
 internal
 ========
 
+Gumbo as Sigil changed it, for the launcher of the plugins (`sigil_gumboc.py`), which
+still needs it. `chessbook/studio/installer/libraries` builds it. What follows is
+Sigil's own note.
+
 Internal libraries. These are _not_ bundled copies but divergent from upstream projects.
 Libraries in this directory should _never_ be removed and system libraries should _never_
 be using in place of libraries in this directory.

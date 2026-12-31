@@ -6,6 +6,7 @@ mod board;
 mod build;
 mod check;
 mod core;
+mod diagnosis;
 mod diagram;
 mod drawing;
 mod engine;
@@ -27,6 +28,7 @@ use studio_book::Kind;
 
 use crate::dialogs::Opened;
 use crate::open::Open;
+use crate::python::Scratch;
 use crate::{Ask, CTRL_SHIFT, Command, Entry, Question, Studio, entry, plain, show_entries};
 
 pub use check::{texts, texts_of_issues};
@@ -45,6 +47,7 @@ pub enum Act {
     Translate,
     ExportPage,
     ExportFolder,
+    ExportPdf,
     ReadDiagram,
     ReadAll,
     AnalysePosition,
@@ -54,6 +57,7 @@ pub enum Act {
     Style,
     Validate,
     Flip,
+    Diagnose,
 }
 
 /// The keys are Sigil's.
@@ -71,9 +75,10 @@ const GAMES: [Entry; 5] = [
     plain("Rebuild Book from PGN", Command::Chess(Act::Rebuild)),
     plain("Translate Book...", Command::Chess(Act::Translate)),
 ];
-const EXPORTS: [Entry; 2] = [
+const EXPORTS: [Entry; 3] = [
     plain("Single HTML File...", Command::Chess(Act::ExportPage)),
     plain("Folder of HTML...", Command::Chess(Act::ExportFolder)),
+    plain("PDF...", Command::Chess(Act::ExportPdf)),
 ];
 const ANALYSIS: [Entry; 5] = [
     plain("Analyse Position", Command::Chess(Act::AnalysePosition)),
@@ -83,9 +88,10 @@ const ANALYSIS: [Entry; 5] = [
     plain("Validate Chess", Command::Chess(Act::Validate)),
 ];
 const BOARD: [Entry; 1] = [plain("Flip Board", Command::Chess(Act::Flip))];
+const HELP: [Entry; 1] = [plain("Diagnostics...", Command::Chess(Act::Diagnose))];
 
 pub fn entries() -> impl Iterator<Item = &'static Entry> {
-    DIAGRAMS.iter().chain(&GAMES).chain(&EXPORTS).chain(&ANALYSIS).chain(&BOARD)
+    DIAGRAMS.iter().chain(&GAMES).chain(&EXPORTS).chain(&ANALYSIS).chain(&BOARD).chain(&HELP)
 }
 
 /// What the program keeps of chess, whatever the book.
@@ -97,6 +103,8 @@ pub struct Chess {
     /// How the next diagram is drawn.
     pub diagram: RenderOptions,
     pub is_shown: bool,
+    /// Where the last sample of a design is, for the browser to read it.
+    sample: Option<Scratch>,
     /// The file being edited when the pane was last thought of.
     seen: Option<String>,
 }
@@ -136,6 +144,7 @@ impl Chess {
     /// Ends the engine, once the window closes.
     pub fn end(&mut self) {
         self.panel = engine::EnginePanel::default();
+        self.sample = None;
         sigil_chess::engine::session::close_shared();
     }
 }
@@ -160,7 +169,12 @@ impl Studio {
                         .and_then(Open::editor)
                         .is_some_and(|editor| !editor.cursor().is_empty())
             }
-            Act::CopyFen | Act::Import | Act::Fonts | Act::Engine | Act::ReadDiagram => true,
+            Act::CopyFen
+            | Act::Import
+            | Act::Fonts
+            | Act::Engine
+            | Act::ReadDiagram
+            | Act::Diagnose => true,
             _ => has_book,
         }
     }
@@ -187,7 +201,8 @@ impl Studio {
         ui.separator();
         chosen = show_entries(ui, words, keys, &BOARD, is_usable).or(chosen);
         ui.checkbox(&mut self.chess.is_shown, words.get("Show Chess Pane"));
-        chosen
+        ui.separator();
+        show_entries(ui, words, keys, &HELP, is_usable).or(chosen)
     }
 
     pub(crate) fn do_chess(&mut self, ctx: &Context, act: Act) {
@@ -213,6 +228,7 @@ impl Studio {
             Act::Style => self.rebuild_book(true),
             Act::ExportPage => self.export_page(),
             Act::ExportFolder => self.export_folder(),
+            Act::ExportPdf => self.export_pdf(ctx),
             Act::ReadDiagram => self.read_diagram(),
             Act::ReadAll => self.read_all(),
             Act::AnalysePosition => {
@@ -227,6 +243,7 @@ impl Studio {
             }
             Act::Validate => self.validate_chess(),
             Act::Flip => self.chess.pane.board.is_flipped ^= true,
+            Act::Diagnose => self.diagnose(ctx),
         }
     }
 

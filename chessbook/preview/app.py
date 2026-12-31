@@ -1,10 +1,7 @@
 """ChessBook Studio — preview harness.
 
-This is not the product. The product is a fork of Sigil, and its interface is
-Phase 4 work that has not been done; building it needs Qt6, CMake and a C++
-toolchain. What this is instead: a small window that drives the chess core
-directly, so the work of Phases 1 to 5 can be seen and handled rather than read
-about in a test report.
+This is not the product, which is ``chessbook/studio``. It is a small window that
+drives the chess core from Python, to see what the core does without the program.
 
 Three panels, one per thing worth looking at:
 
@@ -74,8 +71,8 @@ class App(tk.Tk):
         notebook.add(VisionPanel(notebook), text="  Read a diagram  ")
 
         note = (
-            "Preview harness. The application itself is a Sigil fork whose "
-            "interface is not built yet — this drives the chess core directly."
+            "Preview harness. The application itself is chessbook/studio: "
+            "this drives the chess core directly, from Python."
         )
         ttk.Label(self, text=note, foreground="#666").pack(
             side="bottom", fill="x", padx=PAD, pady=(0, PAD)

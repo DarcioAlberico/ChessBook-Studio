@@ -485,7 +485,7 @@ fn copy(from: &Path, to: &Path) {
 }
 
 #[test]
-#[ignore = "it needs the folder of a built Sigil in SIGIL_BUILD"]
+#[ignore = "it needs the folder of a package in SIGIL_BUILD"]
 fn the_plugins_of_this_repository_run_in_the_python_of_sigil() {
     let sigil = std::env::var("SIGIL_BUILD").unwrap();
     let page = PAGE.replace("rei e4", "[[FEN: 8/8/8/4k3/8/8/4P3/4K3 w - - 0 1]]");

@@ -3,6 +3,11 @@
 > Editor de livros de xadrez em EPUB, construído sobre o Sigil.
 > Versão do documento: 1.0 — 2026-07-31
 
+> As seções 1, 9 e 11.1 descrevem o programa em C++ e Qt sobre o qual este projeto
+> começou, e que saiu dele ([D-009](DECISIONS.md)). O que elas citam em `src/` é do
+> último commit com ele, [`f52b3a29b`](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b).
+> O programa de hoje está em [studio/](studio/README.md).
+
 ---
 
 ## 1. Análise da base existente
@@ -17,19 +22,19 @@ livre (GPLv3), C++/Qt6 + QtWebEngine, com Python 3.14 embutido.
 
 | Capacidade | Onde | Uso no ChessBook |
 |---|---|---|
-| Container EPUB 2/3 completo | [FolderKeeper.cpp](../src/BookManipulation/FolderKeeper.cpp), [Book.cpp](../src/BookManipulation/Book.cpp) | Base do livro |
-| Parser OPF / manifest / spine | [OPFParser.cpp](../src/Parsers/OPFParser.cpp), [OPFResource.cpp](../src/ResourceObjects/OPFResource.cpp) | Registro de diagramas e fontes |
-| Geração de NAV/NCX e TOC | [NavProcessor.cpp](../src/ResourceObjects/NavProcessor.cpp), [NCXWriter.cpp](../src/Exporters/NCXWriter.cpp) | Sumário por jogo/capítulo |
-| Recursos SVG | [SVGResource.cpp](../src/ResourceObjects/SVGResource.cpp), `image/svg+xml` em [MediaTypes.cpp:229](../src/Misc/MediaTypes.cpp#L229) | Diagramas vetoriais |
-| Recursos de fonte + ofuscação | [FontResource.cpp](../src/ResourceObjects/FontResource.cpp), [FontObfuscation.cpp](../src/Misc/FontObfuscation.cpp) | Merida / TTFritz embutidas |
-| Python embutido + ponte C++ | [EmbeddedPython.cpp](../src/EmbedPython/EmbeddedPython.cpp), [PythonRoutines.h](../src/EmbedPython/PythonRoutines.h) | Núcleo de xadrez |
-| Framework de plugins (`input`/`output`/`edit`/`validation`) | [launcher.py:81](../src/Resource_Files/plugin_launchers/python/launcher.py#L81), [PluginRunner.cpp](../src/Dialogs/PluginRunner.cpp) | Entrega antecipada de valor |
-| Pipeline "Automate" | [AutomateEditor.cpp](../src/Dialogs/AutomateEditor.cpp), `MainWindow::Automate()` | Build de livro em lote |
-| Preview ao vivo (QtWebEngine) | [PreviewWindow.cpp](../src/MainUI/PreviewWindow.cpp), [ViewPreview.cpp](../src/ViewEditors/ViewPreview.cpp) | Diagrama renderizado ao vivo |
-| Clips / Index / Search editors | [MiscEditors/](../src/MiscEditors/) | Símbolos de anotação, índice de jogadores |
-| Relatórios | [Dialogs/Reports.cpp](../src/Dialogs/Reports.cpp), [ReportsWidgets/](../src/Dialogs/ReportsWidgets/) | Relatórios de diagramas/lances |
-| Validação por plugin | [ValidationResultsView.cpp](../src/MainUI/ValidationResultsView.cpp) | Validador de partidas |
-| Pillow 11 já empacotado | [winreqs.txt](../src/Resource_Files/python_pkg/winreqs.txt) | Rasterização PNG |
+| Container EPUB 2/3 completo | [FolderKeeper.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/BookManipulation/FolderKeeper.cpp), [Book.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/BookManipulation/Book.cpp) | Base do livro |
+| Parser OPF / manifest / spine | [OPFParser.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Parsers/OPFParser.cpp), [OPFResource.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ResourceObjects/OPFResource.cpp) | Registro de diagramas e fontes |
+| Geração de NAV/NCX e TOC | [NavProcessor.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ResourceObjects/NavProcessor.cpp), [NCXWriter.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Exporters/NCXWriter.cpp) | Sumário por jogo/capítulo |
+| Recursos SVG | [SVGResource.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ResourceObjects/SVGResource.cpp), `image/svg+xml` em [MediaTypes.cpp:229](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Misc/MediaTypes.cpp#L229) | Diagramas vetoriais |
+| Recursos de fonte + ofuscação | [FontResource.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ResourceObjects/FontResource.cpp), [FontObfuscation.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Misc/FontObfuscation.cpp) | Merida / TTFritz embutidas |
+| Python embutido + ponte C++ | [EmbeddedPython.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/EmbedPython/EmbeddedPython.cpp), [PythonRoutines.h](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/EmbedPython/PythonRoutines.h) | Núcleo de xadrez |
+| Framework de plugins (`input`/`output`/`edit`/`validation`) | [launcher.py:81](../src/Resource_Files/plugin_launchers/python/launcher.py#L81), [PluginRunner.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Dialogs/PluginRunner.cpp) | Entrega antecipada de valor |
+| Pipeline "Automate" | [AutomateEditor.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Dialogs/AutomateEditor.cpp), `MainWindow::Automate()` | Build de livro em lote |
+| Preview ao vivo (QtWebEngine) | [PreviewWindow.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/MainUI/PreviewWindow.cpp), [ViewPreview.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/ViewEditors/ViewPreview.cpp) | Diagrama renderizado ao vivo |
+| Clips / Index / Search editors | [MiscEditors/](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b/src/MiscEditors) | Símbolos de anotação, índice de jogadores |
+| Relatórios | [Dialogs/Reports.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Dialogs/Reports.cpp), [ReportsWidgets/](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b/src/Dialogs/ReportsWidgets) | Relatórios de diagramas/lances |
+| Validação por plugin | [ValidationResultsView.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/MainUI/ValidationResultsView.cpp) | Validador de partidas |
+| Pillow 11 já empacotado | [winreqs.txt](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Resource_Files/python_pkg/winreqs.txt) | Rasterização PNG |
 
 ### 1.2 O que falta por completo
 
@@ -39,10 +44,10 @@ layout editorial) é construção nova.
 
 ### 1.3 Pontos de extensão concretos
 
-1. **`ImporterFactory::GetImporter()`** — [ImporterFactory.cpp:55](../src/Importers/ImporterFactory.cpp#L55) despacha por extensão. Adicionar `pgn`.
-2. **`MediaTypes`** — [MediaTypes.cpp:229](../src/Misc/MediaTypes.cpp#L229) mapeia extensão → mimetype → grupo → classe de recurso. Adicionar `pgn`, `fen`.
+1. **`ImporterFactory::GetImporter()`** — [ImporterFactory.cpp:55](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Importers/ImporterFactory.cpp#L55) despacha por extensão. Adicionar `pgn`.
+2. **`MediaTypes`** — [MediaTypes.cpp:229](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Misc/MediaTypes.cpp#L229) mapeia extensão → mimetype → grupo → classe de recurso. Adicionar `pgn`, `fen`.
 3. **`PythonRoutines`** — padrão já estabelecido de `Xxx...InPython()` chamando módulos de `src/Resource_Files/python3lib/`. É exatamente onde o núcleo de xadrez entra.
-4. **`MainWindow`** — [MainWindow.h](../src/MainUI/MainWindow.h) concentra menus/ações; `InsertFileDialog()`, `InsertSpecialCharacter()` são o padrão a espelhar para "Inserir Diagrama".
+4. **`MainWindow`** — [MainWindow.h](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/MainUI/MainWindow.h) concentra menus/ações; `InsertFileDialog()`, `InsertSpecialCharacter()` são o padrão a espelhar para "Inserir Diagrama".
 5. **Plugins Python** — `plugin.xml` + tipo em `['input','output','edit','validation']`. Permite entregar funcionalidade **sem recompilar**.
 
 ---
@@ -51,7 +56,7 @@ layout editorial) é construção nova.
 
 | Decisão | Escolha |
 |---|---|
-| Integração | **Híbrida** — núcleo em Python, UI nativa em C++ |
+| Integração | Núcleo e programa em Rust; Python só para os plugins (D-005 a D-009) |
 | Diagramas | **SVG padrão + fonte de xadrez opcional + PNG fallback** |
 | Visão imagem→FEN | **Diagramas impressos/digitais limpos** (template matching) |
 | Engine (Stockfish) | **Sim, em fase posterior** (Fase 6) |
@@ -59,80 +64,41 @@ layout editorial) é construção nova.
 ### 2.1 Arquitetura alvo
 
 ```
-ChessBook Studio  (fork do Sigil)
+ChessBook Studio
 │
-├── C++/Qt6  ─ camada de apresentação e integração
-│   ├── src/Chess/
-│   │   ├── BoardWidget          tabuleiro interativo (drag&drop, setup)
-│   │   ├── MoveListWidget       árvore de lances com variações
-│   │   ├── ChessDock            dock lateral: tabuleiro + lances + engine
-│   │   └── ChessFontProfile     leitura/validação de perfis de fonte
-│   ├── src/Dialogs/
-│   │   ├── InsertDiagram        FEN/posição → inserir no XHTML
-│   │   ├── DiagramOCR           imagem → FEN, com grade de revisão
-│   │   ├── PgnImportWizard      PGN → capítulos/livro
-│   │   ├── ChessFontManager     instalar/mapear fontes de xadrez
-│   │   └── BookStyleDesigner    escolher/ajustar template editorial
-│   ├── src/Tabs/PgnTab          + src/ResourceObjects/PgnResource
-│   ├── src/Importers/ImportPGN
-│   └── src/EmbedPython/ChessRoutines   ponte C++ ⇄ Rust
+├── chessbook/studio/  ─ o programa
+│   ├── book/       o livro aberto: arquivos, OPF, links, ler e salvar
+│   ├── app/        a janela, com egui; a página, com o navegador do sistema
+│   └── installer/  os pacotes de Windows, Linux e Mac
 │
-├── Rust  ─ todo o domínio (D-005, D-006)
-│   chessbook/rust/
-│   ├── core/   core/  render/  vision/  layout/  engine/  translate/  audit/  tools.rs
-│   ├── capi/   biblioteca C, ligada ao executável
-│   └── py/     extensão sigil_chess/_native, usada pelos plugins
+├── chessbook/rust/  ─ todo o domínio do xadrez (D-005, D-006)
+│   ├── core/       core/  render/  vision/  layout/  engine/  translate/  audit/  tools.rs
+│   ├── io/         rede, memória de tradução e gravação do EPUB (D-007)
+│   └── py/         extensão sigil_chess/_native, usada pelos plugins
 │
-└── Python 3.14 embutido  ─ camada fina que chama o Rust, para os plugins
-    src/Resource_Files/python3lib/sigil_chess/
-    ├── core/       pgn.py  fen.py  game.py  nag.py  eco.py  san.py
-    ├── render/     svg.py  fontdiag.py  raster.py  profiles/*.json
-    ├── vision/     grid.py  segment.py  classify.py  templates.py  repair.py
-    ├── layout/     nic.py  templates/*.xhtml  styles/*.css  indexes.py
-    │               chapters.py  package.py   (usados pelos plugins)
-    ├── engine/     uci.py  analysis.py            (Fase 6)
-    └── project.py  modelo do projeto de livro
+└── src/Resource_Files/  ─ o que vai junto do programa
+    ├── plugin_launchers/, python3lib/   o lançador dos plugins, do Sigil
+    ├── python3lib/sigil_chess/          camada fina em Python que chama o Rust
+    └── ts/, dictionaries/, examples/, icon/
 ```
 
-**Regra de ouro:** nenhuma lógica de xadrez em C++. O C++ só desenha,
-coleta entrada e serializa chamadas. Isso mantém o domínio testável com
-`cargo test` e `pytest`, sem build de Qt.
+**Regra de ouro:** nenhuma lógica de xadrez na janela. Ela só desenha, coleta
+entrada e chama o núcleo. Isso mantém o domínio testável com `cargo test` e
+`pytest`, sem abrir o programa.
 
-### 2.2 Ponte C++ ⇄ Rust
+### 2.2 Ponte
 
-`ChessRoutines` chama a biblioteca C de `chessbook/rust/capi`, declarada em
-[sigil_chess.h](rust/capi/include/sigil_chess.h). A interface é síncrona e pode
-ser chamada de qualquer thread:
+O programa liga o núcleo como biblioteca Rust e chama `sigil_chess::bridge::answer`,
+com um pedido e uma resposta em JSON, ou as funções públicas de cada área. Os plugins
+fazem os mesmos pedidos por `sigil_chess.bridge`, em Python. O contrato está em
+[CONTRACTS.md](CONTRACTS.md).
 
-```cpp
-// src/EmbedPython/ChessRoutines.h
-class ChessRoutines {
-public:
-    // JSON entra, JSON sai: {"ok": true, "schema": 1, ...}
-    QString ParsePgn(const QString &request_json);
-    QString ApplyMove(const QString &request_json);
-    QString RenderDiagram(const QString &request_json);
-    // ...
-
-    // Sem JSON, direto sobre o texto do editor
-    static void GameAt(const QString &text, int offset, int *start, int *length);
-    static bool HighlightPgn(const QString &line, bool in_comment,
-                             const std::function<void(int, int, int)> &mark);
-    static QString FenAt(const QString &text, int caret);
-    static int FindFen(const QString &text, const QString &fen);
-
-    // A única que entra no Python: diz o que os plugins conseguem carregar
-    QString DiagnosticsInPython();
-};
-```
-
-Operações longas (visão, build de livro grande, engine) **nunca** no
-thread de UI — `QtConcurrent::run` + sinal de progresso, como o Sigil já
-faz em operações de repo/checkpoint.
+Operações longas (visão, build de livro grande, engine) **nunca** rodam no thread da
+janela.
 
 ### 2.3 Dependências novas a empacotar
 
-Adicionar a [winreqs.txt](../src/Resource_Files/python_pkg/winreqs.txt) e equivalentes macOS/Linux:
+Adicionar a [winreqs.txt](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Resource_Files/python_pkg/winreqs.txt) e equivalentes macOS/Linux:
 
 | Pacote | Licença | Motivo | Peso |
 |---|---|---|---|
@@ -792,7 +758,7 @@ Livros de xadrez profissionais têm índices que ninguém quer fazer à mão:
 | Índice de Posições | FEN → localização (para pesquisa) | Hash Zobrist |
 
 Gerados como XHTML com âncoras, integrados ao NAV. Reaproveitam
-[IndexHTMLWriter.cpp](../src/MiscEditors/IndexHTMLWriter.cpp) onde possível.
+[IndexHTMLWriter.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/MiscEditors/IndexHTMLWriter.cpp) onde possível.
 
 **Normalização de nomes** é requisito real: `Carlsen, M.`, `Carlsen,
 Magnus`, `M. Carlsen`, `CARLSEN Magnus` devem colapsar numa entrada. Usar
@@ -858,7 +824,7 @@ levando à linha.
 
 ### 8.2 Relatórios
 
-Novos widgets em [Dialogs/ReportsWidgets/](../src/Dialogs/ReportsWidgets/):
+Novos widgets em [Dialogs/ReportsWidgets/](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b/src/Dialogs/ReportsWidgets):
 
 - **Partidas** — nº, jogadores, ECO, lances, diagramas, tamanho
 - **Diagramas** — miniatura, FEN, onde é usado, formato, bytes
@@ -979,7 +945,7 @@ Opção "exportação limpa" remove `chess/` inteiro do EPUB final.
 
 ### 10.2 Novos media types
 
-Registrar em [MediaTypes.cpp](../src/Misc/MediaTypes.cpp):
+Registrar em [MediaTypes.cpp](https://github.com/DarcioAlberico/ChessBook-Studio/blob/f52b3a29b/src/Misc/MediaTypes.cpp):
 
 | Ext | Mimetype | Grupo | Recurso |
 |---|---|---|---|

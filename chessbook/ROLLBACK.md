@@ -2,12 +2,12 @@
 
 ## Instalação local
 
-1. Feche o Sigil e preserve o EPUB aberto.
+1. Salve o livro aberto e feche o ChessBook Studio.
 2. Instale o artefato da última versão conhecida como boa.
 3. Reabra uma cópia do EPUB, execute a validação e confirme o diagnóstico de
    dependências.
-4. Não apague a pasta de preferências sem fazer backup de `sigil.ini`,
-   `plugins` e `workspace`.
+4. Não apague a pasta de preferências sem uma cópia dela: os plugins, os
+   dicionários e as listas ficam nela, e são os mesmos do Sigil.
 
 ## Regressão de contrato
 

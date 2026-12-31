@@ -1,4 +1,4 @@
-//! The calls the C++ layer makes: a JSON string in, a JSON string out.
+//! The calls of the program, the plugins and the scripts: JSON in, JSON out.
 //!
 //! No call ever fails. A problem comes back as `{"ok": false, "error": ...}`,
 //! and every reply carries `schema`, so that a stale core and a new program

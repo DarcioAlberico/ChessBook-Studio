@@ -1,7 +1,7 @@
 # ChessBook Studio em Rust
 
-O editor de EPUB que vai substituir a interface em C++. O que ele já faz e o que
-falta está em [ROADMAP.md](ROADMAP.md).
+O programa: um editor de EPUB com xadrez. O que ele faz diferente do Sigil está em
+[ROADMAP.md](ROADMAP.md).
 
 - `book/`: o livro aberto, sem interface: arquivos, documento OPF, ler e salvar.
 - `app/`: a janela, com [egui](https://github.com/emilk/egui). A página do

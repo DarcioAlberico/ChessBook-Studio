@@ -1,44 +1,31 @@
-# Release e verificação de artefatos
+# Release e verificação dos pacotes
 
-As pipelines upstream continuam responsáveis por construir os artefatos de
-Windows/Inno Setup, Linux/AppImage e macOS. O ChessBook Studio acrescenta dois
-passos obrigatórios de auditoria para cada artefato:
+Os pacotes são feitos por `chessbook/studio/installer/package.py`, em cada sistema. O
+[README do programa](studio/README.md) diz o que é preciso ter instalado.
 
-1. gerar `release-manifest.json` com a lista de arquivos, tamanhos e SHA-256;
-2. executar o smoke test, que falha se o runtime Python/Qt ou os módulos
-   `sigil_chess` não estiverem dentro do artefato.
-
-## Windows
-
-```powershell
-pwsh -File chessbook/tools/native_build.ps1 `
-  -BuildDirectory build-native-vs `
-  -Generator "Visual Studio 18 2026" `
-  -Architecture x64 `
-  -Build `
-  -Deploy
-
-chessbook/.venv/Scripts/python.exe chessbook/tools/release_manifest.py `
-  build-native-vs/bin --target windows --version 2.8.1
-chessbook/.venv/Scripts/python.exe chessbook/tools/release_smoke.py `
-  build-native-vs/bin --target windows
+```bash
+python chessbook/studio/installer/package.py
 ```
 
-O instalador Inno Setup é produzido pelo target `makeinstaller` da pipeline
-Windows. O smoke test deve ser executado sobre a pasta staged antes de gerar o
-instalador.
+O resultado fica em `chessbook/studio/dist`. Antes de fazer o pacote, o Python que vai
+dentro dele confere se tem tudo de que as extensões precisam
+(`installer/check.py`); se faltar algo, o pacote não é feito.
 
-## Linux e macOS
+O workflow `chessbook-studio.yml` faz os pacotes de Windows, Linux e Mac a cada mudança,
+instala, abre um livro, confere e desinstala. Eles ficam guardados por 14 dias.
 
-As pipelines existentes `build_appimage2.yml`, `linux-build.yml`,
-`mac-build.yml` e `mac_arm64-build.yml` fazem o build nativo e o empacotamento.
-Depois de montar o AppDir ou o bundle `.app`, execute o mesmo `release_manifest.py`
-e `release_smoke.py` com `--target linux` ou `--target macos`.
+Para publicar, gere a lista dos arquivos, com tamanho e SHA-256, a partir da pasta que
+foi empacotada:
+
+```bash
+python chessbook/tools/release_manifest.py "chessbook/studio/dist/ChessBook Studio" \
+  --target windows --version 0.1.0
+```
 
 ## Critérios de release
 
-- O artefato contém o Python embutido e não depende de Python do sistema.
-- `chess`, `numpy`, `fontTools`, Pillow e `sigil_chess` estão no runtime.
-- O manifesto é gerado a partir do artefato final, não da árvore fonte.
+- O pacote contém o Python e não depende do Python do sistema nem do Sigil.
+- O manifesto é gerado a partir do pacote, não da árvore fonte.
 - `chessbook/LICENSES.md` acompanha a revisão de licenças.
 - O benchmark de visão usa 60 posições por cenário e deve terminar com código 0.
+- A [matriz mínima](RELEASE_MATRIX.md) tem resultado registrado.

@@ -61,9 +61,15 @@ impl Pages {
 
     /// Has the web view find something that is not in the book, until the book is
     /// taken again.
-    pub fn lend(&self, path: &str, media_type: &str, text: String) {
-        let file = File { media_type: media_type.into(), data: text.into_bytes().into() };
+    pub fn lend(&self, path: &str, media_type: &str, data: Vec<u8>) {
+        let file = File { media_type: media_type.into(), data: data.into() };
         self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(path.into(), file);
+    }
+
+    /// Lets go of what was lent under `place`.
+    pub fn take_back(&self, place: &str) {
+        let mut files = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        files.retain(|path, _| !path.starts_with(place));
     }
 
     /// The file at an address path such as `/O/a%20b.xhtml`.
@@ -101,6 +107,18 @@ mod tests {
         assert!(online.contains("script-src 'none'") && online.contains("blob: https: http:;"));
         let runs = policy(false, true);
         assert!(runs.contains("script-src 'self' book:") && !runs.contains("http"));
+    }
+
+    #[test]
+    fn what_was_lent_is_let_go() {
+        let pages = Pages::default();
+        pages.lend("impresso/", "text/html", b"a".to_vec());
+        pages.lend("impresso/I/d.svg", "image/svg+xml", b"b".to_vec());
+        pages.lend("outro", "text/css", b"c".to_vec());
+        assert!(pages.file("/impresso/I/d.svg").is_some());
+        pages.take_back("impresso/");
+        assert!(pages.file("/impresso/").is_none() && pages.file("/impresso/I/d.svg").is_none());
+        assert!(pages.file("/outro").is_some());
     }
 
     #[test]

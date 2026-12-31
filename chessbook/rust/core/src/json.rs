@@ -1,6 +1,6 @@
 //! JSON values as the callers exchange them, read as leniently as Python does.
 //!
-//! Requests come from C++ dialogs and from plugins, and a missing or null key
+//! Requests come from the program and from plugins, and a missing or null key
 //! means "the default" everywhere.
 
 pub use serde_json::{Map, Number, Value, json};
