@@ -130,8 +130,9 @@ mod system {
         SERVER.with(|server| ask(server.as_ref()?))
     }
 
-    fn number_of(widget: &impl IsA<gtk::Widget>) -> Option<u32> {
-        widget.window()?.downcast::<X11Window>().ok()?.xid().try_into().ok()
+    /// Only to be asked of a window: it would make one of any other widget.
+    fn number_of(window: &gtk::Window) -> Option<u32> {
+        window.window()?.downcast::<X11Window>().ok()?.xid().try_into().ok()
     }
 
     /// A window for the page. The window manager leaves one of this kind alone, and
@@ -325,7 +326,7 @@ mod system {
         /// To the page, or back to the window if the page has it. GTK only asks
         /// this of the window manager, which knows nothing of a window in another.
         fn give_keyboard(&self, to_page: bool) {
-            let Some(own) = number_of(&self.view.webview()) else { return };
+            let Some(own) = number_of(&self.window) else { return };
             server(|server| {
                 let present = server.get_input_focus().ok()?.reply().ok()?.focus;
                 let target = match (to_page, present == own) {

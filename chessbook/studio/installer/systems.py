@@ -217,12 +217,16 @@ class Linux(System):
     def check(self, home: Path) -> None:
         """Qt does not say which library it did not find."""
         missing = {}
-        for path in [home / self.program, home / self.python, *home.rglob("*.so*")]:
+        libraries = list(home.rglob("*.so*"))
+        # Some are only found by the one that has them loaded before.
+        present = {path.name for path in libraries}
+        for path in [home / self.program, home / self.python, *libraries]:
             if path.is_file() and not path.is_symlink():
                 told = subprocess.run(["ldd", path], capture_output=True, text=True).stdout
                 for line in told.splitlines():
-                    if "not found" in line:
-                        missing.setdefault(line.split()[0], path.name)
+                    name = line.split()[0]
+                    if "not found" in line and name not in present:
+                        missing.setdefault(name, path.name)
         if missing:
             told = ", ".join(f"{name} (of {user})" for name, user in missing.items())
             raise SystemExit(f"This system lacks {told}")
