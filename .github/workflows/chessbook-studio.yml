@@ -57,10 +57,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: Windows }
-          - { os: ubuntu-24.04, name: Linux }
-          - { os: macos-latest, name: macOS-Apple }
-          - { os: macos-15-intel, name: macOS-Intel }
+          - { os: windows-latest, name: Windows, home: ChessBook Studio }
+          - { os: ubuntu-24.04, name: Linux, home: chessbook-studio }
+          - { os: macos-latest, name: macOS-Apple, home: ChessBook Studio.app/Contents }
+          - { os: macos-15-intel, name: macOS-Intel, home: ChessBook Studio.app/Contents }
     runs-on: ${{ matrix.os }}
     env:
       # What the Qt of the plugins asks for.
@@ -97,6 +97,12 @@ jobs:
           sudo apt-get install -y libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python chessbook/studio/installer/package.py --output dist
+
+      - name: The plugins of this project in the Python of the package
+        working-directory: chessbook/studio
+        env:
+          SIGIL_BUILD: ${{ github.workspace }}/dist/${{ matrix.home }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} cargo test --locked --test window -- --ignored the_plugins_of_this_repository
 
       # The checks also say when something of another Python was used.
       - name: Install, check and uninstall on Windows
