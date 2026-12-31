@@ -15,6 +15,7 @@ use crate::find::Scope;
 use crate::functions::Found;
 use crate::highlight::Language;
 use crate::outside::Outside;
+use crate::picture::Pictures;
 use crate::search::{Change, Finder, join};
 use crate::tab::Tab;
 
@@ -41,6 +42,8 @@ pub struct Open {
     pub restarts: bool,
     /// The files that other programs have.
     pub outside: Outside,
+    /// What was done to the pictures.
+    pub pictures: Pictures,
     /// Where a selection with Shift begins.
     anchor: Option<String>,
     /// The active file when it was last seen to change.
@@ -93,6 +96,7 @@ impl Open {
             takes_keyboard: false,
             restarts: false,
             outside: Outside::default(),
+            pictures: Pictures::default(),
             anchor: None,
             seen: None,
             editors: HashMap::new(),
@@ -122,6 +126,7 @@ impl Open {
     /// now.
     pub fn follow(&mut self, ctx: &Context, moves: &BTreeMap<String, String>) {
         self.outside.follow(moves);
+        self.pictures.follow(moves);
         let book = &self.book;
         let now = |path: String| {
             Some(moves.get(&path).cloned().unwrap_or(path)).filter(|path| book.contains(path))

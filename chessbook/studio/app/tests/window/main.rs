@@ -5,6 +5,7 @@ mod commands;
 mod correction;
 mod formatting;
 mod history;
+mod inspection;
 mod plugins;
 mod preferences;
 

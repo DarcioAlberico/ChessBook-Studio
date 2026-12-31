@@ -9,11 +9,12 @@ use crate::automate::LISTS_WITH_KEYS;
 use crate::browser::BOOK;
 use crate::checkpoints::CHECKPOINTS;
 use crate::help::HELP;
+use crate::here::{ADD_CLIP, IMAGE, REPAIR, WRAP};
 use crate::lang::Words;
 use crate::plugins::PLUGINS_WITH_KEYS;
 use crate::spelling::SPELLING;
 use crate::tools::{INDEXING, OF_EPUB3, REFORMAT, TOOLS, TYPES};
-use crate::view::{PANES, TABS, ZOOM};
+use crate::view::{PAGE, PANES, TABS, ZOOM};
 use crate::{
     CTRL, Command, EDIT, Entry, FILE, MANAGERS, PREFERENCES, SEARCH, SEARCH_HERE, SHELVES, chess,
     format, ini,
@@ -29,16 +30,19 @@ pub fn groups() -> Vec<(&'static str, Vec<&'static Entry>)> {
     vec![
         ("File", flat(&[&FILE])),
         ("Edit", flat(&[&EDIT, &PREFERENCES])),
-        ("Insert", flat(&[&format::INSERT, &format::LISTENED, &SHELVES, &format::CLIPS])),
+        (
+            "Insert",
+            flat(&[&format::INSERT, &format::LISTENED, &SHELVES, &ADD_CLIP, &format::CLIPS]),
+        ),
         ("Format", format::FORMAT.iter().copied().chain(TITLES).flatten().collect()),
         ("Search", flat(&[&SEARCH, &SEARCH_HERE, &format::PLACES])),
         ("Book", flat(&[&BOOK])),
-        ("Tools", flat(&[&TOOLS, &INDEXING, &TYPES, &REFORMAT, &OF_EPUB3, &SPELLING])),
+        ("Tools", flat(&[&TOOLS, &REPAIR, &INDEXING, &TYPES, &REFORMAT, &OF_EPUB3, &SPELLING])),
         ("Checkpoints", flat(&[&CHECKPOINTS])),
         ("Plugins", flat(&[&MANAGERS[..1], &PLUGINS_WITH_KEYS])),
         ("Automation", flat(&[&MANAGERS[1..], &LISTS_WITH_KEYS])),
         ("Chess", chess::entries().collect()),
-        ("View", flat(&[&ZOOM, &TABS, &PANES])),
+        ("View", flat(&[&ZOOM, &TABS, &PAGE, &PANES, &WRAP, &IMAGE[1..]])),
         ("Help", flat(&[&HELP])),
     ]
 }

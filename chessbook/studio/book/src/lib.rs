@@ -8,6 +8,7 @@
 //! Licensed under the GNU General Public License v3 or later.
 
 mod archive;
+mod attach;
 mod built;
 mod check;
 pub mod contents;
@@ -49,6 +50,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use archive::OpenError;
+pub use attach::Attached;
 pub use built::Built;
 pub use check::{Flaw, check};
 pub use create::{Blank, now};
@@ -63,7 +65,7 @@ pub use lexicon::{Lexicon, Packed, packed_lexicons};
 pub use made::{Page, Titles};
 pub use mend::{KEPT, Mending, kept_letter, mend, prettify};
 pub use package::{Item, Package};
-pub use report::{Anchor, Back, ClassUse, Makeup, SelectorUse, User};
+pub use report::{Anchor, Back, ClassUse, SelectorUse, User};
 pub use sections::SPLIT_MARKER;
 pub use semantics::Meaning;
 pub use sheet::reformat;

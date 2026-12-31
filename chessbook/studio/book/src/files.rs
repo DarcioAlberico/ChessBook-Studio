@@ -32,6 +32,7 @@ pub enum Refusal {
     Broken(String),
     /// An EPUB 3 without the file that would say it.
     NoNavigation,
+    NoNcx,
     /// What was asked is only of an EPUB 3.
     NotEpub3,
     /// The navigation is of the whole book, and one file.
@@ -68,6 +69,7 @@ impl Refusal {
             }
             Refusal::Broken(_) => "Correct the mistakes in the code of %1 first.",
             Refusal::NoNavigation => "The book has no Nav document.",
+            Refusal::NoNcx => "The book has no NCX.",
             Refusal::NotEpub3 => "Not Available for epub2.",
             Refusal::NavigationCut => "The Nav document cannot be split or merged.",
             Refusal::Position => "File cannot be split at this position.",

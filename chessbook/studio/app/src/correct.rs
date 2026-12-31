@@ -32,6 +32,22 @@ impl Studio {
         };
     }
 
+    /// Does so with the chapter in sight.
+    pub(crate) fn mend_this(&mut self, ctx: &Context, mending: Mending) {
+        let Some(open) = &mut self.open else { return };
+        let Some(path) = open.active_path().map(str::to_string) else { return };
+        let new = open.book.mended_one(&path, mending, &self.preferences.entities);
+        if let Some(new) = &new {
+            open.rewrite(&path, new);
+            open.settle(ctx.input(|input| input.time));
+        }
+        self.back_to_text = true;
+        self.say(match new {
+            Some(_) => "The chapter was mended.",
+            None => "There was nothing to change in the chapter.",
+        });
+    }
+
     /// Does so only with the ones that no reader can show, and says how many
     /// they were.
     pub(crate) fn mend_broken(&mut self) -> usize {

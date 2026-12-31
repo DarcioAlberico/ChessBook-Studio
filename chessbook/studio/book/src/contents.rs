@@ -235,6 +235,38 @@ impl Book {
         Some(splice(source, changes))
     }
 
+    /// Has the points of the NCX, and what else in it has a turn, be numbered
+    /// from one in the order they are written.
+    pub fn renumber_contents(&mut self) -> Result<(), Refusal> {
+        self.check_package()?;
+        let Some(path) = self.ncx() else { return Err(Refusal::NoNcx) };
+        let text = self.text(&path).unwrap_or_default();
+        if crate::check::misread(&text).is_some() {
+            return Err(Refusal::Broken(path));
+        }
+        let tree = Tree::xml(&text);
+        let is_point = |it: &&Element| it.name == "navPoint";
+        let points = tree.elements.iter().filter(is_point);
+        // The pages and the lists go after, for no two may have the same turn.
+        let others = tree.elements.iter().filter(|it| !is_point(it));
+        let others = others.filter(|it| tree.written(it, "playOrder").is_some());
+        let mut changes: Vec<Change> = Vec::new();
+        for (place, element) in points.chain(others).enumerate() {
+            let number = (place + 1).to_string();
+            if element.name == "navPoint" {
+                let id = format!("navPoint-{number}");
+                changes.extend(tree.set(element, "id", Some(&id)));
+            }
+            changes.extend(tree.set(element, "playOrder", Some(&number)));
+        }
+        let new = splice(&text, changes);
+        if new != text {
+            self.write_text(&path, new);
+            self.touch();
+        }
+        Ok(())
+    }
+
     fn write_points(
         &self,
         points: &mut String,
@@ -510,6 +542,31 @@ pub(crate) mod tests {
     </navPoint>
     <navPoint><navLabel><text>Três</text></navLabel><content src="Texto/b%20b.xhtml"/></navPoint>
   </navMap></ncx>"##;
+
+    #[test]
+    fn the_points_are_numbered_and_the_rest_stays() {
+        let ncx = NCX.replace(
+            "</navMap>",
+            "</navMap><pageList><pageTarget playOrder='2'><content src='a'/></pageTarget></pageList>",
+        );
+        let mut book = old();
+        book.set_text("O/toc.ncx", &ncx);
+        let before = book.contents();
+        book.renumber_contents().unwrap();
+        let text = book.text("O/toc.ncx").unwrap();
+        for written in [
+            "<navPoint id=\"navPoint-1\" playOrder=\"1\"><navLabel><text>Um",
+            "<navPoint id=\"navPoint-2\" playOrder=\"2\"><navLabel><text>Dentro",
+            "<navPoint id=\"navPoint-3\" playOrder=\"3\"><navLabel><text>Tr",
+            "<pageTarget playOrder='4'>",
+        ] {
+            assert!(text.contains(written), "{written} in {text}");
+        }
+        assert_eq!(book.contents(), before);
+        let revision = book.revision();
+        book.renumber_contents().unwrap();
+        assert_eq!(book.revision(), revision);
+    }
 
     fn book(opf: &str, more: (&str, &str)) -> Book {
         let files = [

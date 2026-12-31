@@ -13,7 +13,7 @@ use eframe::egui::{
 };
 use studio_book::{Book, Hiding, Kind, Refusal, check_folder, path, renamed};
 
-use crate::dialogs::{Meaning, Opened, Rename};
+use crate::dialogs::{Attach, Info, Meaning, Opened, Rename};
 use crate::keys::Keys;
 use crate::lang::Words;
 use crate::open::Open;
@@ -34,8 +34,12 @@ pub enum Act {
     SelectAll,
     Hide(Option<Hiding>),
     Merge,
+    /// Which style sheets or scripts the chapters have links to.
+    Attach(Kind),
     Meaning,
     CoverImage,
+    ViewImage,
+    Info,
     Delete,
     /// New names made by an expression.
     RenameAll,
@@ -49,7 +53,7 @@ pub enum Act {
 const CTRL_SHIFT: Modifiers = crate::CTRL_SHIFT;
 const CTRL_ALT: Modifiers = crate::CTRL_ALT;
 
-pub const BOOK: [Entry; 18] = [
+pub const BOOK: [Entry; 22] = [
     plain("Add Blank HTML File", Command::Files(Act::AddBlank(Kind::Chapter))),
     plain("Add Blank Stylesheet", Command::Files(Act::AddBlank(Kind::Style))),
     plain("Add Blank Javascript", Command::Files(Act::AddBlank(Kind::Script))),
@@ -64,8 +68,12 @@ pub const BOOK: [Entry; 18] = [
     plain("Sort", Command::Files(Act::Sort)),
     plain("Select All", Command::Files(Act::SelectAll)),
     entry("Merge", Command::Files(Act::Merge), crate::CTRL, Key::M),
+    plain("Link Stylesheets...", Command::Files(Act::Attach(Kind::Style))),
+    plain("Link Javascripts...", Command::Files(Act::Attach(Kind::Script))),
     plain("Add Semantics...", Command::Files(Act::Meaning)),
     plain("Cover Image", Command::Files(Act::CoverImage)),
+    plain("View Image...", Command::Files(Act::ViewImage)),
+    plain("Get Info...", Command::Files(Act::Info)),
     plain("Save Files As...", Command::Files(Act::Export)),
     entry("Delete", Command::Files(Act::Delete), Modifiers::NONE, Key::Delete),
 ];
@@ -118,13 +126,15 @@ fn can(book: &Book, files: &[String], act: Act) -> bool {
         Act::Up | Act::Down => all(&|it| book.package().spine.iter().any(|entry| entry == it)),
         Act::Merge => can(book, files, Act::Up),
         Act::Meaning => all(&is_chapter),
+        Act::Attach(kind) => all(&is_chapter) && book.paths().any(|it| book.kind(it) == kind),
+        Act::ViewImage => {
+            files.len() == 1 && all(&|it| matches!(book.kind(it), Kind::Image | Kind::Drawing))
+        }
         Act::CoverImage => {
-            files.len() == 1
-                && all(&|it| matches!(book.kind(it), Kind::Image | Kind::Drawing))
-                && book.package().item(&files[0]).is_some()
+            can(book, files, Act::ViewImage) && book.package().item(&files[0]).is_some()
         }
         Act::Sort => files.len() > 1 && can(book, files, Act::Up),
-        Act::SelectAll | Act::Export => !files.is_empty(),
+        Act::SelectAll | Act::Export | Act::Info => !files.is_empty(),
         Act::OpenWith(_) | Act::ForgetPrograms => files.len() == 1,
         Act::Hide(_) => all(&|it| book.kind(it) == Kind::Font),
     }
@@ -356,6 +366,14 @@ impl Studio {
             Act::Meaning => {
                 self.dialog = Some(Opened::new(Meaning::new(&open.book, files)));
             }
+            Act::Attach(kind) => {
+                self.dialog = Some(Opened::new(Attach::new(&open.book, kind, files)));
+            }
+            Act::ViewImage => self.view_image(&files[0]),
+            Act::Info => {
+                let info = Info::new(&open.book, &self.speller, &self.words, &files);
+                self.dialog = Some(Opened::new(info));
+            }
             Act::CoverImage => {
                 let done =
                     open.change(ctx, &BTreeMap::new(), |book| book.set_cover_image(&files[0]));
@@ -546,7 +564,7 @@ impl Naming {
 
 /// Opens or closes a group for a screen reader, whose request egui leaves
 /// unanswered.
-fn open_if_asked(ui: &Ui, group: Id) {
+pub(crate) fn open_if_asked(ui: &Ui, group: Id) {
     for (action, is_open) in [(Action::Expand, true), (Action::Collapse, false)] {
         if ui.input(|input| input.has_accesskit_action_request(group, action))
             && let Some(mut state) = CollapsingState::load(ui.ctx(), group)

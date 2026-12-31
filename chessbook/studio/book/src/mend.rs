@@ -38,21 +38,22 @@ impl Book {
     /// What every chapter that is not as it would be written becomes. The
     /// letters that these entities stand for are written as them.
     pub fn mended(&self, mending: Mending, kept: &[String]) -> Vec<(String, String)> {
-        let is_epub3 = self.package().is_epub3();
         let chapters = self.paths().filter(|path| self.kind(path) == Kind::Chapter);
-        let mended = chapters.filter_map(|path| {
-            let text = self.text(path)?;
-            let new = match mending {
-                Mending::Mend => mend(&text, is_epub3),
-                Mending::Prettify => {
-                    let keeps_space = self.keeps_space(path, &text);
-                    prettify(&text, is_epub3, keeps_space)
-                }
-            };
-            let new = with_entities(new, kept, is_epub3);
-            (new != text).then(|| (path.to_string(), new))
-        });
+        let mended =
+            chapters.filter_map(|path| Some((path.into(), self.mended_one(path, mending, kept)?)));
         mended.collect()
+    }
+
+    /// What one chapter becomes, unless it is as it would be written.
+    pub fn mended_one(&self, path: &str, mending: Mending, kept: &[String]) -> Option<String> {
+        let is_epub3 = self.package().is_epub3();
+        let text = self.text(path)?;
+        let new = match mending {
+            Mending::Mend => mend(&text, is_epub3),
+            Mending::Prettify => prettify(&text, is_epub3, self.keeps_space(path, &text)),
+        };
+        let new = with_entities(new, kept, is_epub3);
+        (new != text).then_some(new)
     }
 
     /// What the chapters that no reader can show become, and only those.

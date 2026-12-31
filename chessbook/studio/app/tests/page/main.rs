@@ -110,6 +110,7 @@ fn dress(runs_scripts: bool) -> Dress {
         keys: vec!["Ctrl+s".into(), "F3".into()],
         policy: policy(false, runs_scripts),
         is_dark: false,
+        sheet: "html{letter-spacing:3px}".into(),
     }
 }
 
@@ -237,8 +238,9 @@ fn steps() -> VecDeque<Step> {
         say(
             "it has the files of the book, and the scripts do not run",
             "[getComputedStyle(document.querySelector('b')).letterSpacing, document.images[0].naturalWidth, \
-             getComputedStyle(document.documentElement).fontSize, typeof ran].join()",
-            |_, said| said == "7px,40,23px,undefined",
+             getComputedStyle(document.documentElement).fontSize,
+             getComputedStyle(document.documentElement).letterSpacing, typeof ran].join()",
+            |_, said| said == "7px,40,23px,3px,undefined",
         ),
         say("it is as wide as its place", "innerWidth * devicePixelRatio", |walk, said| {
             let (wide, place) = (said.parse::<f32>().unwrap(), walk.place.width() * walk.scale);

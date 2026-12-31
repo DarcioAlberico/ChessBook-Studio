@@ -127,7 +127,15 @@
   volta ao livro.
 - Buscas só no arquivo atual, pelo menu *Localizar*.
 - Os modelos de capítulo, de estilo e de capa que você tem no Sigil valem aqui.
-- Refazer os IDs do manifesto e atualizar os tipos dos arquivos.
+- Refazer os IDs do manifesto, atualizar os tipos dos arquivos e renumerar as entradas do
+  sumário (NCX).
+- Vincular folhas de estilo e scripts a vários capítulos de uma vez, na ordem escolhida.
+- Ver as informações de um arquivo: tamanho, palavras, idioma, o que ele usa e quem o usa.
+- Girar, recortar, redimensionar e copiar uma imagem do livro, e desfazer.
+- Um painel com o sumário do livro: um clique leva ao lugar.
+- No menu do botão direito do código: ver a imagem da tag em que o cursor está, reparar só
+  o capítulo aberto, guardar o texto selecionado como recorte e usar os recortes.
+- Uma folha de estilo sua para a página, e a inspeção da página no Windows.
 - Menu *Ajuda*.
 - A interface nos 20 idiomas do Sigil. O que ele não traduz, como quase todas as janelas
   do xadrez, aparece em inglês fora do português.

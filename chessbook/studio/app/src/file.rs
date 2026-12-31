@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{Context, Ui};
 
 use crate::preview::Preview;
+use crate::viewer::Viewer;
 use crate::{Ask, Command, Entry, FILE, Question, Studio, show_entries};
 
 /// How many of the last books are offered again, as in Sigil.
@@ -92,6 +93,7 @@ impl Studio {
         self.status.clear();
         self.chess.pane.leave();
         self.origins.clear();
+        self.viewer = Viewer::default();
         self.open = None;
     }
 }

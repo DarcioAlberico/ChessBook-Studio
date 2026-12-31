@@ -364,6 +364,13 @@ impl Studio {
             keys: self.keys.of_page(),
             policy: policy(own.is_online, own.runs_scripts),
             is_dark,
+            sheet: self.page_style.checked_sub(1).map_or(String::new(), |place| {
+                self.page_sheets()
+                    .into_iter()
+                    .nth(place)
+                    .map(|(_, sheet)| sheet)
+                    .unwrap_or_default()
+            }),
         };
         self.preview.wear(dress, (self.adoptions, is_dark));
     }

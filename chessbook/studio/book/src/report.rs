@@ -72,15 +72,6 @@ pub struct Back {
     pub is_match: bool,
 }
 
-/// How many of each a chapter has links to.
-#[derive(Debug, Default, PartialEq)]
-pub struct Makeup {
-    pub images: usize,
-    pub videos: usize,
-    pub sounds: usize,
-    pub sheets: usize,
-}
-
 /// What is inside the `style` elements of a page, but for what is written with
 /// escapes, whose places are others.
 fn own_styles(tree: &Tree) -> Vec<Range<usize>> {
@@ -139,20 +130,24 @@ impl Book {
         uses
     }
 
-    pub fn makeup(&self, path: &str) -> Makeup {
-        let mut makeup = Makeup::default();
+    /// The files of the book a chapter has links to, as many times as it has
+    /// them, and what each is.
+    pub fn linked(&self, path: &str) -> Vec<(Kind, String)> {
         let text = self.text(path).unwrap_or_default();
-        for link in links(&text, crate::links::Language::Markup) {
-            let Some(target) = self.target(path::folder(path), &link.address) else { continue };
-            match self.kind(&target) {
-                Kind::Image | Kind::Drawing => makeup.images += 1,
-                Kind::Video => makeup.videos += 1,
-                Kind::Audio => makeup.sounds += 1,
-                Kind::Style => makeup.sheets += 1,
-                _ => {}
-            }
-        }
-        makeup
+        let links = links(&text, crate::links::Language::Markup).into_iter();
+        links
+            .filter_map(|link| self.target(path::folder(path), &link.address))
+            .map(|target| (self.kind(&target), target))
+            .collect()
+    }
+
+    /// The language a chapter says it is in.
+    pub fn language_of(&self, path: &str) -> Option<String> {
+        let text = self.text(path)?;
+        let tree = Tree::new(&text);
+        let root = tree.find("html")?;
+        let said = tree.value(root, "lang").or_else(|| tree.value(root, "xml:lang"))?;
+        Some(said.trim().to_string()).filter(|said| !said.is_empty())
     }
 
     /// The images, the sounds and the videos that nothing shows.
@@ -444,8 +439,8 @@ mod tests {
         assert_eq!((count("F/x.png"), count("F/fundo.png"), count("F/capa.png")), (2, 1, 0));
         assert_eq!((count("e.css"), count("f.css"), count("sem.css")), (1, 1, 0));
         assert_eq!(book.unused_media(), ["F/solta.png"]);
-        let makeup = Makeup { images: 1, sheets: 1, ..Makeup::default() };
-        assert_eq!(book.makeup("a.xhtml"), makeup);
+        let count = |kind| book.linked("a.xhtml").iter().filter(|it| it.0 == kind).count();
+        assert_eq!([Kind::Image, Kind::Style, Kind::Video].map(count), [1, 1, 0]);
     }
 
     #[test]

@@ -20,6 +20,7 @@ mod fonts;
 mod format;
 mod functions;
 mod help;
+mod here;
 mod highlight;
 mod ini;
 mod keys;
@@ -30,6 +31,7 @@ mod open;
 mod outline;
 mod outside;
 pub mod pages;
+mod picture;
 mod plugins;
 pub mod prefs;
 pub mod preview;
@@ -43,8 +45,10 @@ mod spelling;
 mod tab;
 mod table;
 mod templates;
+mod toc;
 mod tools;
 mod view;
+mod viewer;
 mod web;
 
 use std::collections::BTreeMap;
@@ -57,6 +61,7 @@ use eframe::egui::{
     Align, Button, CentralPanel, Context, FullOutput, Id, Key, KeyboardShortcut, Layout, MenuBar,
     Modal, Modifiers, Panel, Popup, ScrollArea, TextEdit, TextStyle, Ui, ViewportCommand,
 };
+use studio_book::contents::Target;
 use studio_book::history::History;
 use studio_book::{Book, Kind, Layout as Design, OpenError, Page, SaveError, Word, markup};
 
@@ -73,10 +78,12 @@ use find::{Act, Find, Message, Scope, Search, select_all_of};
 use format::Manner;
 use functions::Found;
 use help::{HELP, Help};
+use here::Here;
 use keys::Keys;
 use lang::Words;
 use open::{Open, Outcome};
 use pages::Link;
+use picture::Bench;
 use plugins::Plugins;
 use prefs::Preferences;
 use preview::{Event, Preview};
@@ -85,8 +92,11 @@ use reports::Which;
 use saved::{Shelf, Shelves};
 use search::{Change, Finder};
 use spelling::{Answer, SPELLING, Speller};
+use tab::Tab;
+use toc::Toc;
 use tools::{INDEXING, OF_EPUB3, REFORMAT, TOOLS, TYPES, Tool};
 use view::{Pane, Way, Zooms};
+use viewer::Viewer;
 
 pub use outside::Launching;
 pub use spelling::folder as user_folder;
@@ -120,6 +130,7 @@ const ZOOMS: &str = "zooms";
 const LAST: &str = "recent";
 const COPIED: &str = "copied";
 const PANES: &str = "panes";
+const CONTENTS: &str = "contents";
 
 pub struct Studio {
     pub words: Words,
@@ -181,6 +192,12 @@ pub struct Studio {
     is_in_page: bool,
     printing: Option<Printing>,
     clips: Clips,
+    toc: Toc,
+    /// What the user is choosing for a picture.
+    bench: Bench,
+    viewer: Viewer,
+    /// Which style sheet of the user the page wears, from one, if any.
+    page_style: usize,
     copied: Ring,
     /// The last books, the last one first.
     recent: Vec<PathBuf>,
@@ -371,6 +388,17 @@ enum Command {
     SaveSearch,
     Mark,
     GoToLine,
+    /// Has the lines that are too long go on in the next, or not.
+    ToggleWrap,
+    /// Keeps the selected text as a clip.
+    AddClip,
+    /// The one the cursor is in the tag of.
+    ViewImage {
+        in_tab: bool,
+    },
+    Picture(picture::Act),
+    CyclePageStyle,
+    InspectPage,
     Preferences,
     Zoom(Way),
     ZoomPage(Way),
@@ -516,6 +544,10 @@ impl Default for Studio {
             is_in_page: false,
             printing: None,
             clips: Clips::default(),
+            toc: Toc::default(),
+            bench: Bench::default(),
+            viewer: Viewer::default(),
+            page_style: 1,
             copied: Ring::default(),
             recent: Vec::new(),
         }
@@ -683,6 +715,7 @@ impl eframe::App for Studio {
         eframe::set_value(storage, COPIED, &self.copied.0[..kept].to_vec());
         let panes = (self.hidden_files, self.hidden_page, self.clips.is_shown);
         eframe::set_value(storage, PANES, &panes);
+        eframe::set_value(storage, CONTENTS, &self.toc.is_shown);
     }
 
     fn on_exit(&mut self) {
@@ -718,6 +751,7 @@ impl Studio {
         self.copied = Ring(eframe::get_value(storage, COPIED).unwrap_or_default());
         (self.hidden_files, self.hidden_page, self.clips.is_shown) =
             eframe::get_value(storage, PANES).unwrap_or_default();
+        self.toc.is_shown = eframe::get_value(storage, CONTENTS).unwrap_or_default();
         match eframe::get_value(storage, PREFERRED) {
             Some(preferences) => self.adopt(preferences),
             None => self.take_from_sigil(sigil),
@@ -915,8 +949,32 @@ impl Studio {
             Command::Format(act) => self.format(ctx, act),
             Command::DryRun => self.show_replacements(false),
             Command::ChooseReplacements => self.show_replacements(true),
-            Command::Shelf(shelf) => self.show_shelf(shelf, false),
-            Command::SaveSearch => self.show_shelf(Shelf::Searches, true),
+            Command::Shelf(shelf) => self.show_shelf(shelf, |keeper| keeper),
+            Command::SaveSearch => {
+                let name = self.words.get("Unnamed Search").to_string();
+                self.show_shelf(Shelf::Searches, |keeper| keeper.with_present(&name));
+            }
+            Command::AddClip => {
+                let editor = self.open.as_mut().and_then(Open::editor);
+                let text = editor.map_or("", |editor| editor.selected()).to_string();
+                if !text.is_empty() {
+                    self.show_shelf(Shelf::Clips, |keeper| keeper.with_clip(&text));
+                }
+            }
+            Command::ToggleWrap => {
+                self.preferences.wraps = !self.preferences.wraps;
+                self.back_to_text = true;
+            }
+            Command::ViewImage { in_tab } => self.view_image_here(ctx, in_tab),
+            Command::Picture(act) => self.change_picture(ctx, act),
+            Command::Undo if self.picture_history().is_some() => {
+                self.change_picture(ctx, picture::Act::Undo);
+            }
+            Command::Redo if self.picture_history().is_some() => {
+                self.change_picture(ctx, picture::Act::Redo);
+            }
+            Command::CyclePageStyle => self.cycle_page_style(),
+            Command::InspectPage => self.preview.inspect(),
             _ => self.edit(ctx, command),
         }
         self.settle(ctx);
@@ -967,15 +1025,12 @@ impl Studio {
         }
     }
 
-    /// Shows the clips or the searches, with the present one among them if it is
-    /// to be saved.
-    fn show_shelf(&mut self, shelf: Shelf, with_present: bool) {
+    /// Shows the clips or the searches, with what `add` puts among them.
+    fn show_shelf(&mut self, shelf: Shelf, add: impl FnOnce(Keeper) -> Keeper) {
         match self.saved.of(shelf).rows() {
             Ok(rows) => {
                 let keeper = Keeper::new(shelf, rows.clone(), self.find.search());
-                let name = self.words.get("Unnamed Search");
-                let keeper = if with_present { keeper.with_present(name) } else { keeper };
-                self.dialog = Some(Opened::new(keeper));
+                self.dialog = Some(Opened::new(add(keeper)));
             }
             Err(problem) => self.question = Some(Question::Notice(problem)),
         }
@@ -1278,10 +1333,24 @@ impl Studio {
         if let Some(open) = &mut self.open {
             open.select_active();
         }
-        if !self.hidden_files && self.open.is_some() {
-            Panel::left("files")
-                .default_size(260.0)
-                .show(ui, |ui| command = self.files(ui).or(command));
+        let mut target = None;
+        if self.open.is_some() && (!self.hidden_files || self.toc.is_shown) {
+            Panel::left("files").default_size(260.0).show(ui, |ui| {
+                if self.hidden_files {
+                    target = self.contents_pane(ui);
+                    return;
+                }
+                if self.toc.is_shown {
+                    let half = ui.available_height() / 2.0;
+                    let pane = Panel::bottom("contents").resizable(true).default_size(half);
+                    pane.show(ui, |ui| target = self.contents_pane(ui));
+                }
+                command = self.files(ui).or(command);
+            });
+        }
+        if let Some(Target { path, id }) = target {
+            self.follow(&ctx, Link::File(path, id));
+            self.back_to_text = true;
         }
         if let Some(open) = &self.open {
             self.chess.mind(open);
@@ -1317,6 +1386,7 @@ impl Studio {
         }
         CentralPanel::default().show(ui, |ui| command = self.source(ui).or(command));
         self.show_characters(&ctx);
+        self.show_viewer(&ctx);
         self.settle(&ctx);
         self.automate(&ctx);
         self.show_dialog(&ctx);
@@ -1355,6 +1425,7 @@ impl Studio {
         let editor = self.open.as_mut().and_then(Open::editor);
         let (has_text, undo, redo) =
             editor.map_or((false, false, false), |it| (true, it.can_undo(), it.can_redo()));
+        let (undo, redo) = self.picture_history().unwrap_or((undo, redo));
         let can_go_back = !self.origins.is_empty();
         MenuBar::new().ui(ui, |ui| {
             for (title, entries) in [("File", &FILE[..]), ("Edit", &EDIT), ("Search", &SEARCH)] {
@@ -1552,10 +1623,18 @@ impl Studio {
         let is_proved = self.speller.is_shown && open.book.kind(&path) == Kind::Chapter;
         let taste = self.taste(ui.theme());
         let Some(open) = &mut self.open else { return None };
+        // Only a menu asks for it, and it takes a look at the whole text.
+        let has_image = Popup::is_any_open(ui.ctx()) && viewer::image_here(open).is_some();
+        let kind = open.book.kind(&path);
         let Some(editor) = open.editor() else {
+            let Some(shown) = open.tabs[open.active].picture() else {
+                Tab::show_nothing(ui, &self.words);
+                return None;
+            };
             self.zooms.picture = view::turned(ui, self.zooms.picture);
-            open.tabs[open.active].show(ui, &self.words, self.zooms.picture);
-            return None;
+            let of = (&open.book, &open.pictures, path.as_str());
+            let act = self.bench.show(ui, &self.words, shown, self.zooms.picture, of);
+            return act.map(Command::Picture);
         };
         let mut chosen = None;
         let mut answer = None;
@@ -1585,6 +1664,8 @@ impl Studio {
                 _ => true,
             };
             chosen = show_entries(ui, &self.words, &self.keys, &EDIT, enabled);
+            let here = Here { kind, has_image, is_selected: selected };
+            chosen = here::menu(ui, &self.words, &self.keys, &mut self.saved, &here).or(chosen);
         });
         if let Some((range, answer)) = answer {
             let word = editor.text()[range.clone()].to_string();

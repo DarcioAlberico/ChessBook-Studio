@@ -3,6 +3,7 @@
 
 mod anchor;
 mod aria;
+mod attach;
 mod automation;
 mod checkpoints;
 mod clipboard;
@@ -13,6 +14,7 @@ mod flaws;
 mod functions;
 mod headings;
 mod index;
+mod info;
 mod insert;
 mod layout;
 mod look;
@@ -34,6 +36,7 @@ use crate::lang::Words;
 
 pub use anchor::Anchor;
 pub use aria::{Clips, Roles};
+pub use attach::Attach;
 pub use automation::Lists;
 pub use checkpoints::{Checkpoints, Log, REPOSITORY, Repositories};
 pub use clipboard::Clipboard;
@@ -44,6 +47,7 @@ pub use flaws::Flaws;
 pub use functions::Functions;
 pub use headings::Headings;
 pub use index::{Index, Mark};
+pub use info::Info;
 pub use insert::Insert;
 pub use layout::EmptyBook;
 pub use meaning::Meaning;

@@ -47,6 +47,9 @@ const ACTS: [(&str, Act); 5] = [
     ("Delete", Act::Delete),
 ];
 
+/// How many letters of a text a clip is called by.
+const LONGEST_NAME: usize = 40;
+
 /// The group for what comes from a file, in English.
 const IMPORTED: &str = "Imported";
 
@@ -71,6 +74,16 @@ impl Keeper {
         self.outline
             .rows
             .push(Row { depth: 0, item: Saved { name: name.into(), is_group: false, texts } });
+        self.outline.selected = self.outline.rows.len() - 1;
+        self
+    }
+
+    /// Adds a clip of this text, to be given another name.
+    pub fn with_clip(mut self, text: &str) -> Keeper {
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let name = line.chars().take(LONGEST_NAME).collect();
+        let texts = [text.to_string(), String::new(), String::new()];
+        self.outline.rows.push(Row { depth: 0, item: Saved { name, is_group: false, texts } });
         self.outline.selected = self.outline.rows.len() - 1;
         self
     }

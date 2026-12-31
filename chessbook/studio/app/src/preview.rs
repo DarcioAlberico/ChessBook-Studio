@@ -80,6 +80,8 @@ pub struct Dress {
     pub keys: Vec<String>,
     pub policy: String,
     pub is_dark: bool,
+    /// The style sheet of the user, which goes after the ones of the book.
+    pub sheet: String,
 }
 
 /// A text in the script.
@@ -97,6 +99,7 @@ impl Dress {
         SCRIPT
             .replace("$SECRET", &quoted(secret))
             .replace("$STYLE", &quoted(&self.style))
+            .replace("$SHEET", &quoted(&self.sheet))
             .replace("$KEYS", &format!("[{}]", keys.join(",")))
             .replace("$MAC", if cfg!(target_os = "macos") { "true" } else { "false" })
     }
@@ -221,6 +224,11 @@ impl Preview {
     /// Gives the keyboard to the page.
     pub fn enter(&self) {
         self.view.enter();
+    }
+
+    /// Opens the tools of the web view, to see what the page is made of.
+    pub fn inspect(&self) {
+        self.view.inspect();
     }
 
     /// Has the user see the dialog to print the page, if it is there already.
@@ -386,6 +394,17 @@ impl View {
         let _ = self.page.as_ref().map(Page::enter);
     }
 
+    pub fn inspect(&self) {
+        // On macOS it would take what Apple keeps to itself.
+        #[cfg(windows)]
+        if let Some(page) = &self.page {
+            let _ = page.ask(|page| {
+                page.open_devtools();
+                Ok(())
+            });
+        }
+    }
+
     pub fn print(&self) -> bool {
         let Some(page) = &self.page else { return false };
         let sender = self.sender.clone();
@@ -467,7 +486,7 @@ mod tests {
         };
         let script = dress.script("s ");
         assert!(script.contains("'s\\u0020'"), "{script}");
-        for name in ["$SECRET", "$STYLE", "$KEYS", "$MAC"] {
+        for name in ["$SECRET", "$STYLE", "$SHEET", "$KEYS", "$MAC"] {
             assert!(!script.contains(name), "{name}");
         }
         assert!(script.contains("['Ctrl\\u002b\\u005c','F3']"), "{script}");
