@@ -4,7 +4,10 @@ project( launcher_libraries C CXX )
 
 # A machine without Microsoft's runtime of C++ has to load them too.
 set( CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded" )
-set( CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin" )
+foreach( KIND RUNTIME LIBRARY )
+    # The compiler of Microsoft would put a folder more after a name without this.
+    set( CMAKE_${KIND}_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<0:>" )
+endforeach()
 
 set( ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." )
 add_subdirectory( "${ROOT}/internal/gumbo" gumbo )

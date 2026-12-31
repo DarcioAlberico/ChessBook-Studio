@@ -1,9 +1,9 @@
 // Tells the editor what the user does in the page, and does in it what the
 // editor asks. The messages are read in preview.rs.
 (() => {
-    const isMac = !window.chrome?.webview;
+    const isMac = $MAC;
     // Taken before any script of the book runs, which could put another there.
-    const port = isMac ? window.webkit.messageHandlers.ipc : window.chrome.webview;
+    const port = window.chrome?.webview ?? window.webkit.messageHandlers.ipc;
     const send = port.postMessage.bind(port);
     const tell = message => send($SECRET + message);
     const keys = $KEYS;

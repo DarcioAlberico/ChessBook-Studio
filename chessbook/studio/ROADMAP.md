@@ -22,8 +22,6 @@ sai do C++ quando a etapa 10 fecha.
 
 ## Limites da etapa 1
 
-- No Linux ainda não há pré-visualização: a do sistema precisa do GTK, que não
-  convive com a janela.
 - Quando um menu ou uma pergunta passa por cima da página, ela some até ele fechar.
 - Nenhum script do livro roda e nada é buscado na internet, a não ser que o usuário
   permita nas preferências.
@@ -178,7 +176,7 @@ funcionando e com os seus testes, como as etapas.
 | 10.2 Comandos que faltam | Salvar uma cópia, zoom, próxima aba e próximo arquivo, histórico da área de transferência, painel de clipes, clipes ARIA, *Neste arquivo* nas buscas, renomear com expressão regular, salvar um arquivo à parte, abrir com outro programa, modelos próprios, imprimir, ajuda | feita |
 | 10.3 Idiomas | Os outros idiomas do Sigil | feita |
 | 10.4 Instalador | O lançador das extensões e o Python junto do programa, sem precisar do Sigil; instalador para Windows | feita |
-| 10.5 macOS e Linux | A página do capítulo no Linux; o programa testado e empacotado nos dois | |
+| 10.5 macOS e Linux | A página do capítulo no Linux; o programa testado e empacotado nos dois | feita |
 | 10.6 O C++ sai | Só depois de o usuário aprovar | |
 
 ## Limites da parte 10.1
@@ -206,7 +204,7 @@ funcionando e com os seus testes, como as etapas.
 - Do Sigil ainda faltam aqui: *Link Stylesheets*, *Link Javascripts* e *Get Info* do
   navegador do livro, *Renumber TOC Entries*, *View Image* e o foco no sumário, que não
   tem um painel. A folha de estilo própria da pré-visualização também não existe.
-- *Imprimir* abre o diálogo de impressão do Windows no lugar da página. A visualização da
+- *Imprimir* abre o diálogo de impressão do sistema, no Windows no lugar da página. A visualização da
   impressão fica nele, e não em um comando à parte.
 - O histórico da área de transferência guarda até 20 textos copiados no editor de código.
   O que se copia na página não entra nele.
@@ -238,7 +236,7 @@ funcionando e com os seus testes, como as etapas.
 
 ## Limites da parte 10.4
 
-- O instalador é só para Windows de 64 bits, a partir do Windows 10 versão 1809. Ele não
+- O instalador para Windows é de 64 bits, a partir do Windows 10 versão 1809. Ele não
   tem assinatura digital, e o Windows pode avisar que o autor é desconhecido.
 - A página do capítulo precisa do WebView2, que vem com o Windows 11 e com quase todo
   Windows 10. O instalador avisa quando ele falta, mas não o instala.
@@ -251,3 +249,23 @@ funcionando e com os seus testes, como as etapas.
 - As extensões, os dicionários e as listas do usuário continuam na pasta do Sigil, e a
   desinstalação não mexe nela.
 - O programa não procura versões novas: para atualizar, é preciso rodar o instalador novo.
+
+## Limites da parte 10.5
+
+- No Linux, a página do capítulo usa o WebKitGTK, que só cabe numa janela do X11. No
+  Wayland, o programa roda pelo XWayland, que quase todas as distribuições trazem. Sem
+  ele, tudo funciona menos a página.
+- O pacote `.deb` serve para Ubuntu 24.04, Debian 13 e mais novos, em computadores de 64
+  bits. Nas outras distribuições, o arquivo `.tar.xz` roda de qualquer pasta, mas o
+  WebKitGTK 4.1 precisa estar instalado.
+- No Mac há dois programas, um para processadores Apple e um para Intel, a partir do
+  macOS 13. Nenhum tem a assinatura paga da Apple: na primeira vez, o sistema recusa e é
+  preciso liberar o programa em *Ajustes do Sistema*, *Privacidade e Segurança*.
+- Um livro aberto pelo Finder com o programa já aberto toma o lugar do livro presente,
+  depois da pergunta sobre as mudanças. De vários, só o primeiro abre.
+- No Mac, a barra de menus do sistema fica só com o nome do programa: os menus dele estão
+  na janela, como no Windows.
+- As extensões rodam no Python que vai junto nos três sistemas. Elas foram testadas no
+  Linux e no Mac com as deste projeto; as de outros autores podem depender do Windows.
+- Os testes em Linux e Mac foram feitos nas máquinas do GitHub, que não têm placa de
+  vídeo, impressora nem tela de alta resolução.
