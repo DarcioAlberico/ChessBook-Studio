@@ -316,7 +316,7 @@ mod system {
         fn listen(&self, listens: bool) {
             self.listens.set(listens);
             let keys = EventMask::KEY_PRESS_MASK | EventMask::KEY_RELEASE_MASK;
-            if let Some(window) = self.view.webview().window() {
+            if let Some(window) = self.window.window() {
                 let events = window.events();
                 window.set_events(if listens { events | keys } else { events - keys });
             }
