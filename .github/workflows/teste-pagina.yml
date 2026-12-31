@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -19,6 +19,12 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxkbcommon-x11-0 mesa-vulkan-drivers openbox xdotool xvfb x11-utils imagemagick
       - run: cargo test --locked --test page --no-run
         working-directory: chessbook/studio
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            chessbook/studio/target
+          key: pagina-${{ github.sha }}
       - working-directory: chessbook/studio
         env:
           STUDIO_REAL_WINDOW: 1

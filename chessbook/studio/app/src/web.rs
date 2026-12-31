@@ -280,10 +280,10 @@ mod system {
         fn put(&self, place: Option<Rect>) {
             if let Some(place) = place {
                 let scale = self.window.scale_factor().into();
-                let (x, y) = place.position.to_logical::<i32>(scale).into();
-                let (width, height) = place.size.to_logical::<i32>(scale).into();
-                self.window.move_(x, y);
-                self.window.resize(width.max(1), height.max(1));
+                let (start, size) =
+                    (place.position.to_logical(scale), place.size.to_logical::<i32>(scale));
+                self.window.move_(start.x, start.y);
+                self.window.resize(size.width.max(1), size.height.max(1));
                 let _ = self.view.set_visible(true);
                 self.window.show();
             } else {
