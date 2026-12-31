@@ -43,9 +43,7 @@ src = ["src/Resource_Files/python3lib"]
 # the plugins, and stays as it came.
 extend-exclude = [
     ".github",
-    "3rdparty",
     "docs",
-    "internal",
     "src/Resource_Files/plugin_launchers",
     # By name: ruff's "*" also matches "/", so "python3lib/*.py" would leave
     # out sigil_chess, the package this file is here to check.

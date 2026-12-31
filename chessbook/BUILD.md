@@ -57,8 +57,8 @@ cargo fmt --check
 `import sigil_chess` works from the repository root without installing anything
 into the tree.
 
-Ruff is scoped to code this project owns. Everything else under `src/`,
-`3rdparty/` and `internal/` came from Sigil and is excluded.
+Ruff is scoped to code this project owns. Everything else under `src/`
+came from Sigil and is excluded.
 
 ### Validating the books
 
@@ -131,11 +131,14 @@ On Windows, a test that opens windows should run on a hidden desktop, with
 ### The launcher of the plugins
 
 The plugins of Sigil run in Python, through Sigil's own launcher:
-`src/Resource_Files/plugin_launchers` and `src/Resource_Files/python3lib`. It loads two
-libraries in C and C++, Gumbo (`internal/gumbo`) and Hunspell (`3rdparty/hunspell`),
-which `chessbook/studio/installer/package.py` builds with CMake. That is all the C and
-C++ there is in this repository. A program run from the source finds the launcher in
-the package that was made from it, in `chessbook/studio/dist`, or in an installed Sigil.
+`src/Resource_Files/plugin_launchers` and `src/Resource_Files/python3lib`. It loads
+two libraries by the names of the ones in C that Sigil has, `sigilgumbo` and `hunspell`.
+They are in `chessbook/studio/launcher`, in Rust, and export the functions that the
+launcher calls. `chessbook/studio/installer/package.py` builds them with the program. The
+tree that the first one makes has to stay the same as the one of the library in C: the
+last commit with that library is `83e22d76b`, in `internal/gumbo`. A program run from
+the source finds the launcher in the package that was made from it, in
+`chessbook/studio/dist`, or in an installed Sigil.
 
 ### Translations
 

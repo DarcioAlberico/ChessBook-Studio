@@ -2548,6 +2548,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-gumbo"
+version = "0.1.0"
+
+[[package]]
+name = "launcher-hunspell"
+version = "0.1.0"
+dependencies = [
+ "studio-book",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"

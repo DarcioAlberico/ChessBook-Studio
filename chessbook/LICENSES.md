@@ -112,9 +112,14 @@ dentro do programa. As licenças deles (GPL, LGPL e MPL, conforme o idioma) est�
 ### O instalador
 
 Leva o Python (PSF-2.0, com as licenças do que vem dentro dele), as bibliotecas do
-lançador das extensões (`sigilgumbo`, Apache-2.0; `hunspell`, GPL, LGPL ou MPL) e os
-pacotes de Python da tabela acima. O PySide6 é usado sob a LGPL-3.0: as bibliotecas do Qt são arquivos
-separados, que podem ser trocados.
+lançador das extensões e os pacotes de Python da tabela acima. O PySide6 é usado sob a
+LGPL-3.0: as bibliotecas do Qt são arquivos separados, que podem ser trocados.
+
+As bibliotecas do lançador são deste projeto e têm os nomes das que o Sigil usa.
+`sigilgumbo` é uma tradução para Rust do Gumbo, escrito em C por Jonathan Tang no Google
+e modificado pela equipe do Sigil, e continua sob a
+[Apache-2.0](studio/launcher/gumbo/LICENSE). `hunspell` não tem código do Hunspell: ela
+usa a `spellbook` da tabela acima.
 
 A pasta `licenses` do programa instalado tem os textos, inclusive os de cada biblioteca
 Rust. Os dos pacotes Python ficam com eles, em `site-packages`.

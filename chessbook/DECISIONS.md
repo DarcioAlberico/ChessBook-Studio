@@ -157,7 +157,7 @@ e uma nota no changelog.
   O ChessBook Studio passa a ser `chessbook/studio`. O último commit com o C++ é
   [`f52b3a29b`](https://github.com/DarcioAlberico/ChessBook-Studio/tree/f52b3a29b).
 - **O que fica do Sigil:** o lançador dos plugins, em Python, com as duas bibliotecas
-  que ele carrega (Gumbo e Hunspell, em C e C++, sem mudanças); as traduções, os
+  que ele carrega (Gumbo e Hunspell, em C e C++, até a D-010); as traduções, os
   dicionários, os exemplos de recortes e buscas e os ícones.
 - **Alternativa rejeitada:** manter os dois programas. Cada mudança teria de ser feita
   duas vezes, e o C++ já não era o que se usava para o que é novo.
@@ -167,6 +167,24 @@ e uma nota no changelog.
   [roteiro](studio/ROADMAP.md).
 - **Compatibilidade:** os livros, os plugins, `BRIDGE_SCHEMA` e a pasta de preferências
   são os mesmos. Um `Sigil.exe` já compilado continua funcionando.
+
+## D-010 — As bibliotecas do lançador em Rust
+
+- **Status:** aceita (2026-12-31); completa a D-009
+- **Decisão:** `sigilgumbo` e `hunspell`, que o lançador dos plugins carrega, passam a ser
+  feitas de `chessbook/studio/launcher`, em Rust. Os arquivos têm os mesmos nomes e exportam
+  as funções que o lançador chama, e nenhum arquivo em Python muda. O repositório deixa de
+  ter C e C++. O último commit com eles é
+  [`83e22d76b`](https://github.com/DarcioAlberico/ChessBook-Studio/tree/83e22d76b).
+- **Gumbo:** é uma tradução do que o Sigil modificou, e não outro leitor de HTML. O Sigil o
+  mudou para ler também XHTML, e os plugins dependem da árvore que sai dele.
+- **Hunspell:** é uma casca sobre o dicionário que o programa já usa (`spellbook`).
+- **Alternativa rejeitada:** usar o `html5ever`, que o programa já tem. Ele segue a norma, e
+  a árvore de uma página com `<p/>` ou `<title/>` seria outra.
+- **Compatibilidade:** as diferenças conhecidas estão nos limites da etapa 12 do
+  [roteiro](studio/ROADMAP.md). Uma pasta do Sigil escolhida em *Gerenciar Extensões*
+  continua com as bibliotecas dela.
+- **O que se perde:** uma correção no Gumbo do Sigil precisa ser escrita aqui.
 
 ## Como registrar uma nova quebra
 

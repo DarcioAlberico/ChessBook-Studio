@@ -54,14 +54,6 @@ class System:
         """Where all but the program is, in the folder that is made."""
         return folder
 
-    def find_cmake(self) -> str:
-        if found := shutil.which("cmake"):
-            return found
-        raise SystemExit("CMake was not found.")
-
-    def cmake_options(self) -> list[str]:
-        return ["-DCMAKE_BUILD_TYPE=Release"]
-
     def copy_python(self, home: Path) -> None:
         """The one of python-build-standalone, which runs from any place."""
         if sysconfig.get_config_var("PYTHON_BUILD_STANDALONE") != 1:
@@ -110,21 +102,6 @@ class Windows(System):
     python = "python3.exe"
     library = "Lib"
     libraries = ("sigilgumbo.dll", "hunspell.dll")
-
-    def find_cmake(self) -> str:
-        if found := shutil.which("cmake"):
-            return found
-        programs = Path(os.environ["PROGRAMFILES(X86)"])
-        vswhere = programs / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
-        if vswhere.is_file():
-            command = [vswhere, "-latest", "-products", "*", "-find", r"**\CMake\bin\cmake.exe"]
-            found = subprocess.run(command, capture_output=True, text=True, check=True).stdout
-            if found.strip():
-                return found.splitlines()[0]
-        raise SystemExit("CMake was not found. It comes with the C++ tools of Visual Studio.")
-
-    def cmake_options(self) -> list[str]:
-        return ["-A", "x64"]
 
     def copy_python(self, home: Path) -> None:
         """The one of python.org."""

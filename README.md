@@ -65,11 +65,11 @@ como explica o [README do programa](chessbook/studio/README.md).
 | Pasta | Conteúdo |
 |---|---|
 | `chessbook/rust/` | O núcleo: toda a lógica de xadrez |
-| `chessbook/studio/` | O programa: o livro, a janela e os instaladores |
+| `chessbook/studio/` | O programa: o livro, a janela, as bibliotecas do lançador dos plugins e os instaladores |
 | `src/Resource_Files/python3lib/sigil_chess/` | O núcleo para os plugins e os scripts, em Python |
 | `chessbook/plugins/` | Os seis plugins |
 | `chessbook/tests/`, `chessbook/tools/` | Testes e ferramentas do núcleo em Python |
-| O resto de `src/`, `internal/`, `3rdparty/` | O que vem do Sigil: o lançador dos plugins e as bibliotecas dele, as traduções, os dicionários e os ícones |
+| O resto de `src/` | O que vem do Sigil: o lançador dos plugins, as traduções, os dicionários e os ícones |
 
 Os comandos de teste estão em [BUILD.md](chessbook/BUILD.md). No Windows, um teste que
 abre janelas deve rodar em uma área de trabalho oculta, para elas não aparecerem na
@@ -98,7 +98,6 @@ O ChessBook Studio existe graças ao trabalho da
 [equipe do Sigil](https://github.com/Sigil-Ebook/Sigil). Dele vêm também estes
 componentes, cada um com a sua licença na própria pasta:
 
-- Hunspell (`3rdparty/`)
 - Beautiful Soup 4, modificado (`src/Resource_Files/plugin_launchers/`)
-- Gumbo, modificado (`internal/`)
+- Gumbo, modificado e reescrito em Rust (`chessbook/studio/launcher/gumbo/`)
 - Os dicionários, as traduções e os ícones (`src/Resource_Files/`)

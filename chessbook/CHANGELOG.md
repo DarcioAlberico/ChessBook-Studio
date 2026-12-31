@@ -146,6 +146,8 @@
 - Instalador para Windows, com o Python junto: as extensões, a automação e as funções em
   Python rodam sem o Sigil no computador, e a tradução do livro já vem instalada. Ele
   instala só para o seu usuário, não pede senha de administrador e não mexe no Sigil.
+- As duas bibliotecas que os plugins usam para ler páginas e conferir palavras também são
+  em Rust. Os plugins não precisam mudar, e uma página com `<html/>` não os derruba mais.
 - Linux e Mac: um pacote `.deb` e um arquivo `.tar.xz`, e uma imagem `.dmg` para cada
   processador da Apple, também com o Python junto. No Linux, a página do capítulo agora
   aparece. No Mac, um livro abre pelo Finder, e sair pergunta antes pelas mudanças.

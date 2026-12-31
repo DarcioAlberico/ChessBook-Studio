@@ -30,8 +30,8 @@ por `chessbook/tools/hidden_run.py`, que o mantém fora da tela.
 ## Instalador para Windows
 
 Precisa do Python 3.14 de 64 bits de python.org, que é o que vai dentro do
-instalador, do compilador de C++ do Visual Studio e do
-[Inno Setup 6](https://jrsoftware.org/isdl.php).
+instalador, do Rust com as ferramentas de C++ do Visual Studio, que ele usa para
+juntar o que compila, e do [Inno Setup 6](https://jrsoftware.org/isdl.php).
 
 ```bash
 python -m pip install -r chessbook/studio/installer/requirements.txt

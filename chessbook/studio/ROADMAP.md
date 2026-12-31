@@ -183,6 +183,13 @@ A etapa 11 traz para o programa a tradução, o último comando de xadrez que er
 |---|---|---|
 | 11. Tradução | *Traduzir livro* e *Traduzir PGN* sem Python, com a mesma memória, o mesmo glossário e as mesmas chaves dos plugins | feita |
 
+A etapa 12 reescreve o que ainda era C e C++, as duas bibliotecas que o lançador dos
+plugins carrega ([D-010](../DECISIONS.md)):
+
+| Etapa | O que entra | Situação |
+|---|---|---|
+| 12. Bibliotecas do lançador | `sigilgumbo`, que lê as páginas, e `hunspell`, que confere palavras, em Rust e com os mesmos nomes e funções; o C e o C++ saem | feita |
+
 ## Limites da parte 10.1
 
 - As preferências do Sigil são trazidas uma vez, quando o programa novo ainda não tem as
@@ -309,3 +316,19 @@ A etapa 11 traz para o programa a tradução, o último comando de xadrez que er
 - Os testes usam um Ollama de mentira na própria máquina. A tradução com os serviços de
   verdade não foi testada por esta janela.
 - O plugin `TranslateBook` continua instalado, para as listas de automação.
+
+## Limites da etapa 12
+
+- A biblioteca que lê as páginas foi comparada com a de C em mais de 80 arquivos de
+  verdade e em mais de 200 mil páginas feitas ao acaso: a árvore é a mesma. Só mudou o que
+  era defeito. A de C derrubava o plugin numa página com `<html/>` depois de algum texto, às
+  vezes dizia um tamanho sem sentido para o texto que vem depois de uma tag que se fecha
+  sozinha e não corrigia a posição dos nós depois de tirar o corpo de uma página com quadros.
+- Dos erros da página, a biblioteca diz só o tipo e o lugar. A de C guardava mais, que o
+  lançador nunca leu. As funções dela que o lançador não chama não existem.
+- Um plugin que confere palavras recebe as mesmas respostas do programa. Em 20 mil palavras
+  de cada dicionário, o certo e o errado mudaram em 1 de inglês britânico, 1 de espanhol, 4
+  de francês e nenhuma de inglês americano e de alemão. A primeira sugestão muda mais em
+  alemão: foi a mesma em 52 de 80 palavras.
+- Alguns dicionários de fora, com regras raras para palavras compostas, podem dar respostas
+  diferentes das do Hunspell.

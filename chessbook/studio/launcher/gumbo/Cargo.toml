@@ -1,0 +1,13 @@
+[package]
+name = "launcher-gumbo"
+description = "The library with which the launcher of the plugins reads pages"
+version.workspace = true
+edition.workspace = true
+# A translation of Gumbo, by Google and with the changes of Sigil.
+license = "Apache-2.0"
+rust-version.workspace = true
+
+[lib]
+# The name is how `sigil_gumboc.py` finds it.
+name = "sigilgumbo"
+crate-type = ["cdylib"]

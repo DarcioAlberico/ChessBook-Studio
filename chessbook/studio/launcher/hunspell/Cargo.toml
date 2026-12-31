@@ -1,0 +1,15 @@
+[package]
+name = "launcher-hunspell"
+description = "The library that the launcher of the plugins asks how words are spelled"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+# The name is how `pluginhunspell.py` finds it.
+name = "hunspell"
+crate-type = ["cdylib"]
+
+[dependencies]
+studio-book = { path = "../../book" }

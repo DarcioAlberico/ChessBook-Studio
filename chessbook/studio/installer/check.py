@@ -9,9 +9,9 @@ Copyright (C) 2026 ChessBook Studio contributors.
 Licensed under the GNU General Public License v3 or later.
 """
 
-import ctypes
 import importlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -44,8 +44,14 @@ def strangers():
 
 def launcher():
     """The parser and the dictionaries that every plugin is given."""
-    ctypes.CDLL(str(HOME / GUMBO))
     sys.path.insert(0, str(HOME / "plugin_launchers" / "python"))
+    # The launcher asks for it with these letters.
+    os.environ["SigilGumboLibPath"] = str(HOME / GUMBO)  # noqa: SIM112
+    from sigil_gumbo_bs4_adapter import parse
+
+    page = str(parse("<p>&eacute;<br/><svg viewbox='0'/></p>"))
+    assert "<body><p>\u00e9<br" in page and 'viewBox="0"' in page, page
+
     from pluginhunspell import HunspellChecker
 
     spelling = HunspellChecker(str(HOME / HUNSPELL))

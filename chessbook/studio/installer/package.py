@@ -8,7 +8,7 @@ what installs it: a program on Windows, a disk image on a Mac, and a package of
 Debian and an archive on Linux. The Python in it is the one that runs this. On
 Windows that has to be one of python.org; on the others, one that uv installs.
 
-It needs Rust, a C++ compiler with CMake and, on Windows, Inno Setup.
+It needs Rust and, on Windows, Inno Setup.
 
 Copyright (C) 2026 ChessBook Studio contributors.
 Licensed under the GNU General Public License v3 or later.
@@ -29,6 +29,9 @@ from pathlib import Path
 from systems import HERE, RESOURCES, ROOT, System, copy, present, run
 
 STUDIO = HERE.parent
+
+#: What cargo makes for a package: the program and the libraries of the launcher.
+CRATES = ("chessbook-studio", "launcher-gumbo", "launcher-hunspell")
 
 #: The plugins of this project whose work the program does not do by itself.
 PLUGINS = ("TranslateBook",)
@@ -51,29 +54,21 @@ QT_BARE = ("brcm", "eglfs", "linuxfb", "minimalegl", "virtualkeyboard", "vkkhrdi
 
 
 def build_program(system: System, work: Path, folder: Path) -> None:
+    """The program, and the libraries that the launcher of the plugins loads."""
     target = work / "studio"
     environment = {**os.environ, "CARGO_TARGET_DIR": str(target)}
-    command = ("cargo", "build", "--release", "--locked", "--package", "chessbook-studio")
-    run(*command, cwd=STUDIO, env=environment)
-    program = folder / system.program
-    program.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(target / "release" / program.name, program)
+    packages = [f"--package={name}" for name in CRATES]
+    run("cargo", "build", "--release", "--locked", *packages, cwd=STUDIO, env=environment)
+    home = system.home(folder)
+    for made in (folder / system.program, *(home / name for name in system.libraries)):
+        made.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target / "release" / made.name, made)
 
 
 def build_core(work: Path, home: Path) -> None:
     script = ROOT / "chessbook" / "tools" / "build_core.py"
     output = home / "python3lib" / "sigil_chess"
     run(sys.executable, script, "--target-dir", work / "core", "--output", output)
-
-
-def build_libraries(system: System, work: Path, home: Path) -> None:
-    cmake, made = system.find_cmake(), work / "libraries"
-    run(cmake, "-S", HERE / "libraries", "-B", made, *system.cmake_options())
-    run(cmake, "--build", made, "--config", "Release", "--target", "launcher_libraries")
-    for name in system.libraries:
-        target = home / name
-        target.parent.mkdir(exist_ok=True)
-        shutil.copy2(made / "bin" / target.name, target)
 
 
 def is_wanted(package: str, path: str) -> bool:
@@ -134,7 +129,7 @@ def copy_resources(home: Path) -> None:
 
 
 def crates() -> list[dict]:
-    """What is compiled into the program, by name."""
+    """What is compiled into the program and the libraries, by name."""
     told = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
     command = ["cargo", "metadata", "--format-version", "1", "--locked"]
     command += ["--filter-platform", re.search(r"^host: (.+)$", told, re.MULTILINE)[1]]
@@ -142,7 +137,7 @@ def crates() -> list[dict]:
     told = json.loads(done.stdout)
     packages = {package["id"]: package for package in told["packages"]}
     nodes = {node["id"]: node for node in told["resolve"]["nodes"]}
-    ours = [it for it in told["workspace_members"] if packages[it]["name"] == "chessbook-studio"]
+    ours = [it for it in told["workspace_members"] if packages[it]["name"] in CRATES]
     found, waiting = set(ours), ours
     while waiting:
         for needed in nodes[waiting.pop()]["deps"]:
@@ -164,10 +159,7 @@ def copy_licenses(system: System, home: Path) -> None:
         (ROOT / "COPYING.txt", "ChessBook Studio and Sigil.txt"),
         (ROOT / "chessbook" / "LICENSES.md", "ChessBook Studio - componentes.md"),
         (next(path for path in of_python if path.is_file()), "Python.txt"),
-        (ROOT / "internal" / "gumbo" / "COPYING", "sigilgumbo.txt"),
-        (ROOT / "3rdparty" / "hunspell" / "license.hunspell", "hunspell.txt"),
-        (ROOT / "3rdparty" / "hunspell" / "COPYING.MPL", "hunspell - MPL.txt"),
-        (ROOT / "3rdparty" / "hunspell" / "COPYING.LESSER", "hunspell - LGPL.txt"),
+        (STUDIO / "launcher" / "gumbo" / "LICENSE", "sigilgumbo.txt"),
     ):
         shutil.copy2(source, licenses / name)
     with (licenses / "Rust.txt").open("w", encoding="utf-8") as all_of_them:
@@ -224,7 +216,6 @@ def main() -> int:
     copy_packages(home / system.library / "site-packages")
     copy_resources(home)
     build_core(work, home)
-    build_libraries(system, work, home)
     copy_licenses(system, home)
     compile_python(system, home)
     check(system, folder)
