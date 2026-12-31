@@ -47,36 +47,12 @@ extend-exclude = [
     "src/Resource_Files/plugin_launchers",
     # By name: ruff's "*" also matches "/", so "python3lib/*.py" would leave
     # out sigil_chess, the package this file is here to check.
-    "src/Resource_Files/python3lib/cssreformatter.py",
-    "src/Resource_Files/python3lib/diffstat.py",
-    "src/Resource_Files/python3lib/fix_opf_ids.py",
     "src/Resource_Files/python3lib/fr_utils.py",
     "src/Resource_Files/python3lib/functionrep.py",
     "src/Resource_Files/python3lib/functionsearch.py",
-    "src/Resource_Files/python3lib/gencheck.py",
-    "src/Resource_Files/python3lib/getcodepointname.py",
-    "src/Resource_Files/python3lib/metadata_utils.py",
-    "src/Resource_Files/python3lib/metaproc2.py",
-    "src/Resource_Files/python3lib/metaproc3.py",
-    "src/Resource_Files/python3lib/ncxdata.py",
-    "src/Resource_Files/python3lib/ncxgenerator.py",
-    "src/Resource_Files/python3lib/opf2data.py",
-    "src/Resource_Files/python3lib/opf3data.py",
-    "src/Resource_Files/python3lib/opf_id_parser.py",
-    "src/Resource_Files/python3lib/opf_newparser.py",
-    "src/Resource_Files/python3lib/redirect_imports.py",
-    "src/Resource_Files/python3lib/repomanager.py",
-    "src/Resource_Files/python3lib/sanitycheck.py",
-    "src/Resource_Files/python3lib/sdifflibparser.py",
     "src/Resource_Files/python3lib/titlecase.py",
-    "src/Resource_Files/python3lib/updatechecker.py",
-    "src/Resource_Files/python3lib/xmlprocessor.py",
-    "src/Resource_Files/python3lib/xmlsanitycheck.py",
     "src/Resource_Files/python3lib/unidecode",
     "chessbook/.venv",
-    # Vendored verbatim from Sigil's plugin framework (BSD, Doug Massay).
-    # Reformatting it would make future updates a merge conflict.
-    "chessbook/plugins/*/plugin_utils.py",
 ]
 
 [tool.ruff.lint]

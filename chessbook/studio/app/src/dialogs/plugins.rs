@@ -119,14 +119,7 @@ impl Runner {
         let findings = reply.findings.iter().filter(is_flaw).count();
         studio.plugins.ended = Some(Ended { is_success: true, findings });
         self.closes = role == Role::Validation || self.plugin.ends_alone || self.is_automated;
-        // The user may have given it up, and it says so.
-        let is_translated = self.plugin.name == TRANSLATOR && !reply.modified.is_empty();
-        studio.status = if is_translated {
-            let said = "Book translated in memory. Save it to keep the translation.";
-            studio.words.get(said).to_string()
-        } else {
-            format!("{}: {}", self.plugin.name, studio.words.get("finished"))
-        };
+        studio.status = format!("{}: {}", self.plugin.name, studio.words.get("finished"));
         if role == Role::Validation {
             let flaws = Flaws::of_plugin(&studio.words, &reply.findings);
             if self.is_automated {
@@ -137,9 +130,6 @@ impl Runner {
         }
     }
 }
-
-/// The one that translates the book, for the lists of the automation.
-const TRANSLATOR: &str = "TranslateBook";
 
 impl Dialog for Runner {
     fn title(&self) -> &'static str {

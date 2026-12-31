@@ -6,14 +6,12 @@ on:
       - 'chessbook/studio/**'
       - 'chessbook/rust/**'
       - 'src/Resource_Files/**'
-      - 'chessbook/plugins/**'
       - '.github/workflows/chessbook-studio.yml'
   pull_request:
     paths:
       - 'chessbook/studio/**'
       - 'chessbook/rust/**'
       - 'src/Resource_Files/**'
-      - 'chessbook/plugins/**'
   workflow_dispatch:
 
 jobs:
@@ -95,11 +93,11 @@ jobs:
             libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python chessbook/studio/installer/package.py --output dist
 
-      - name: The plugins of this project in the Python of the package
+      - name: A plugin that uses the chess, in the Python of the package
         working-directory: chessbook/studio
         env:
           SIGIL_BUILD: ${{ github.workspace }}/dist/${{ matrix.home }}
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} cargo test --locked --test window -- --ignored the_plugins_of_this_repository
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} cargo test --locked --test window -- --ignored a_plugin_uses_the_chess_of_the_package
 
       # The checks also say when something of another Python was used.
       - name: Install, check and uninstall on Windows

@@ -1,14 +1,8 @@
-"""Tests for sigil_chess.layout and the shipped plugins.
-
-The plugins are tested against a stand-in for Sigil's book container. They are
-the part of the product a user actually touches, and leaving them to manual
-testing is how they rot.
-"""
+"""Tests for sigil_chess.layout."""
 
 from __future__ import annotations
 
 import re
-import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from io import BytesIO
@@ -28,7 +22,6 @@ from sigil_chess.layout import (
 from sigil_chess.render.svg import RenderOptions
 
 CORPUS = Path(__file__).parent / "corpus" / "pgn"
-PLUGIN_ROOT = Path(__file__).parent.parent / "plugins"
 
 
 def games(name: str) -> list[Game]:
@@ -316,158 +309,6 @@ def test_an_empty_book_still_builds():
     result = build_book([], BookOptions(title="Nothing"))
     assert result.game_count == 0
     ET.fromstring(result.files["OEBPS/content.opf"])
-
-
-# --------------------------------------------------------------------------
-# The plugins
-# --------------------------------------------------------------------------
-
-
-class FakeBook:
-    """Enough of Sigil's BookContainer to exercise the edit plugin."""
-
-    def __init__(self, files=None, selected=None):
-        self.files = dict(files or {})
-        self.mimes = dict.fromkeys(self.files, "application/xhtml+xml")
-        self.added = {}
-        self.prefs = {}
-        self._selected = selected or []
-
-    def readfile(self, ident):
-        return self.files[ident]
-
-    def writefile(self, ident, data):
-        self.files[ident] = data
-
-    def addfile(self, uid, basename, data, mime=None):
-        self.added[basename] = data
-        self.mimes[uid] = mime
-
-    def basename_to_id(self, basename):
-        return basename if basename in self.added else None
-
-    def id_to_mime(self, ident):
-        return self.mimes.get(ident, "application/xhtml+xml")
-
-    def selected_iter(self):
-        for ident in self._selected:
-            yield ident, ident
-
-    def text_iter(self):
-        for ident in self.files:
-            yield ident, ident
-
-    def getPrefs(self):
-        return self.prefs
-
-    def savePrefs(self, prefs):
-        self.prefs = dict(prefs)
-
-
-@pytest.fixture(scope="module")
-def insert_diagram():
-    sys.path.insert(0, str(PLUGIN_ROOT / "InsertDiagram"))
-    try:
-        import plugin as module
-
-        yield module
-    finally:
-        sys.path.pop(0)
-        sys.modules.pop("plugin", None)
-
-
-PAGE = (
-    "<html><body><p>Before</p>"
-    "[[FEN: 8/8/8/4k3/8/8/4P3/4K3 w - - 0 1]]"
-    "<p>After</p></body></html>"
-)
-
-
-def test_plugin_replaces_placeholders(insert_diagram):
-    book = FakeBook({"t1": PAGE})
-    assert insert_diagram.run(book) == 0
-
-    result = book.files["t1"]
-    assert "[[FEN:" not in result
-    assert '<figure class="cb-diagram"' in result
-    assert len(book.added) == 1
-    name, svg = next(iter(book.added.items()))
-    assert name.startswith("dg_") and name.endswith(".svg")
-    ET.fromstring(svg)
-
-
-def test_plugin_handles_several_placeholders_across_files(insert_diagram):
-    book = FakeBook(
-        {
-            "t1": PAGE,
-            "t2": "<html><body>[[FEN: 4k3/8/8/8/8/8/8/4K3 b - - 0 1]]</body></html>",
-        }
-    )
-    insert_diagram.run(book)
-    assert "[[FEN:" not in book.files["t1"] + book.files["t2"]
-    assert len(book.added) == 2
-
-
-def test_plugin_reuses_one_file_for_a_repeated_position(insert_diagram):
-    repeated = "<html><body>" + PAGE * 3 + "</body></html>"
-    book = FakeBook({"t1": repeated})
-    insert_diagram.run(book)
-    assert book.files["t1"].count("<figure") == 3
-    assert len(book.added) == 1
-
-
-def test_plugin_leaves_a_broken_placeholder_alone_for_the_author(insert_diagram):
-    book = FakeBook({"t1": "<html><body>[[FEN: not a position]]</body></html>"})
-    assert insert_diagram.run(book) == 0
-    assert "[[FEN: not a position]]" in book.files["t1"]
-    assert not book.added
-
-
-def test_plugin_accepts_a_placement_only_placeholder(insert_diagram):
-    book = FakeBook(
-        {"t1": "<html><body>[[FEN: 4k3/8/8/8/8/8/8/4K3]]</body></html>"}
-    )
-    insert_diagram.run(book)
-    assert '<figure class="cb-diagram"' in book.files["t1"]
-    assert 'data-fen="4k3/8/8/8/8/8/8/4K3 w - - 0 1"' in book.files["t1"]
-
-
-def test_plugin_prefers_the_selection_over_the_whole_book(insert_diagram):
-    book = FakeBook({"t1": PAGE, "t2": PAGE}, selected=["t2"])
-    insert_diagram.run(book)
-    assert "[[FEN:" in book.files["t1"]
-    assert "[[FEN:" not in book.files["t2"]
-
-
-def test_plugin_saves_its_preferences(insert_diagram):
-    book = FakeBook({"t1": PAGE})
-    insert_diagram.run(book)
-    assert book.prefs["size_mm"] == 45.0
-    assert book.prefs["border"] == "thin"
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "[[FEN: 4k3/8/8/8/8/8/8/4K3]]",
-        "[[fen:4k3/8/8/8/8/8/8/4K3]]",
-        "[[ FEN :  4k3/8/8/8/8/8/8/4K3  ]]",
-    ],
-)
-def test_plugin_placeholder_pattern_is_forgiving(insert_diagram, text):
-    book = FakeBook({"t1": text})
-    insert_diagram.run(book)
-    assert book.files["t1"].startswith("<figure")
-
-
-def test_both_plugins_declare_valid_metadata():
-    for name, kind in (("InsertDiagram", "edit"), ("ImportPGN", "input")):
-        root = ET.parse(PLUGIN_ROOT / name / "plugin.xml").getroot()
-        assert root.findtext("name") == name
-        assert root.findtext("type") == kind
-        assert root.findtext("version")
-        assert (PLUGIN_ROOT / name / "plugin.py").is_file()
-        assert (PLUGIN_ROOT / name / "plugin_utils.py").is_file()
 
 
 # --------------------------------------------------------------------------

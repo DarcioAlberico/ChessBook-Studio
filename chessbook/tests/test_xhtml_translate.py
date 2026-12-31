@@ -9,10 +9,13 @@ from sigil_chess.core.glossary import Rule
 from sigil_chess.core.xhtml_translate import (
     chess_token_pattern,
     convert_notation,
+    declare_language,
+    declared_language,
     has_prose,
     in_source_script,
     parse_xhtml,
     prepare_document,
+    script_language,
     serialize,
     took_effect,
     translate_documents,
@@ -417,3 +420,12 @@ def test_tags_have_to_nest_as_they_did():
 def test_only_a_finished_run_that_translated_counts(translated, cached, aborted, expected):
     report = TranslationReport(total=3, translated=translated, cached=cached, aborted=aborted)
     assert took_effect(report) is expected
+
+
+def test_the_language_of_a_book_is_read_guessed_and_changed():
+    metadata = "<metadata><dc:language>en</dc:language></metadata>"
+    assert declared_language(metadata) == "en"
+    assert declared_language(declare_language(metadata, "pt")) == "pt"
+    assert declare_language("<metadata/>", "pt") is None
+    assert script_language(["<p>Белые начинают и выигрывают в три хода</p>"]) == "ru"
+    assert script_language(["<p>White wins</p>"]) == ""

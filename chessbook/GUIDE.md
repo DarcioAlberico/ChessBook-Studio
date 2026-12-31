@@ -280,16 +280,25 @@ ensinaria todo mundo a tirar o passo do pipeline.
 
 ## Plugins
 
-Seis, em Python. O programa faz sozinho o trabalho deles, e nenhum vem instalado:
+Os plugins do Sigil rodam no programa, pelo menu **Extensões**. O xadrez não precisa de
+nenhum. Os seis que este projeto tinha saíram, porque o programa faz o trabalho deles:
 
-| Plugin | Tipo | O que faz |
-|---|---|---|
-| `ImportPGN` | input | PGN → livro |
-| `BuildBook` | edit | Reconstrói a partir do PGN carregado |
-| `InsertDiagram` | edit | Substitui `[[FEN: …]]` por diagramas |
-| `ValidateChess` | validation | O validador de xadrez |
-| `TranslateBook` | edit | Traduz a prosa do EPUB aberto, preservando lances e marcação |
-| `TranslatePGN` | input | Traduz os comentários de um PGN antes de construir o livro |
+| Plugin | O que usar agora |
+|---|---|
+| `ImportPGN` | **Xadrez > Importar PGN…** |
+| `BuildBook` | **Xadrez > Reconstruir Livro a partir do PGN** |
+| `InsertDiagram` | **Xadrez > Pôr Diagramas nas Marcas [[FEN: ...]]** |
+| `ValidateChess` | **Xadrez > Validar Xadrez** |
+| `TranslateBook` | **Xadrez > Traduzir Livro…** |
+| `TranslatePGN` | **Xadrez > Traduzir PGN…** |
+
+Uma lista de automação que chama `BuildBook`, `InsertDiagram`, `ValidateChess` ou
+`TranslateBook` continua valendo. Um plugin seu, em Python, pode usar o núcleo de xadrez com
+`import sigil_chess`.
+
+---
+
+## Traduzir
 
 ### Traduzir o livro aberto
 
@@ -325,7 +334,7 @@ traduzidos.
 
 **Xadrez > Traduzir PGN…** pede o PGN, o idioma de origem e o de destino, e grava
 um PGN novo (sugere `livro_pt.pgn`, ao lado) mais um relatório
-(`livro_pt.qa.txt`). O plugin `TranslatePGN` faz o mesmo. Serve
+(`livro_pt.qa.txt`). Serve
 para traduzir **antes** de construir o livro. Não exige chave nem pacote
 extra: usa o endpoint público do Google Translate.
 

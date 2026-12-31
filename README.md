@@ -67,7 +67,6 @@ como explica o [README do programa](chessbook/studio/README.md).
 | `chessbook/rust/` | O núcleo: toda a lógica de xadrez |
 | `chessbook/studio/` | O programa: o livro, a janela, as bibliotecas do lançador dos plugins e os instaladores |
 | `src/Resource_Files/python3lib/sigil_chess/` | O núcleo para os plugins e os scripts, em Python |
-| `chessbook/plugins/` | Os seis plugins |
 | `chessbook/tests/`, `chessbook/tools/` | Testes e ferramentas do núcleo em Python |
 | O resto de `src/` | O que vem do Sigil: o lançador dos plugins, as traduções, os dicionários e os ícones |
 

@@ -451,47 +451,13 @@ fn a_plugin_that_came_with_the_program_runs_and_stays() {
 }
 
 #[test]
-fn a_translation_is_told_of_only_when_there_is_one() {
-    let code = "def run(bk):\n\
-                \tprefs = bk.getPrefs()\n\
-                \tif prefs.get('again'):\n\
-                \t\tfor id, href in bk.text_iter():\n\
-                \t\t\tbk.writefile(id, bk.readfile(id).replace('rei', 'king'))\n\
-                \tprefs['again'] = True\n\
-                \tbk.savePrefs(prefs)\n\
-                \treturn 0\n";
-    let prepare = |user: &Folder| plugin(user, "TranslateBook", "edit", "", code);
-    let Some(mut desk) = desk("tradutor", prepare) else {
-        return;
-    };
-    let window = &mut desk.window;
-    for is_translated in [false, true] {
-        choose_plugin(window, "Edit", "TranslateBook");
-        tap(window, "Run Plugin");
-        wait(window, "the end", |window| has(window, "Status: finished"));
-        tap(window, "Close");
-        assert_eq!(has(window, "Book translated in memory."), is_translated);
-        assert_eq!(is_modified(window), is_translated);
-    }
-}
-
-fn copy(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for file in std::fs::read_dir(from).unwrap().flatten() {
-        if file.path().is_file() {
-            std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
-        }
-    }
-}
-
-#[test]
 #[ignore = "it needs the folder of a package in SIGIL_BUILD"]
-fn the_plugins_of_this_repository_run_in_the_python_of_sigil() {
+fn a_plugin_uses_the_chess_of_the_package() {
     let sigil = std::env::var("SIGIL_BUILD").unwrap();
     let page = PAGE.replace("rei e4", "[[FEN: 8/8/8/4k3/8/8/4P3/4K3 w - - 0 1]]");
     let (sample, user) = (Sample::with("deverdade", &page, PAGE), Folder::new("deverdade-user"));
     // With only chapters in it, Sigil has the images go beside them, where the
-    // plugin does not look.
+    // drawing is not looked for.
     let opf = OPF.replace(
         "</manifest>",
         "<item id='s' href='estilo.css' media-type='text/css'/></manifest>",
@@ -504,11 +470,18 @@ fn the_plugins_of_this_repository_run_in_the_python_of_sigil() {
         ("estilo.css", "p{}"),
     ];
     write_epub(&sample.0, &files.map(|(path, data)| (path.to_string(), data.as_bytes()))).unwrap();
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
-    for name in ["InsertDiagram", "ValidateChess"] {
-        copy(&own.join(name), &user.0.join("plugins").join(name));
-    }
-    let list = "StandardizeEpub\nInsertDiagram\nValidateChess\nSave\n";
+    let code = "from sigil_chess.layout.chapters import fill_placeholders\n\
+                from sigil_chess.render.svg import RenderOptions\n\
+                def run(bk):\n\
+                \tfor id, href in list(bk.text_iter()):\n\
+                \t\tfilled = fill_placeholders(bk.readfile(id), RenderOptions())\n\
+                \t\tif filled:\n\
+                \t\t\tbk.writefile(id, filled.text)\n\
+                \t\t\tfor name, svg in filled.drawings.items():\n\
+                \t\t\t\tbk.addfile(name.replace('.', '_'), name, svg, 'image/svg+xml')\n\
+                \treturn 0\n";
+    plugin(&user, "Diagramas", "edit", "", code);
+    let list = "StandardizeEpub\nDiagramas\nChessValidate\nSave\n";
     user.write("automateXadrez.txt", list);
     let mut window = window(Some(&sample.0));
     window.state_mut().set_user_folder(&user.0);

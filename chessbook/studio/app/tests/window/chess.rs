@@ -287,6 +287,29 @@ fn a_book_is_built_again_out_of_its_games_and_keeps_what_the_author_wrote() {
 }
 
 #[test]
+fn a_rebuild_doubles_no_game_and_keeps_what_it_could_not_read() {
+    let mut window = imported();
+    let damaged = game(&window, 1).replace("1.e4", "1.e4 Qz9");
+    open_game(&mut window, 1);
+    window.get_by_role(Role::MultilineTextInput).focus();
+    settle(&mut window);
+    press_on(&mut window, CTRL, Key::A);
+    window.event(Event::Text(damaged.clone()));
+    settle(&mut window);
+    chess(&mut window, "Rebuild Book from PGN");
+    wait_for_book(&mut window);
+    let [kept] = paths(&window, ".pgn.orig").try_into().unwrap();
+    assert!(has(&window, &format!("the original is kept as {kept}")));
+    assert_eq!(text(&window, &kept), damaged);
+    tap(&mut window, "Close");
+    // Now every game is read whole, and nothing else is set aside.
+    chess(&mut window, "Rebuild Book from PGN");
+    wait_for_book(&mut window);
+    assert_eq!(paths(&window, "chess/games/").len(), 3);
+    assert_eq!(window.state().book().unwrap().problem(), None);
+}
+
+#[test]
 fn the_style_of_the_book_is_kept_with_it() {
     let mut window = imported();
     chess(&mut window, "Book Style...");

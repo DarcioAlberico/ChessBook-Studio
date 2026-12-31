@@ -196,11 +196,14 @@ e uma nota no changelog.
 - **O que fica em Python:** o lançador e o Python que vai junto, porque os plugins do Sigil e
   as funções de substituição do usuário são escritos em Python; e `sigil_chess`, a camada
   fina que os plugins e os testes chamam.
+- **O que sai:** os seis plugins de `chessbook/plugins` e 21 módulos de `python3lib` que só
+  o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 - **Alternativa rejeitada:** traduzir com o serviço que estivesse disponível quando o
   escolhido não está. Uma lista roda sem ninguém olhando, e o texto iria para um serviço que
   o usuário não escolheu.
 - **Compatibilidade:** uma lista de automação que chama um desses plugins continua valendo.
-  `TranslateBook` sem idiomas usa os da última tradução feita na janela.
+  `TranslateBook` sem idiomas usa os da última tradução feita na janela. Um plugin de fora que
+  importe direto um dos módulos que saíram deixa de funcionar.
 
 ## Como registrar uma nova quebra
 

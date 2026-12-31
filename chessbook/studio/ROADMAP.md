@@ -194,6 +194,9 @@ A etapa 13 traz para o programa o que só os plugins de xadrez em Python faziam:
 |---|---|---|
 | 13. Xadrez sem plugins | *Pôr diagramas nas marcas* `[[FEN: ...]]`; traduzir o livro numa lista de automação; recuperar um livro traduzido que perdeu as partidas; o instalador não leva mais plugins | feita |
 
+Com ela saíram do projeto os seis plugins de xadrez e 21 módulos do Sigil em Python que só
+o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
+
 ## Limites da parte 10.1
 
 - As preferências do Sigil são trazidas uma vez, quando o programa novo ainda não tem as
@@ -345,6 +348,8 @@ A etapa 13 traz para o programa o que só os plugins de xadrez em Python faziam:
   passo do programa quando o plugin não está instalado. Se está, roda o plugin.
 - Os diagramas recuperados de um livro traduzido são desenhos, com o tamanho e o estilo dos
   outros. O plugin usava a fonte Chess Merida, que o leitor precisava ter.
+- Dos módulos do Sigil em `python3lib`, ficam os que as funções de substituição usam. Um
+  plugin de fora que importe direto um dos outros, como o `xmlprocessor`, não funciona.
 - Um livro sem partidas não pergunta mais por um PGN ao ser remontado. *Importar PGN* faz um
   livro novo dele.
 - O que uma lista fez num capítulo pode ser desfeito nele. Os desenhos que entraram no livro

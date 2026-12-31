@@ -1,4 +1,4 @@
-"""The dialogs and the crash log the ChessBook plugins share.
+"""The dialogs and the crash log that plugins of chess share.
 
 The domain has no Qt dependency and this module keeps it that way: Qt is
 imported when a dialog is needed, through the ``plugin_utils`` that ships

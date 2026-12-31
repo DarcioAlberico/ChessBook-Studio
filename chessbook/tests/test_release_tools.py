@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
-import zipfile
 
 import pytest
 from chessbook.tools import (
     build_samples,
-    package_plugins,
     pgn_health,
     validate_matrix,
 )
@@ -71,19 +68,3 @@ def test_a_copy_still_finds_its_only_original_in_another_folder(tmp_path):
     original = _pgn(tmp_path / "originals", "games.pgn")
     copy = _pgn(tmp_path / "translated", "games-BR.pgn")
     assert pgn_health.find_pairs(pgn_health.collect(tmp_path, 0)) == [(original, copy)]
-
-
-def test_rebuilding_an_unchanged_plugin_gives_an_identical_zip(tmp_path, monkeypatch):
-    plugin = tmp_path / "plugins" / "Demo"
-    plugin.mkdir(parents=True)
-    (plugin / "plugin.xml").write_text("<plugin/>", encoding="utf-8")
-    monkeypatch.setattr(package_plugins, "PLUGIN_DIR", tmp_path / "plugins")
-    monkeypatch.setattr(package_plugins, "DIST_DIR", tmp_path / "dist")
-
-    first = package_plugins.package("Demo").read_bytes()
-    os.utime(plugin / "plugin.xml", (1_000_000_000, 1_000_000_000))
-    target = package_plugins.package("Demo")
-
-    assert target.read_bytes() == first
-    with zipfile.ZipFile(target) as archive:
-        assert archive.read("Demo/plugin.xml") == b"<plugin/>"

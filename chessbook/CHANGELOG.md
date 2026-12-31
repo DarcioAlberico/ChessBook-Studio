@@ -113,7 +113,9 @@
 - Menu *Automação*: listas de ferramentas, plugins e buscas salvas que rodam uma depois
   da outra, com um registro no fim. São as mesmas listas do Sigil. Os passos novos
   `ChessInsertDiagrams` e `ChessTranslateBook` põem os diagramas e traduzem o livro sem
-  plugin, e o instalador não traz mais o `TranslateBook`.
+  plugin.
+- Os seis plugins de xadrez em Python saíram do projeto, porque o programa faz o trabalho
+  deles. Os que você já tem instalados no Sigil continuam lá.
 - Funções em Python como substituição em *Localizar e substituir*, com um editor delas.
 - Reformatar as folhas de estilo, em várias linhas ou uma linha por regra.
 - Reestruturar o livro no padrão do Sigil e usar as extensões padrão de arquivo, com os
