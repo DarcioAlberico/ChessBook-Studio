@@ -109,7 +109,7 @@ pub fn explain(words: &Words, stopped: &str, problem: &str) -> String {
     if problem == NONE_FOUND {
         words.with(NONE_FOUND, &user_engine_dir().display().to_string())
     } else {
-        words.with(stopped, problem)
+        words.with(stopped, &words.told(problem))
     }
 }
 
@@ -345,10 +345,11 @@ impl EngineSetup {
                     words.with("Engines available: %1", &self.engines.len().to_string())
                 };
             }
-            News::Some(Found::Status(Err(problem))) => self.said = problem,
+            News::Some(Found::Status(Err(problem))) => self.said = words.told(&problem),
             News::Some(Found::Tried(Ok(name))) => self.said = words.with("%1 answered.", &name),
             News::Some(Found::Tried(Err(problem))) => {
-                self.said = words.with("That is not a working UCI engine: %1", &problem);
+                self.said =
+                    words.with("That is not a working UCI engine: %1", &words.told(&problem));
             }
         }
     }

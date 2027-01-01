@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::Context;
+use studio_book::Book;
 use studio_book::history::{History, Kept};
 
 use crate::dialogs::{Checkpoints, Comparison, Log, Opened, REPOSITORY, Repositories};
@@ -55,10 +56,14 @@ impl Studio {
     }
 
     pub(crate) fn create_checkpoint(&mut self, ctx: &Context) -> Result<(), String> {
-        if self.open.is_none() {
-            return Ok(());
+        let Some(open) = &mut self.open else { return Ok(()) };
+        let had_id = open.book.id().is_some();
+        let id = open.change_apart(ctx, &BTreeMap::new(), Book::need_id);
+        if !had_id && id.is_ok() {
+            // Going back to a book without it would lose its checkpoints.
+            open.turns.forget();
         }
-        let id = self.alter(ctx, &BTreeMap::new(), |book| book.need_id())?;
+        let (id, _) = id.map_err(|refusal| self.refused(&refusal))?;
         let path = self.present_path();
         let file = path.file_stem().unwrap_or_default().to_string_lossy();
         let Some(book) = self.book() else { return Ok(()) };

@@ -44,6 +44,13 @@ struct Step {
     after: Cursor,
 }
 
+/// What there is to undo in a text and to do again.
+#[derive(Default)]
+pub struct Past {
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+}
+
 #[derive(Default)]
 pub struct Buffer {
     text: String,
@@ -139,11 +146,15 @@ impl Buffer {
         self.act = Some(act);
     }
 
-    /// Has nothing before now undone.
-    pub fn forget(&mut self) {
-        self.undo.clear();
-        self.redo.clear();
+    /// Has nothing before now undone, and gives what there was.
+    pub fn forget(&mut self) -> Past {
         self.act = None;
+        Past { undo: std::mem::take(&mut self.undo), redo: std::mem::take(&mut self.redo) }
+    }
+
+    /// Takes back what was given by [`Buffer::forget`] of this very text.
+    pub fn recall(&mut self, past: Past) {
+        (self.undo, self.redo, self.act) = (past.undo, past.redo, None);
     }
 
     /// Has the next change undone apart from the last.

@@ -1,0 +1,345 @@
+# What the chess core and the reader of XML say, in English and then in Portuguese, with %1 to
+# %5 for what changes. The first that matches is the one used. What stands for a value is
+# looked up here too, so a reason inside another sentence is translated with it.
+
+# The position
+FEN is empty.
+O FEN está vazio.
+A FEN has 1, 4, 5 or 6 fields; found %1.
+Um FEN tem 1, 4, 5 ou 6 campos; este tem %1.
+The position could not be reconstructed from this FEN.
+Não foi possível refazer a posição a partir deste FEN.
+Placement must have 8 ranks separated by '/'; found %1.
+A posição precisa de 8 fileiras separadas por '/'; há %1.
+Rank %1 is empty.
+A fileira %1 está vazia.
+Rank %1 contains %2.
+A fileira %1 tem %2, que não é uma peça nem um número.
+Rank %1 covers %2 squares instead of 8.
+A fileira %1 tem %2 casas em vez de 8.
+Rank %1 uses consecutive digits; normalized.
+A fileira %1 tem números seguidos; eles foram somados.
+Side to move must be 'w' or 'b'; found %1.
+Quem joga deve ser 'w' (brancas) ou 'b' (pretas); está escrito %1.
+Castling flag '%1' appears more than once.
+A letra de roque '%1' aparece mais de uma vez.
+Castling field must be '-' or a combination of KQkq; found %1.
+O roque deve ser '-' ou letras de KQkq; está escrito %1.
+An en passant square is on rank 3 or 6; found %1.
+A casa de en passant fica na fileira 3 ou 6; está escrito %1.
+En passant field must be '-' or a square like 'e3'; found %1.
+O en passant deve ser '-' ou uma casa como 'e3'; está escrito %1.
+Halfmove counter must be a number; found %1. Using default.
+O contador de meios-lances deve ser um número; está escrito %1. Foi usado o de costume.
+Fullmove counter must be a number; found %1. Using default.
+O número do lance deve ser um número; está escrito %1. Foi usado o de costume.
+Halfmove counter must be at least %1; found %2.
+O contador de meios-lances deve ser pelo menos %1; é %2.
+Fullmove counter must be at least %1; found %2.
+O número do lance deve ser pelo menos %1; é %2.
+White has no king.
+As brancas estão sem rei.
+Black has no king.
+As pretas estão sem rei.
+White has %1 kings.
+As brancas têm %1 reis.
+Black has %1 kings.
+As pretas têm %1 reis.
+White has %1 pawns.
+As brancas têm %1 peões.
+Black has %1 pawns.
+As pretas têm %1 peões.
+White has %1 pieces.
+As brancas têm %1 peças.
+Black has %1 pieces.
+As pretas têm %1 peças.
+The kings stand next to each other.
+Os reis estão um ao lado do outro.
+A white pawn stands on %1.
+Há um peão branco em %1.
+A black pawn stands on %1.
+Há um peão preto em %1.
+Castling right '%1' needs the white king on %2.
+O roque '%1' precisa do rei branco em %2.
+Castling right '%1' needs the black king on %2.
+O roque '%1' precisa do rei preto em %2.
+Castling right '%1' needs a white rook on %2.
+O roque '%1' precisa de uma torre branca em %2.
+Castling right '%1' needs a black rook on %2.
+O roque '%1' precisa de uma torre preta em %2.
+En passant square %1 implies White just moved, so it would be Black to move.
+A casa de en passant %1 indica que as brancas acabaram de jogar, e seria a vez das pretas.
+En passant square %1 implies Black just moved, so it would be White to move.
+A casa de en passant %1 indica que as pretas acabaram de jogar, e seria a vez das brancas.
+En passant square %1 needs %2 to be empty.
+Para o en passant em %1, a casa %2 precisa estar vazia.
+En passant square %1 needs a pawn on %2.
+Para o en passant em %1, é preciso haver um peão em %2.
+White is in check but it is not White's move.
+As brancas estão em xeque, mas não é a vez delas.
+Black is in check but it is not Black's move.
+As pretas estão em xeque, mas não é a vez delas.
+More pieces give check than any single move could have created.
+Há mais peças dando xeque do que um só lance poderia causar.
+This check could not have arisen from a legal move.
+Este xeque não poderia vir de um lance legal.
+White would need %1 promotions but only %2 pawns are missing.
+As brancas precisariam de %1 promoções, mas só faltam %2 peões.
+Black would need %1 promotions but only %2 pawns are missing.
+As pretas precisariam de %1 promoções, mas só faltam %2 peões.
+
+# The position, as the board reads it
+empty fen
+o FEN está vazio
+expected 'w' or 'b' for turn part of fen: %1
+quem joga deve ser 'w' ou 'b' no FEN: %1
+invalid castling part in fen: %1
+roque inválido no FEN: %1
+invalid en passant part in fen: %1
+en passant inválido no FEN: %1
+invalid half-move clock in fen: %1
+contador de meios-lances inválido no FEN: %1
+half-move clock cannot be negative: %1
+o contador de meios-lances não pode ser negativo: %1
+invalid fullmove number in fen: %1
+número do lance inválido no FEN: %1
+fullmove number cannot be negative: %1
+o número do lance não pode ser negativo: %1
+fen string has more parts than expected: %1
+o FEN tem partes a mais: %1
+expected 8 rows in position part of fen: %1
+o FEN deveria ter 8 fileiras: %1
+two subsequent digits in position part of fen: %1
+há dois números seguidos numa fileira do FEN: %1
+'~' not after piece in position part of fen: %1
+há um '~' que não vem depois de uma peça no FEN: %1
+invalid character in position part of fen: %1
+há um caractere inválido no FEN: %1
+expected 8 columns per row in position part of fen: %1
+cada fileira do FEN deveria ter 8 casas: %1
+illegal san: %1 in %2
+lance impossível: %1 em %2
+ambiguous san: %1 in %2
+lance ambíguo: %1 em %2
+invalid san: %1
+lance mal escrito: %1
+unsupported multi-leg move: %1
+lance de um tipo que não é aceito: %1
+missing promotion piece type: %1 in %2
+falta a peça da promoção: %1 em %2
+
+# Reading a PGN
+%1 sits in the movetext but is not a move. It was dropped, and any move it stood for is missing.
+%1 está entre os lances, mas não é um lance. Foi deixado de fora, e falta o lance que ele deveria ser.
+No games were found in this PGN.
+Nenhuma partida foi encontrada neste PGN.
+Game %1 could not be read: %2
+A partida %1 não pôde ser lida: %2
+Game %1 could not be converted: %2
+A partida %1 não pôde ser convertida: %2
+Game %1 has a FEN header without SetUp "1". Some readers will start it from the initial position.
+A partida %1 tem o cabeçalho FEN sem SetUp "1". Alguns programas vão começá-la da posição inicial.
+Game %1 has an unrecognised result %2.
+A partida %1 tem um resultado desconhecido, %2.
+Game %1: a move could not be written in algebraic notation and was kept as %2.
+Partida %1: um lance não pôde ser escrito em notação algébrica e ficou como %2.
+Game %1: %2
+Partida %1: %2
+unsupported variant: %1
+variante de xadrez que não é aceita: %1
+variations are nested too deeply
+há variantes demais, uma dentro da outra
+
+# Changing a game
+no such move
+esse lance não existe
+no such variation
+essa variante não existe
+that move is already on the main line
+esse lance já está na linha principal
+that variation is empty
+essa variante está vazia
+there is no variation to promote in its place
+não há variante para pôr no lugar dela
+that is the main line, not a variation
+essa é a linha principal, não uma variante
+
+# Validating a book
+Move %1: the position in data-fen will not parse — %2
+Lance %1: a posição em data-fen não pode ser lida: %2
+Move %1 cannot be played in the position before it
+O lance %1 não pode ser jogado na posição anterior
+Move %1: data-fen is not the position this move produces
+Lance %1: data-fen não é a posição a que este lance leva
+Diagram has no data-fen
+O diagrama está sem data-fen
+Diagram: the position in data-fen will not parse — %1
+Diagrama: a posição em data-fen não pode ser lida: %1
+Diagram does not show the position of the move above it
+O diagrama não mostra a posição do lance que vem antes dele
+Diagram image not found in the book: %1
+A imagem do diagrama não está no livro: %1
+Diagram image has no alt text
+A imagem do diagrama está sem texto alternativo
+The game is marked %1 but the moves end %2
+A partida está marcada %1, mas os lances terminam em %2
+The game is coded %1 but the opening line says %2
+A partida tem o código %1, mas a linha da abertura diz %2
+Player name "%1" is abbreviated; it may not match the same player written out in full
+O nome "%1" está abreviado; pode não ser reconhecido como o mesmo jogador escrito por extenso
+This game also appears at %1
+Esta partida também aparece em %1
+The same position is stored in %1 separate files: %2
+A mesma posição está guardada em %1 arquivos: %2
+The book mixes piece letters from more than one language; the moves are consistent with none of %1
+O livro mistura letras de peças de mais de um idioma; os lances não combinam com nenhum destes: %1
+Chess font "%1" is used but not embedded; readers without it installed will show nothing
+A fonte de xadrez "%1" é usada, mas não está no livro; sem ela instalada, o leitor não mostra nada
+Embedded font "%1" points at %2, which the book does not carry
+A fonte "%1" aponta para %2, que não está no livro
+Font "%1" is embedded with no recorded licence to redistribute it
+A fonte "%1" está no livro sem registro de licença para distribuí-la
+
+# Building a book
+The chess font was not embedded, so the hybrid diagrams fall back to SVG everywhere.
+A fonte de xadrez não entrou no livro, e os diagramas híbridos aparecem sempre como SVG.
+%1 is not installed on this machine, so it could not be embedded.
+A fonte %1 não está instalada neste computador e não pôde entrar no livro.
+%1 is not installed on this machine, so figurines were set with the Unicode symbols instead.
+A fonte %1 não está instalada neste computador, e as figurinas usam os símbolos do Unicode.
+%1 could not be subset (%2: %3), so it was not embedded.
+A fonte %1 não pôde ser reduzida (%2: %3) e não entrou no livro.
+%1 could not be re-addressed for figurines (%2: %3); the Unicode symbols were used.
+A fonte %1 não pôde ser usada para as figurinas (%2: %3); foram usados os símbolos do Unicode.
+%1 has no readable character map; every cmap subtable in it is malformed, so there is no way to tell which glyph draws which square
+a fonte %1 não tem uma tabela de caracteres que possa ser lida, e não há como saber que letra desenha cada casa
+%1 has none of the %2 characters the profile asks for; the profile and the font disagree about encoding
+a fonte %1 não tem nenhum dos %2 caracteres que o perfil pede; o perfil não serve para esta fonte
+%1 has no readable character map, so its pieces cannot be addressed
+a fonte %1 não tem uma tabela de caracteres que possa ser lida, e as peças dela não podem ser usadas
+%1 has none of the piece glyphs %2 describes, so no figurine font can be built from it
+a fonte %1 não tem nenhuma das peças que %2 descreve, e não serve para as figurinas
+Not a TrueType or OpenType font (not enough data)
+não é uma fonte TrueType nem OpenType (o arquivo está incompleto)
+Not a TrueType or OpenType font (bad sfntVersion)
+não é uma fonte TrueType nem OpenType
+cannot subset the font: %1
+a fonte não pode ser reduzida: %1
+
+# What the engine says of a game
+%1: mate was available (see engine line).
+%1: havia mate (veja a linha do motor).
+%1: mate was available (%2).
+%1: havia mate (%2).
+After %1 the book gives %2 and the engine gives %3.
+Depois de %1, o livro dá %2 e o motor dá %3.
+%1 is written as mate and is not mate.
+%1 está escrito como mate e não é mate.
+%1 is mate and is not written with '#'.
+%1 é mate e está escrito sem '#'.
+The note after %1 announces mate and the line stops before one.
+O comentário depois de %1 anuncia mate, mas a linha para antes dele.
+mate was missed at %1
+o mate foi perdido em %1
+the game turned on %1
+a partida virou em %1
+%1 was the only move
+%1 era o único lance
+
+# The engine itself
+no such engine session
+o motor já não está aberto
+no engine configured
+nenhum motor foi escolhido
+not a position: %1
+não é uma posição: %1
+the engine returned no line
+o motor não devolveu nenhum lance
+engine process died unexpectedly (exit code: %1, binary not compatible with cpu?)
+o motor fechou sozinho (código %1; talvez ele não sirva para este processador)
+engine process died unexpectedly (exit code: %1)
+o motor fechou sozinho (código %1)
+engine event loop dead
+o motor parou de responder
+engine does not support option %1
+o motor não tem a opção %1
+cannot set %1 which is automatically managed
+a opção %1 é controlada pelo programa
+invalid value for combo option %1, got: %2 (available: %3)
+valor inválido para a opção %1: %2 (pode ser: %3)
+
+# Reading a picture
+the image is empty
+a imagem está vazia
+the image is too small to hold a diagram
+a imagem é pequena demais para ter um diagrama
+the image could not be read: %1
+a imagem não pôde ser lida: %1
+%1: %2 → None
+%1: %2 → vazia
+%1: None → %2
+%1: vazia → %2
+cannot identify image file %1
+o arquivo não é uma imagem que possa ser lida: %1
+image file is truncated
+o arquivo da imagem está incompleto
+the image file is damaged: %1
+o arquivo da imagem está danificado: %1
+
+# The code of a chapter as XML
+invalid attribute value
+valor de atributo inválido
+'xml:' namespace prefix mapped to wrong URI
+o prefixo 'xml:' está ligado ao endereço errado
+the 'xml' namespace URI is used for not 'xml' prefix
+o endereço do prefixo 'xml' está sendo usado por outro
+the 'xmlns' URI is used, but it must not be declared
+o endereço 'xmlns' não pode ser declarado
+the 'xmlns' prefix is used, but it must not be
+o prefixo 'xmlns' não pode ser usado
+namespace '%1' is already defined
+o prefixo '%1' já foi definido
+an unknown namespace prefix '%1'
+o prefixo '%1' não foi definido
+unexpected close tag
+há uma tag de fechamento sem a de abertura
+expected '%1' tag, not '%2'
+a tag a fechar é '%1', não '%2'
+unknown entity reference '%1'
+entidade desconhecida: '%1'
+malformed entity reference
+entidade mal escrita (um "&" solto deve ser "&amp;")
+a possible entity reference loop is detected
+uma entidade que chama a si mesma
+unescaped '<' found
+há um '<' solto, que deve ser "&lt;"
+attribute '%1' is already defined
+o atributo '%1' aparece duas vezes na mesma tag
+the document does not have a root node
+o arquivo não tem nenhuma tag
+the root node was opened but never closed
+falta fechar a tag principal
+unexpected XML declaration
+a declaração xml está fora do lugar
+invalid name token
+nome inválido
+a non-XML character %1 found
+há um caractere que o XML não aceita: %1
+expected '%1' not '%2'
+era esperado '%1', e não '%2'
+expected '%1'
+era esperado '%1'
+expected a whitespace not '%1'
+era esperado um espaço, e não '%1'
+expected a quote or an apostrophe, not '%1'
+eram esperadas aspas, e não '%1'
+invalid ExternalID
+DOCTYPE mal escrito
+comment contains '--'
+há '--' dentro de um comentário
+']]>' is not allowed inside a character data
+']]>' não pode aparecer no texto
+unknown token
+há um trecho que o XML não reconhece
+unexpected end of stream
+o arquivo acaba antes da hora

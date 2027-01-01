@@ -215,7 +215,8 @@ impl Translate {
                 {
                     let text = "%1 part(s) of the file could not be read, and will not be in the \
                                 translated one. The first: %2";
-                    let text = words.with(text, &lost.len().to_string()).replace("%2", first);
+                    let text =
+                        words.with(text, &lost.len().to_string()).replace("%2", &words.told(first));
                     ui.colored_label(ui.visuals().warn_fg_color, text);
                 }
             }

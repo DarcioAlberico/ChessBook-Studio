@@ -10,7 +10,7 @@ use eframe::egui::{Context, Id, Modifiers};
 use studio_book::{Book, Kind, Refusal, markup};
 
 use crate::Command;
-use crate::editor::{Cursor, Editor, Place};
+use crate::editor::{Cursor, Editor, Former, Place};
 use crate::find::Scope;
 use crate::functions::Found;
 use crate::highlight::Language;
@@ -18,6 +18,7 @@ use crate::outside::Outside;
 use crate::picture::Pictures;
 use crate::search::{Change, Finder, join};
 use crate::tab::Tab;
+use crate::turns::{Formers, Turns};
 
 pub struct Open {
     pub book: Book,
@@ -44,6 +45,8 @@ pub struct Open {
     pub outside: Outside,
     /// What was done to the pictures.
     pub pictures: Pictures,
+    /// The changes to the whole book that can be taken back.
+    pub turns: Turns,
     /// Where a selection with Shift begins.
     anchor: Option<String>,
     /// The active file when it was last seen to change.
@@ -97,6 +100,7 @@ impl Open {
             restarts: false,
             outside: Outside::default(),
             pictures: Pictures::default(),
+            turns: Turns::default(),
             anchor: None,
             seen: None,
             editors: HashMap::new(),
@@ -107,7 +111,8 @@ impl Open {
     }
 
     /// Does something to the files of the book and has what is open follow.
-    /// `moves` has the new path of each file that goes to another.
+    /// `moves` has the new path of each file that goes to another. It can be
+    /// taken back with the rest of what the frame does.
     pub fn change<T>(
         &mut self,
         ctx: &Context,
@@ -115,28 +120,79 @@ impl Open {
         act: impl FnOnce(&mut Book) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
         self.settle(ctx.input(|input| input.time));
+        let before = self.book.clone();
+        let (done, formers) = self.change_apart(ctx, moves, act)?;
+        self.turns.begin(|| before);
+        self.turns.go_on(moves, formers);
+        Ok(done)
+    }
+
+    /// Does so without a way back, or with one of its own. Gives what there was
+    /// to undo in the texts that changed.
+    pub fn change_apart<T>(
+        &mut self,
+        ctx: &Context,
+        moves: &BTreeMap<String, String>,
+        act: impl FnOnce(&mut Book) -> Result<T, Refusal>,
+    ) -> Result<(T, Formers), Refusal> {
+        self.settle(ctx.input(|input| input.time));
         let done = act(&mut self.book)?;
-        self.follow(ctx, moves);
+        let formers = self.carry(ctx, moves);
         // Nobody is typing: the page need not wait.
         self.changed_at = f64::NEG_INFINITY;
-        Ok(done)
+        Ok((done, formers))
+    }
+
+    /// Ends what the frame did to the book, if it did anything.
+    pub fn finish_turn(&mut self, now: f64) {
+        if self.turns.has_begun() {
+            self.settle(now);
+            self.turns.finish(&self.book);
+        }
+    }
+
+    /// Has the texts that only have to undo their last change for it be what
+    /// the book says, so that they keep the others.
+    pub fn reach(&mut self, moves: &BTreeMap<String, String>) {
+        for (path, editor) in &mut self.editors {
+            if let Some(text) = self.book.text(moves.get(path).unwrap_or(path)) {
+                editor.step_to(&text);
+            }
+        }
+    }
+
+    /// Gives a text what there was to undo in it.
+    pub fn recall(&mut self, path: &str, former: Former) {
+        if let Some(editor) = self.editor_of(path) {
+            editor.recall(former);
+        }
     }
 
     /// Has what is open follow the files of the book, which are what they are
     /// now.
     pub fn follow(&mut self, ctx: &Context, moves: &BTreeMap<String, String>) {
+        self.carry(ctx, moves);
+    }
+
+    /// Does so and gives what there was to undo in the texts that are others
+    /// now, by the paths they had.
+    pub fn carry(&mut self, ctx: &Context, moves: &BTreeMap<String, String>) -> Formers {
         self.outside.follow(moves);
         self.pictures.follow(moves);
         let book = &self.book;
         let now = |path: String| {
             Some(moves.get(&path).cloned().unwrap_or(path)).filter(|path| book.contains(path))
         };
-        let editors = std::mem::take(&mut self.editors).into_iter();
-        self.editors = editors.filter_map(|(path, editor)| Some((now(path)?, editor))).collect();
-        for (path, editor) in &mut self.editors {
-            if let Some(text) = book.text(path) {
-                editor.renew(&text);
-            }
+        let mut formers = Formers::new();
+        for (old, mut editor) in std::mem::take(&mut self.editors) {
+            let new = now(old.clone());
+            let former = match new.as_ref().map(|path| book.text(path)) {
+                Some(Some(text)) => editor.renew(&text),
+                Some(None) => None,
+                None => editor.end(),
+            };
+            formers.extend(former.map(|former| (old, former)));
+            self.editors.extend(new.map(|path| (path, editor)));
         }
         self.selected = std::mem::take(&mut self.selected).into_iter().filter_map(now).collect();
         self.anchor = self.anchor.take().and_then(now);
@@ -158,6 +214,7 @@ impl Open {
         if let Some(path) = self.active_path().map(str::to_string) {
             self.show_file(ctx, &path);
         }
+        formers
     }
 
     /// Selects a file as a click with these keys does.
@@ -316,10 +373,20 @@ impl Open {
         self.editors.get_mut(path)
     }
 
-    /// Puts another text in a file, as a change of the user's, who can undo it.
+    /// Puts another text in a file, as a change of the user's, who can undo it:
+    /// there, and with the other files when there are more in the same frame.
     pub fn rewrite(&mut self, path: &str, new: &str) {
+        self.begin_turn();
         if let Some(editor) = self.editor_of(path) {
             editor.rewrite(new);
+        }
+    }
+
+    /// Has what follows in this frame be taken back at once.
+    fn begin_turn(&mut self) {
+        if !self.turns.has_begun() {
+            self.settle(self.changed_at);
+            self.turns.begin(|| self.book.clone());
         }
     }
 
@@ -569,6 +636,7 @@ impl Open {
 
     /// Makes the changes, one to undo in each file, and gives how many.
     pub fn apply(&mut self, changes: &[(String, Vec<Change>)]) -> usize {
+        self.begin_turn();
         for (path, own) in changes {
             if let Some(editor) = self.editor_of(path)
                 && let Some(done) = join(editor.text(), own, editor.cursor().head)

@@ -47,7 +47,8 @@ impl Flaws {
     pub fn new(book: &Book, words: &Words) -> Flaws {
         let row = |(path, flaw): (String, Flaw)| {
             let [one, two] = &flaw.values;
-            let message = words.get(flaw.message).replace("%1", one).replace("%2", two);
+            let message =
+                words.get(flaw.message).replace("%1", &words.told(one)).replace("%2", two);
             let name = path::name(&path).to_string();
             let texts = vec![name, flaw.line.to_string(), flaw.column.to_string(), message];
             Row { path, place: Place::Line(flaw.line, flaw.column), texts }

@@ -509,7 +509,7 @@ fn report(words: &Words, found: &FenDetection) -> Vec<String> {
         let said =
             "No board was found in this image. Draw a rectangle around the board to read it.";
         return std::iter::once(words.get(said).to_string())
-            .chain(found.warnings.iter().map(|warning| words.get(warning).to_string()))
+            .chain(found.warnings.iter().map(|warning| words.told(warning)))
             .collect();
     }
     let side = if found.orientation.is_white() { "White" } else { "Black" };
@@ -544,9 +544,9 @@ fn report(words: &Words, found: &FenDetection) -> Vec<String> {
         let said = "%1 square(s) marked in amber were not certain.";
         lines.push(words.with(said, &uncertain.to_string()));
     }
-    lines.extend(found.warnings.iter().map(|warning| words.get(warning).to_string()));
+    lines.extend(found.warnings.iter().map(|warning| words.told(warning)));
     let legal = "Corrected to make the position legal — %1";
-    lines.extend(found.repaired.iter().map(|repair| words.with(legal, repair)));
+    lines.extend(found.repaired.iter().map(|repair| words.with(legal, &words.told(repair))));
     lines
 }
 

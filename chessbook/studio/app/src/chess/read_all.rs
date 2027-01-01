@@ -55,7 +55,7 @@ impl Row {
         if found.ok() && found.orientation_source != Source::Coordinates {
             notes.push(words.get("orientation guessed").to_string());
         }
-        notes.extend(found.warnings.first().map(|warning| words.get(warning).to_string()));
+        notes.extend(found.warnings.first().map(|warning| words.told(warning)));
         let confidence = if found.ok() {
             format!("{:.0}%", entry.review_rank() * 100.0)
         } else {

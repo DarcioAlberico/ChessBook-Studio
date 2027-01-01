@@ -35,9 +35,9 @@ onde são os nomes da terceira coluna, é
 
 ## Limites da etapa 3
 
-- O que se faz com os arquivos não pode ser desfeito, como no Sigil. Nos arquivos
-  abertos que mudaram por causa disso, também não dá para desfazer o que foi
-  digitado antes; nos outros, continua dando.
+- O que se faz com os arquivos é desfeito por um comando à parte, explicado em *Desfazer
+  mudanças do livro*. Enquanto ele não é usado, nos arquivos abertos que mudaram por causa
+  disso não dá para desfazer o que foi digitado antes; nos outros, continua dando.
 - Excluir um arquivo tira o que o OPF, os marcos de navegação e o sumário dizem
   dele. Os outros links ficam, e a pergunta mostra em que arquivos.
 - Links escritos dentro de scripts não são corrigidos.
@@ -48,9 +48,8 @@ onde são os nomes da terceira coluna, é
 
 ## Limites da etapa 4
 
-- O que muda o livro inteiro (sumário, metadados, capa, índice, dividir e juntar)
-  não pode ser desfeito, com a mesma consequência da etapa 3 para o que foi
-  digitado antes.
+- O que muda o livro inteiro (sumário, metadados, capa, índice, dividir e juntar) é
+  desfeito do mesmo jeito que na etapa 3.
 - Um capítulo com erro no código não é dividido nem juntado, e o programa diz qual
   é. Antes é preciso reparar o capítulo, em *Ferramentas*.
 - Ao juntar, vale o começo do primeiro capítulo: os estilos que só os outros usavam
@@ -67,8 +66,8 @@ onde são os nomes da terceira coluna, é
 
 ## Limites da etapa 5
 
-- Remontar o livro muda os capítulos das partidas e não pode ser desfeito. O sumário
-  do livro não é gerado de novo: isso é um comando à parte, em *Ferramentas*.
+- Remontar o livro muda os capítulos das partidas, e *Desfazer mudança do livro* os
+  devolve. O sumário do livro não é gerado de novo: isso é um comando à parte, em *Ferramentas*.
 - Depois de trocar imagens por diagramas, as originais ficam no livro. *Excluir arquivos
   de mídia não utilizados*, em *Ferramentas*, as tira.
 - Uma fonte de xadrez que não está instalada aparece na lista sem amostra.
@@ -76,19 +75,18 @@ onde são os nomes da terceira coluna, é
 - A leitura de diagramas é a do núcleo, com os mesmos limites: as peças precisam ser
   parecidas com as do programa ou com as de uma fonte de xadrez instalada que tenha
   perfil. Nas casas hachuradas, linhas na vertical ou na horizontal às vezes confundem
-  o recorte; as inclinadas, não. Os avisos da leitura continuam em inglês.
+  o recorte; as inclinadas, não.
 
 ## Limites da etapa 6
 
 - O Sigil pergunta se deve reparar os capítulos com erro ao abrir e ao salvar. O
   programa novo não pergunta nem muda nada sozinho: a linha de estado diz quantos
   são, e o reparo é um comando.
-- O reparo é sempre do livro inteiro, e pode ser desfeito em cada capítulo. Falta
-  reparar só o capítulo aberto.
+- O reparo é do livro inteiro ou só do capítulo aberto. O do livro pode ser desfeito de
+  uma vez ou em cada capítulo.
 - O reparo tira a tag `meta` que diz a codificação, porque a primeira linha do
   arquivo já a diz.
-- A verificação diz só o primeiro erro de cada capítulo, como no Sigil. O motivo que
-  vem do leitor de XML está em inglês.
+- A verificação diz só o primeiro erro de cada capítulo, como no Sigil.
 - Não vem dicionário de português com o programa, nem com o Sigil. *Adicionar
   dicionário...* aceita um `.dic` com o `.aff` ao lado ou uma extensão `.oxt` do
   LibreOffice. Sem dicionário, nenhuma palavra do idioma conta como errada, e o
@@ -124,8 +122,8 @@ onde são os nomes da terceira coluna, é
   um livro sem identificador UUID, que ganha um, porque é por ele que os pontos são
   guardados.
 - Restaurar muda o livro aberto, e o arquivo no disco só muda ao salvar. O Sigil abre
-  uma cópia à parte. Depois de restaurar, não dá para desfazer nos arquivos abertos;
-  quem quer poder voltar cria um ponto antes.
+  uma cópia à parte. *Desfazer mudança do livro* volta ao que havia antes de restaurar,
+  enquanto o livro estiver aberto.
 - No Linux, a hora de um ponto pode sair no fuso UTC em vez do fuso do lugar.
 - Criar, restaurar e comparar esperam o disco, com a janela parada. Num livro de 120 MB,
   o primeiro ponto levou 6 segundos, os seguintes menos de 1, e ler um ponto 3.
@@ -147,7 +145,7 @@ onde são os nomes da terceira coluna, é
   Sigil, nos arquivos dele. O que se adiciona ou remove num programa muda no outro. Os
   botões de execução rápida começam iguais aos do Sigil e depois são de cada um.
 - O plugin trabalha numa cópia do livro como ele está na janela, salvo ou não. O que ele
-  muda entra no livro aberto, de uma vez, e não pode ser desfeito.
+  muda entra no livro aberto, de uma vez, e pode ser desfeito de uma vez.
 - Se um plugin deixa um capítulo com erro no código, o programa pergunta antes de
   aceitar, como o Sigil.
 - Dentro de uma lista de automação, os plugins começam e fecham sozinhos, e *Reestruturar
@@ -202,6 +200,22 @@ A etapa 14 lê os diagramas de livros digitalizados ([D-012](../DECISIONS.md)):
 
 Com a etapa 13 saíram do projeto os seis plugins de xadrez e 21 módulos do Sigil em Python que só
 o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
+
+## Desfazer mudanças do livro
+
+- *Editar*, *Desfazer mudança do livro* (`Ctrl+Alt+Z`) devolve os arquivos que o último
+  comando excluiu, renomeou, juntou ou reescreveu, e `Ctrl+Alt+Y` refaz. O Sigil não tem
+  isso. Vale para as últimas 30 mudanças e enquanto o livro estiver aberto, mesmo depois
+  de salvar.
+- O `Ctrl+Z` continua sendo do texto de cada arquivo. Um comando que mudou o texto de
+  vários arquivos pode ser desfeito dos dois modos; o que mudou o de um só, no arquivo.
+- Se um dos arquivos foi alterado depois, o programa diz quais são e pergunta antes de
+  continuar. Refazer devolve também o que foi escrito nesse meio-tempo.
+- Uma aba que fechou porque o arquivo foi excluído não abre de novo sozinha: o arquivo
+  volta selecionado na lista.
+- Girar, cortar e redimensionar uma imagem têm o próprio desfazer, na aba dela.
+- Criar o primeiro ponto de um livro sem identificador esquece as mudanças anteriores,
+  porque voltar a elas tiraria o identificador e o livro perderia os pontos.
 
 ## Limites da parte 10.1
 
@@ -324,7 +338,8 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 - As chaves do DeepL e do Google Cloud, e o glossário, são editados nos arquivos
   `translator.json` e `glossary.txt`. *Chaves e glossário* abre a pasta deles.
 - O motivo de uma falha e o relatório de conferência vêm do núcleo e estão em português em
-  qualquer idioma da interface. O que não pôde ser lido de um PGN é explicado em inglês.
+  qualquer idioma da interface. O que não pôde ser lido de um PGN
+  é explicado em português ou, com a interface em outro idioma, em inglês.
 - Um proxy definido por um arquivo de configuração automática (PAC) não é usado.
 - Os testes usam um Ollama de mentira na própria máquina. A tradução com os serviços de
   verdade não foi testada por esta janela.
@@ -358,8 +373,8 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
   plugin de fora que importe direto um dos outros, como o `xmlprocessor`, não funciona.
 - Um livro sem partidas não pergunta mais por um PGN ao ser remontado. *Importar PGN* faz um
   livro novo dele.
-- O que uma lista fez num capítulo pode ser desfeito nele. Os desenhos que entraram no livro
-  ficam.
+- O que uma lista fez num capítulo pode ser desfeito nele, e os desenhos que entraram no
+  livro ficam. *Desfazer mudança do livro* desfaz a lista inteira, com os desenhos.
 
 ## Limites da etapa 14
 

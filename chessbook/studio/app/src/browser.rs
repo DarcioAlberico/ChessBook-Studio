@@ -358,7 +358,7 @@ impl Studio {
             }
             Act::Merge => match open.book.to_merge(&files) {
                 Ok(files) => {
-                    let text = format!("{}\n{}", self.words.get(MERGE), list(&files));
+                    let text = format!("{}\n{}", self.words.undoable(MERGE), list(&files));
                     self.question = Some(Question::Merge { files, text });
                 }
                 Err(refusal) => self.explain(Err(refusal)),
@@ -391,7 +391,7 @@ impl Studio {
         if let refused @ Err(_) = open.book.check_removal(&files) {
             return self.explain(refused);
         }
-        let mut text = self.words.get(DELETE).to_string();
+        let mut text = self.words.undoable(DELETE);
         text.push_str(&list(&files));
         let linking = open.book.linking_to(&files);
         if !linking.is_empty() {
@@ -468,7 +468,7 @@ impl Studio {
     }
 
     pub(crate) fn refused(&self, refusal: &Refusal) -> String {
-        self.words.with(refusal.message(), &refusal.value())
+        self.words.with(refusal.message(), &self.words.told(&refusal.value()))
     }
 
     pub(crate) fn ask_name(&mut self, ctx: &Context) {
@@ -518,7 +518,7 @@ impl Studio {
                 });
             }
             if let Some(refusal) = &naming.refusal {
-                let refusal = words.with(refusal.message(), &refusal.value());
+                let refusal = words.with(refusal.message(), &words.told(&refusal.value()));
                 ui.colored_label(ui.visuals().error_fg_color, refusal);
             } else if !naming.text.is_ascii() {
                 ui.weak(words.get("Some readers cannot open files with letters like these."));

@@ -248,7 +248,7 @@ impl Studio {
                 }
                 self.status.clear();
             }
-            Err(reason) => self.status = reason,
+            Err(reason) => self.status = self.words.told(&reason),
         }
     }
 }

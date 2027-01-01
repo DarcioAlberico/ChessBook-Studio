@@ -131,7 +131,7 @@ impl InsertDiagram {
             Ok(drawn) => drawn,
             Err(problem) => {
                 ui.label(words.get("The diagram could not be drawn."));
-                ui.weak(problem);
+                ui.weak(words.told(problem));
                 return;
             }
         };
@@ -305,7 +305,8 @@ impl Studio {
             self.open_diagram();
             return;
         }
-        let mut reasons: Vec<String> = report.errors().map(|it| it.message.clone()).collect();
+        let mut reasons: Vec<String> =
+            report.errors().map(|it| self.words.told(&it.message)).collect();
         if reasons.is_empty() {
             let hint = "Select a FEN, or set the position up on the board and use Insert Diagram.";
             reasons.push(self.words.get(hint).into());

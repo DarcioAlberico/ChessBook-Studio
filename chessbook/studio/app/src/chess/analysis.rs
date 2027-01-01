@@ -180,12 +180,13 @@ impl Analysis {
         });
         let findings = review.list("findings").iter().map(|entry| {
             let severity = if entry.text("severity") == "info" { "Info" } else { "Warning" };
-            let texts = vec![words.get(severity).into(), number(entry), entry.text("message")];
+            let texts =
+                vec![words.get(severity).into(), number(entry), words.told(&entry.text("message"))];
             Row::new(texts, entry.text("fen"))
         });
         let diagrams = review.list("diagrams").iter().map(|entry| {
             let swing = format!("{:.1}%", entry.number("swing", 0.0));
-            let texts = vec![number(entry), swing, entry.text("reason")];
+            let texts = vec![number(entry), swing, words.told(&entry.text("reason"))];
             Row { tick: Some(false), ..Row::new(texts, entry.text("fen")) }
         });
         self.lists = [moves.collect(), findings.collect(), diagrams.collect()];

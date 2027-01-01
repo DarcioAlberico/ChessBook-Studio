@@ -67,7 +67,8 @@ pub fn said(words: &Words, book: &BuiltBook) -> String {
 /// The first of many lines, and how many more there are.
 pub fn first_of(words: &Words, lines: &[String]) -> String {
     const MOST: usize = 12;
-    let mut shown = lines.iter().take(MOST).cloned().collect::<Vec<_>>().join("\n");
+    let mut shown =
+        lines.iter().take(MOST).map(|line| words.told(line)).collect::<Vec<_>>().join("\n");
     if lines.len() > MOST {
         shown +=
             &format!("\n{}", words.with("... and %1 more.", &(lines.len() - MOST).to_string()));
@@ -200,7 +201,7 @@ impl Rebuild {
             News::Done => Err("The sample produced no page.".into()),
         };
         self.sample = None;
-        let page = made.map_err(|reason| studio.words.get(&reason).to_string())?;
+        let page = made.map_err(|reason| studio.words.told(&reason))?;
         let explain = |error: std::io::Error| error.to_string();
         let scratch = Scratch::new().map_err(explain)?;
         let path = scratch.folder("sample").map_err(explain)?.join("sample.html");
@@ -266,7 +267,7 @@ impl Rebuild {
             self.sources.problem.take().map(|problem| {
                 studio.words.with(
                     "The settings of the book could not be read (%1); the usual ones were used.",
-                    &problem,
+                    &studio.words.told(&problem),
                 )
             }),
         );
@@ -325,7 +326,7 @@ impl Dialog for Rebuild {
             });
         } else if self.has_form {
             if let Some(problem) = &self.sources.problem {
-                ui.colored_label(ui.visuals().warn_fg_color, problem);
+                ui.colored_label(ui.visuals().warn_fg_color, words.told(problem));
             }
             let height = (ui.ctx().content_rect().height() - 200.0).max(160.0);
             ScrollArea::vertical()
@@ -355,7 +356,7 @@ impl Dialog for Rebuild {
         };
         self.job = None;
         let done = built.and_then(|built| self.put(studio, ctx, built));
-        done.map_err(|reason| studio.words.get(&reason).to_string())
+        done.map_err(|reason| studio.words.told(&reason))
     }
 
     fn accept(&mut self, _: &mut Studio, ctx: &Context) -> Result<(), String> {

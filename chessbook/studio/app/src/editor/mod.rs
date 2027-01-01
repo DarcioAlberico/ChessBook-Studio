@@ -21,7 +21,7 @@ pub use buffer::Cursor;
 pub use colour::{Colours, USUAL};
 
 use crate::highlight::Language;
-use buffer::{Act, Buffer};
+use buffer::{Act, Buffer, Past};
 use colour::{Colouring, Look};
 use rows::{Rows, Widths};
 
@@ -54,6 +54,13 @@ pub struct Editor {
     /// The words that are wrong, and what they were found with.
     wrong: Vec<Range<usize>>,
     proved: Option<(u64, String)>,
+}
+
+/// A text that is no longer there, and what there was to undo in it.
+pub struct Former {
+    text: String,
+    cursor: Cursor,
+    past: Past,
 }
 
 /// How the user likes a source to look.
@@ -158,11 +165,56 @@ impl Editor {
 
     /// Puts another text in place of this one, as something that happened to the
     /// file: it is not a change of the user's, and none can be undone past it.
-    pub fn renew(&mut self, text: &str) {
-        if self.rewrite(text) {
-            self.buffer.forget();
-            self.told = self.buffer.revision();
+    /// Gives the one there was, if it had any.
+    pub fn renew(&mut self, text: &str) -> Option<Former> {
+        if text == self.text() {
+            return None;
         }
+        let former = self.end();
+        self.rewrite(text);
+        self.buffer.forget();
+        self.told = self.buffer.revision();
+        former
+    }
+
+    /// Takes what there is to undo from an editor that is to go.
+    pub fn end(&mut self) -> Option<Former> {
+        let has_past = self.buffer.can_undo() || self.buffer.can_redo();
+        has_past.then(|| Former {
+            text: self.text().to_string(),
+            cursor: self.cursor(),
+            past: self.buffer.forget(),
+        })
+    }
+
+    /// Takes back what there was to undo, if the text is that one again.
+    pub fn recall(&mut self, former: Former) {
+        if self.text() == former.text && !self.can_undo() && !self.can_redo() {
+            self.buffer.select(former.cursor);
+            self.buffer.recall(former.past);
+        }
+    }
+
+    /// Has the text be this one by undoing the last change, or doing the next
+    /// again, if either makes it so.
+    pub fn step_to(&mut self, text: &str) {
+        let is_there = |buffer: &Buffer| buffer.text() == text;
+        if is_there(&self.buffer) {
+            return;
+        }
+        if self.can_undo() {
+            self.undo();
+            if !is_there(&self.buffer) {
+                self.redo();
+            }
+        }
+        if !is_there(&self.buffer) && self.can_redo() {
+            self.redo();
+            if !is_there(&self.buffer) {
+                self.undo();
+            }
+        }
+        self.told = self.buffer.revision();
     }
 
     /// Puts another text in place of this one, as one change to undo. Whether it

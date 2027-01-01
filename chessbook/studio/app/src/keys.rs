@@ -16,8 +16,8 @@ use crate::spelling::SPELLING;
 use crate::tools::{INDEXING, OF_EPUB3, REFORMAT, TOOLS, TYPES};
 use crate::view::{PAGE, PANES, TABS, ZOOM};
 use crate::{
-    CTRL, Command, EDIT, Entry, FILE, MANAGERS, PREFERENCES, SEARCH, SEARCH_HERE, SHELVES, chess,
-    format, ini,
+    CTRL, Command, EDIT, EDIT_BOOK, Entry, FILE, MANAGERS, PREFERENCES, SEARCH, SEARCH_HERE,
+    SHELVES, chess, format, ini,
 };
 
 /// The keys the user has in place of the usual, by the name of the command. No
@@ -29,7 +29,7 @@ pub fn groups() -> Vec<(&'static str, Vec<&'static Entry>)> {
     let flat = |tables: &[&'static [Entry]]| tables.iter().copied().flatten().collect();
     vec![
         ("File", flat(&[&FILE])),
-        ("Edit", flat(&[&EDIT, &PREFERENCES])),
+        ("Edit", flat(&[&EDIT, &EDIT_BOOK, &PREFERENCES])),
         (
             "Insert",
             flat(&[&format::INSERT, &format::LISTENED, &SHELVES, &ADD_CLIP, &format::CLIPS]),

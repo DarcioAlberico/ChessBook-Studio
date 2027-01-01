@@ -7,6 +7,8 @@ use flate2::read::DeflateDecoder;
 
 use crate::rtl;
 
+mod told;
+
 /// What each of Sigil's translations says, packed by `build.rs`.
 const PACKED: &[(&str, &[u8])] = &include!(concat!(env!("OUT_DIR"), "/languages.rs"));
 
@@ -14,8 +16,29 @@ const PACKED: &[(&str, &[u8])] = &include!(concat!(env!("OUT_DIR"), "/languages.
 /// language are in the order of the English ones.
 const MORE: &str = include_str!("more_words.txt");
 
+const UNDOABLE: &str = "Edit, Undo Book Change takes it back while the book is open.";
+
 /// What Sigil has no words for, or none in Portuguese, or only half of them.
 const MORE_PORTUGUESE: &[(&str, &str)] = &[
+    (UNDOABLE, "Editar, Desfazer mudança do livro, volta atrás enquanto o livro estiver aberto."),
+    ("Undo Book Change", "Desfazer mudança do livro"),
+    ("Redo Book Change", "Refazer mudança do livro"),
+    ("There is no change of the book to undo.", "Não há mudança do livro para desfazer."),
+    ("There is no change of the book to do again.", "Não há mudança do livro para refazer."),
+    (
+        "The last change of the book was undone. Files: %1",
+        "A última mudança do livro foi desfeita. Arquivos: %1",
+    ),
+    (
+        "The change of the book was done again. Files: %1",
+        "A mudança do livro foi refeita. Arquivos: %1",
+    ),
+    (
+        "These files were changed since then, and will lose what was changed in them. \
+         Do you want to go on?",
+        "Estes arquivos foram alterados depois disso e perderão o que foi alterado neles. \
+         Quer continuar?",
+    ),
     (
         "To have a PDF, choose to save as PDF in the dialog to print.",
         "Para ter um PDF, escolha salvar como PDF na janela de impressão.",
@@ -961,6 +984,8 @@ pub struct Words {
     shown: HashMap<String, String>,
     /// The ones that a book has otherwise than the window shows them.
     written: HashMap<String, String>,
+    /// Whether what the chess core says has words too.
+    knows_core: bool,
 }
 
 /// What [`MORE`] says in a language.
@@ -994,10 +1019,11 @@ impl Words {
             words.extend(more.map(|(text, own)| (text.to_string(), own.to_string())));
         }
         if *code != "ar" {
-            return Words { shown: words, written: HashMap::new() };
+            let knows_core = *code == "pt_BR";
+            return Words { shown: words, written: HashMap::new(), knows_core };
         }
         let shown = words.iter().map(|(text, own)| (text.clone(), rtl::drawn(own))).collect();
-        Words { shown, written: words }
+        Words { shown, written: words, knows_core: false }
     }
 
     /// The same, if it is a language there are words for.
@@ -1021,6 +1047,20 @@ impl Words {
     /// The same, for the text of a book and not for the window.
     pub fn written<'a>(&'a self, english: &'a str) -> &'a str {
         self.written.get(english).map_or_else(|| self.get(english), String::as_str)
+    }
+
+    /// A question of Sigil's about what there it cannot take back, and here can.
+    pub fn undoable(&self, question: &str) -> String {
+        let asked = self.get(question);
+        let asked = asked.split_once('\n').map_or(asked, |(asked, _)| asked);
+        format!("{asked}\n{}", self.get(UNDOABLE))
+    }
+
+    /// What the chess core or the reader of XML said, which has values in the
+    /// middle of it, in the words of the language if it has them.
+    pub fn told(&self, said: &str) -> String {
+        let known = self.get(said);
+        if known == said && self.knows_core { told::told(said) } else { known.to_string() }
     }
 
     /// The words with `value` where they say `%1`.

@@ -47,6 +47,7 @@ mod table;
 mod templates;
 mod toc;
 mod tools;
+mod turns;
 mod view;
 mod viewer;
 mod web;
@@ -267,6 +268,12 @@ enum Question {
         sources: Vec<PathBuf>,
         text: String,
     },
+    /// Whether to take the last change of the book back, or do it again, though
+    /// it loses others.
+    Turn {
+        is_back: bool,
+        text: String,
+    },
     /// Whether to have the chapters in this order.
     Sort(Vec<String>),
     /// Whether to put chapters together.
@@ -357,6 +364,9 @@ enum Command {
     Exit,
     Undo,
     Redo,
+    /// The last change to the files of the book.
+    UndoBook,
+    RedoBook,
     Cut,
     Copy,
     Paste,
@@ -454,6 +464,10 @@ const EDIT: [Entry; 8] = [
     entry("Paste From Clipboard History...", Command::PasteOld, CTRL_ALT, Key::V),
     entry("Select All", Command::SelectAll, CTRL, Key::A),
     entry("Delete Line", Command::DeleteLine, CTRL, Key::D),
+];
+const EDIT_BOOK: [Entry; 2] = [
+    entry("Undo Book Change", Command::UndoBook, CTRL_ALT, Key::Z),
+    entry("Redo Book Change", Command::RedoBook, CTRL_ALT, Key::Y),
 ];
 const PREFERENCES: [Entry; 1] =
     [entry("Preferences...", Command::Preferences, Modifiers::NONE, Key::F5)];
@@ -776,7 +790,10 @@ impl Studio {
     pub fn open(&mut self, path: &Path) {
         let notice = match Book::open(path) {
             Ok(book) => {
-                let notice = book.problem().map(str::to_string);
+                let notice = book.problem().map(|problem| match problem.split_once(": ") {
+                    Some((opf, reason)) => format!("{opf}: {}", self.words.told(reason)),
+                    None => self.words.get(problem).to_string(),
+                });
                 self.put(book, Some(path.to_path_buf()));
                 self.note_recent(path);
                 self.mend_if(self.preferences.mends_on_open);
@@ -947,6 +964,8 @@ impl Studio {
             Command::Chess(act) => self.do_chess(ctx, act),
             Command::Spell(act) => self.spell(ctx, act),
             Command::Format(act) => self.format(ctx, act),
+            Command::UndoBook => self.turn_book(ctx, true),
+            Command::RedoBook => self.turn_book(ctx, false),
             Command::DryRun => self.show_replacements(false),
             Command::ChooseReplacements => self.show_replacements(true),
             Command::Shelf(shelf) => self.show_shelf(shelf, |keeper| keeper),
@@ -1401,6 +1420,10 @@ impl Studio {
             // What was drawn is from before it.
             ctx.request_repaint();
         }
+        // The tools of a list are taken back at once.
+        if let Some(open) = self.open.as_mut().filter(|_| !self.automation.is_running()) {
+            open.finish_turn(ctx.input(|input| input.time));
+        }
         self.copied.mind_copied(&ctx);
         let title = self.present_title();
         if self.title != title {
@@ -1427,6 +1450,8 @@ impl Studio {
             editor.map_or((false, false, false), |it| (true, it.can_undo(), it.can_redo()));
         let (undo, redo) = self.picture_history().unwrap_or((undo, redo));
         let can_go_back = !self.origins.is_empty();
+        let can_turn = |is_back| self.open.as_ref().is_some_and(|open| open.turns.can(is_back));
+        let (undo_book, redo_book) = (can_turn(true), can_turn(false));
         MenuBar::new().ui(ui, |ui| {
             for (title, entries) in [("File", &FILE[..]), ("Edit", &EDIT), ("Search", &SEARCH)] {
                 if title == "Search" {
@@ -1461,6 +1486,8 @@ impl Studio {
                         Command::Format(format::Act::Back) => can_go_back,
                         Command::Undo => undo,
                         Command::Redo => redo,
+                        Command::UndoBook => undo_book,
+                        Command::RedoBook => redo_book,
                         _ => has_text,
                     };
                     let keys = &self.keys;
@@ -1469,6 +1496,10 @@ impl Studio {
                         return;
                     }
                     chosen = show_entries(ui, words, keys, entries, enabled).or(chosen);
+                    if title == "Edit" {
+                        ui.separator();
+                        chosen = show_entries(ui, words, keys, &EDIT_BOOK, enabled).or(chosen);
+                    }
                     if title == "Search" {
                         ui.menu_button(words.get("Current File"), |ui| {
                             let show = show_entries(ui, words, keys, &SEARCH_HERE, |_| has_text);
@@ -1799,6 +1830,7 @@ impl Studio {
             | Question::Merge { text, .. }
             | Question::Remake { text, .. }
             | Question::Restore { text, .. }
+            | Question::Turn { text, .. }
             | Question::Forget { text, .. }
             | Question::Discard { text, .. }
             | Question::Flawed(text)
@@ -1807,7 +1839,7 @@ impl Studio {
             Question::Sort(_) => {
                 self.words.get("Are you sure you want to sort the selected files alphanumerically?")
             }
-            Question::Restructure => self.words.get(
+            Question::Restructure => &self.words.undoable(
                 "Are you sure you want to restructure this epub?\nThis action cannot be reversed.",
             ),
             Question::Unsaved(_) => {
@@ -1822,7 +1854,7 @@ impl Studio {
             Question::Sort(_) => &["Sort", "Cancel"],
             Question::Merge { .. } => &["Merge", "Cancel"],
             Question::Remake { .. } | Question::Overwrite { .. } => &["Replace", "Cancel"],
-            Question::Fill { .. } => &["Continue", "Cancel"],
+            Question::Fill { .. } | Question::Turn { .. } => &["Continue", "Cancel"],
             Question::Restore { .. } => &["Restore", "Cancel"],
             Question::Forget { .. } | Question::Discard { .. } => &["Remove", "Cancel"],
             Question::Restructure => &["Continue", "Cancel"],
@@ -1874,6 +1906,7 @@ impl Studio {
                 let done = self.restore_checkpoint(ctx, &name);
                 self.question = done.err().map(Question::Notice);
             }
+            (Question::Turn { is_back, .. }, Some("Continue")) => self.take_turn(ctx, is_back),
             (Question::Forget { ids, .. }, Some("Remove")) => {
                 let ones = ids.iter().map(|id| History::new(&self.checkpoints, id).remove());
                 let failed: Vec<String> = ones.filter_map(Result::err).collect();

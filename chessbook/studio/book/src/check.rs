@@ -123,13 +123,13 @@ pub(crate) fn misread(text: &str) -> Option<Flaw> {
     let error = Document::parse_with_options(&plain, options).err()?;
     let place = error.pos();
     let reason = error.to_string();
-    // It says where at the end.
-    let reason = reason.split(" at ").next().unwrap_or(&reason);
+    // Where it is has columns of its own.
+    let reason = reason.replacen(&format!(" at {place}"), "", 1);
     Some(Flaw {
         line: usize::try_from(place.row).unwrap_or(1),
         column: usize::try_from(place.col).unwrap_or(1),
         message: "The code cannot be read as XML: %1",
-        values: [reason.to_string(), String::new()],
+        values: [reason, String::new()],
     })
 }
 

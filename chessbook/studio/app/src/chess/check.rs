@@ -73,7 +73,11 @@ impl Check {
             let path = issue.text("bookpath");
             let name = studio_book::path::name(&path).to_string();
             let place = if line > 0 { line.to_string() } else { String::new() };
-            Issue { texts: [severity.into(), name, place, issue.text("message")], path, line }
+            Issue {
+                texts: [severity.into(), name, place, words.told(&issue.text("message"))],
+                path,
+                line,
+            }
         };
         self.issues = reply.list("issues").iter().map(issue).collect();
         let count = |key: &str| reply.integer(key, 0).to_string();

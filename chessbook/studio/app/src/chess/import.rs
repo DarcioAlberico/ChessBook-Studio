@@ -297,7 +297,7 @@ impl Dialog for Import {
                 Ok(())
             }
             Told::Built(Err(reason)) => {
-                let reason = studio.words.get(&reason).to_string();
+                let reason = studio.words.told(&reason);
                 Err(studio.words.with("Could not build a book from the PGN: %1", &reason))
             }
             Told::Built(Ok(made)) => {

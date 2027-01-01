@@ -89,7 +89,7 @@ impl Fonts {
                 ui.weak(words.get("The diagram could not be drawn."));
             }
             Some(Err(problem)) if !problem.is_empty() => {
-                ui.weak(problem);
+                ui.weak(words.told(problem));
             }
             _ => {
                 ui.weak(words.get("The font is not on this machine, so there is no sample of it."));

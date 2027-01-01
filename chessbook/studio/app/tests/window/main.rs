@@ -12,6 +12,7 @@ mod preferences;
 #[path = "../../../../rust/core/src/vision/trained/sample.rs"]
 mod sample;
 mod translation;
+mod turns;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

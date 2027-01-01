@@ -47,7 +47,13 @@
   par dela, e continua rápido em capítulos grandes.
 - Localizar e substituir no arquivo, nos capítulos, nas folhas de estilo, no OPF,
   no NCX ou só no trecho marcado, com expressões regulares e as mesmas teclas do
-  Sigil. Uma substituição em vários arquivos pode ser desfeita em cada um.
+  Sigil. Uma substituição em vários arquivos pode ser desfeita de uma vez ou em cada um.
+- Desfazer o que mudou o livro inteiro: excluir, renomear, juntar, dividir, restaurar um
+  ponto, trocar a capa, os metadados ou o sumário, o que um plugin ou uma lista de
+  automação fez. Fica em *Editar*, com `Ctrl+Alt+Z` para desfazer e `Ctrl+Alt+Y` para
+  refazer, e vale mesmo depois de salvar, enquanto o livro estiver aberto.
+- Os motivos que o núcleo de xadrez e o leitor de XML dão para uma posição, um PGN ou um
+  capítulo com erro aparecem em português.
 - A página acompanha o cursor, e um clique na página leva o cursor à letra clicada.
 - Adicionar, copiar, renomear, mover e excluir arquivos, um ou vários de uma vez.
   Os links dos capítulos, das folhas de estilo, do sumário e do OPF acompanham a

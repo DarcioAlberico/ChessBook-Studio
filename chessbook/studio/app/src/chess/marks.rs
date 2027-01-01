@@ -166,7 +166,7 @@ impl Studio {
                 let text = format!("{}\n\n{}", self.status, self.said_of_marks(&unreadable));
                 self.question = Some(Question::Notice(text));
             }
-            Err(reason) => self.question = Some(Question::Notice(reason)),
+            Err(reason) => self.question = Some(Question::Notice(self.words.told(&reason))),
         }
     }
 }

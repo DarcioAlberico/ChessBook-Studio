@@ -498,12 +498,13 @@ impl Studio {
         let new = open.pictures.after(&open.book, &path, act);
         let done = match new {
             Ok(new) => {
-                let done = open.change(ctx, &BTreeMap::new(), |book| {
+                // It is undone where it is seen.
+                let done = open.change_apart(ctx, &BTreeMap::new(), |book| {
                     book.replace(&path, new.to_vec());
                     Ok(())
                 });
                 self.status.clear();
-                done.map_err(|refusal| self.refused(&refusal))
+                done.map(|_| ()).map_err(|refusal| self.refused(&refusal))
             }
             Err(reason) => Err(self.words.get(&reason).to_string()),
         };
