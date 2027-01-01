@@ -198,7 +198,7 @@ A etapa 14 lê os diagramas de livros digitalizados ([D-012](../DECISIONS.md)):
 
 | Etapa | O que entra | Situação |
 |---|---|---|
-| 14. Diagramas digitalizados | A rede treinada do ChessVisionOFF, em Rust e dentro do programa; conferir cada diagrama ao lado da imagem antes da troca; desfazer uma troca por vez | feita |
+| 14. Diagramas digitalizados | A rede treinada do ChessVisionOFF, em Rust e dentro do programa; conferir cada diagrama ao lado da imagem antes da troca; desfazer uma troca por vez; ler todos os tabuleiros de uma página e redesenhá-los dentro dela | feita |
 
 Com a etapa 13 saíram do projeto os seis plugins de xadrez e 21 módulos do Sigil em Python que só
 o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
@@ -393,7 +393,26 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 - Um diagrama visto pelas pretas e sem coordenadas é lido como se as brancas estivessem
   embaixo. Em 58 de 60, a posição saiu girada; o aviso sobre os peões apareceu em 36 deles. A
   janela sempre diz que o lado foi suposto.
-- De uma imagem com mais de um tabuleiro, só um é lido, com um aviso. Trocar a imagem perderia
-  os outros.
+- De uma imagem com mais de um tabuleiro, *Ler todos os diagramas do livro* lê todos. *Ler
+  Diagrama de Imagem* lê um, avisa e oferece ler os outros. Foram medidas 120 páginas
+  feitas por código, com seis diagramas de livro em cada uma. Os 720 tabuleiros foram achados,
+  nenhum a mais:
+
+  | Página com seis diagramas | Tabuleiros certos em 120 |
+  |---|---|
+  | Com texto | 116 |
+  | Com texto e coordenadas | 110 |
+  | Torta, 2 graus | 116 |
+  | Casas de 20 pixels, com ruído | 104 |
+  | Torta, escura e com ruído | 103 |
+  | Só os tabuleiros, a 14 pixels um do outro | 115 |
+
+- Quando a imagem mostra bem mais do que o tabuleiro, só ele é redesenhado. O resultado é outra
+  imagem, com `_restored` no nome, e a original fica no livro. Ela não é um desenho vetorial:
+  ampliada demais, perde a nitidez. O texto em volta não melhora. Uma página com poucos pixels é
+  ampliada e pode ocupar várias vezes mais espaço do que a original.
+- Numa página com vários diagramas, *Desfazer* devolve a página inteira, e não um diagrama dela.
+- Um tabuleiro torto que o programa já redesenhou não deve ser lido de novo: a rede não conhece
+  as peças do programa e pode errar.
 - A leitura de um diagrama leva pouco mais de um segundo de processador, e até cinco quando
   a primeira tentativa deixa dúvida.

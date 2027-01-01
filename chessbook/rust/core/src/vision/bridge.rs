@@ -5,6 +5,7 @@ use super::array::Grey;
 use super::batch::{Reader, read_by_comparison, read_file, scan_images};
 use super::decode;
 use super::detect::{FenDetection, Hints};
+use super::trained::is_part;
 use crate::bridge::refusal;
 use crate::error::{Error, Result};
 use crate::json::{Get, Value, integer_of, json, text_of};
@@ -57,10 +58,10 @@ pub fn read_region(
         grey.view()
     };
     let mut detection = read(view, hints);
-    if let Some(board) = &mut detection.board_box {
-        // The caller draws the box on the whole picture, not on the crop.
-        board.top += top;
-        board.left += left;
+    // The caller draws the box on the whole picture, not on the crop.
+    detection.shift(top, left);
+    if is_usable {
+        detection.is_part = is_part(grey.view(), &detection);
     }
     Ok(detection)
 }

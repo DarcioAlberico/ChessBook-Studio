@@ -18,6 +18,7 @@ mod marks;
 mod pane;
 mod read;
 mod read_all;
+mod restore;
 mod settings;
 mod translate;
 mod translator;

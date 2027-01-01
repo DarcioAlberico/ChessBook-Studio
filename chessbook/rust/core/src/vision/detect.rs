@@ -17,6 +17,7 @@ pub use super::locate::BoardBox;
 use super::locate::{cells, chequered, corner_shade, locate_board};
 use super::orient::{Grid, Source, detect_orientation, facing};
 use super::templates::{CELL, CLASSES, TemplateSet, fit_cell, normalised, trim_cell};
+use super::trained::shape::Quad;
 use crate::board::Color;
 use crate::core::fen::{Fields, fen_from_placement, infer_castling_from_placement, validate_fen};
 use crate::json::{Value, json};
@@ -71,6 +72,12 @@ pub struct FenDetection {
     /// For showing the crop: a wrong one is obvious on sight and inexplicable
     /// from the position alone.
     pub board_box: Option<BoardBox>,
+    /// Its corners as it lies, in pixels of the picture, when that is known
+    /// better than the box tells.
+    pub quad: Option<Quad>,
+    /// Whether the picture shows much more than this board, which would be lost
+    /// with it. Only the trained reader says.
+    pub is_part: bool,
     pub orientation: Color,
     /// Whether the picture itself lies on its head. The squares are those of
     /// the picture put upright.
@@ -97,6 +104,8 @@ impl FenDetection {
             inferred_fields: Vec::new(),
             template_set: String::new(),
             board_box: None,
+            quad: None,
+            is_part: false,
             orientation: Color::White,
             upside_down: false,
             orientation_source: Source::Default,
@@ -124,6 +133,20 @@ impl FenDetection {
     pub fn uncertain_squares(&self) -> Vec<&str> {
         let uncertain = self.squares.iter().filter(|it| it.confidence < self.sure_from);
         uncertain.map(|square| square.square.as_str()).collect()
+    }
+
+    /// The corners of the board in the picture.
+    pub fn corners(&self) -> Option<Quad> {
+        self.quad.or_else(|| self.board_box.map(|board| board.corners()))
+    }
+
+    /// Says where the board is in the picture that this one was cut out of.
+    pub fn shift(&mut self, top: usize, left: usize) {
+        if let Some(board) = &mut self.board_box {
+            board.top += top;
+            board.left += left;
+        }
+        self.quad = self.quad.map(|quad| quad.shifted(left as f64, top as f64));
     }
 
     /// The shape dialogs read.

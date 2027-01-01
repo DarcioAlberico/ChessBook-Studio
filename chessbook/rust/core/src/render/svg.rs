@@ -151,6 +151,16 @@ impl RenderOptions {
         })
     }
 
+    /// How wide the border is, in the units in which a square has
+    /// [`SQUARE_SIZE`].
+    pub fn border_width(&self) -> f64 {
+        match self.border.as_str() {
+            "none" => 0.0,
+            "double" => 5.0,
+            _ => 2.0,
+        }
+    }
+
     pub fn size(&self) -> f64 {
         self.size_mm.as_f64().unwrap_or(45.0)
     }
@@ -258,11 +268,7 @@ macro_rules! put {
 
 impl<'o> Drawing<'o> {
     fn new(options: &'o RenderOptions) -> Drawing<'o> {
-        let border = match options.border.as_str() {
-            "none" => 0.0,
-            "double" => 5.0,
-            _ => 2.0,
-        };
+        let border = options.border_width();
         let coordinates = if options.coordinates { COORD_MARGIN } else { 0.0 };
         let marker = if options.side_to_move == "marker" { MARKER_MARGIN } else { 0.0 };
         Drawing {

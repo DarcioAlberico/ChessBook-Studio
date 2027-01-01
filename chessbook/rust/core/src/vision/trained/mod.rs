@@ -16,12 +16,12 @@ mod plane;
 mod rules;
 #[cfg(test)]
 pub mod sample;
-mod shape;
+pub mod shape;
 
 use self::find::{Found, contrast, find_boards, whole};
 use self::network::{Likely, Network, SIDE};
 use self::rules::{Settled, pawns_apart, settle};
-use self::shape::{Frame, Quad};
+use self::shape::Quad;
 use super::array::{Grey, View};
 #[cfg(test)]
 use super::classic;
@@ -58,6 +58,10 @@ const BACKWARDS: f64 = -2.0;
 /// A board that fills less of the picture than this leaves something out.
 const MOST_OF_IT: f64 = 0.5;
 
+/// How much of the page around a board among others is looked at with it, as a
+/// share of its side: its coordinates are there.
+const AROUND: f64 = 0.12;
+
 /// How sure the least sure square has to be for a picture to be a board whose
 /// squares cannot be told apart by their shades.
 const PLAUSIBLE: f64 = 0.5;
@@ -68,6 +72,10 @@ const SQUARES_ONLY: f64 = 0.07;
 
 /// What is said of a board whose pawns go the other way.
 pub const OTHER_WAY: &str = "the pawns stand as if this board were the other way round; check it";
+
+/// What is said when there are other boards in the picture.
+pub const ONE_OF_MANY: &str =
+    "this picture shows more than one board, and only one of them was read";
 
 /// What the reader is called where a template set would be named.
 pub const NAME: &str = "ChessVisionOFF";
@@ -168,29 +176,95 @@ fn read_board(board: &Grey, hints: &Hints) -> (Reading, Turned) {
 /// Reads the diagram in a picture, be it drawn or scanned, by comparison and
 /// with the network.
 pub fn read_by_both(page: View, hints: Hints) -> FenDetection {
+    read_both_ways(page, hints, || boards_of(page))
+}
+
+/// Reads every diagram in a picture, as they would be read in a book. When
+/// there is none, the one reading says why.
+pub fn read_each(page: View, hints: Hints) -> Vec<FenDetection> {
+    let boards = boards_of(page);
+    let mut found = Vec::new();
+    if boards.len() > 1 {
+        found.extend(boards.iter().map(|quad| read_there(page, quad, hints)));
+        found.retain(FenDetection::ok);
+    }
+    if found.len() < 2 {
+        return vec![read_both_ways(page, hints, || boards)];
+    }
+    in_rows(found)
+}
+
+/// Reads one of the boards of a page.
+fn read_there(page: View, quad: &Quad, hints: Hints) -> FenDetection {
+    let frame = quad.frame();
+    let (across, down) = (frame.width * AROUND, frame.height * AROUND);
+    let from = |start: f64, more: f64| (start - more).max(0.0) as usize;
+    let to = |end: f64, more: f64, size: usize| ((end + more).max(0.0) as usize).min(size);
+    let (left, top) = (from(frame.left, across), from(frame.top, down));
+    let right = to(frame.left + frame.width, across, page.width);
+    let bottom = to(frame.top + frame.height, down, page.height);
+    let part = page.crop(top, left, bottom - top, right - left);
+    let board = quad.shifted(-(left as f64), -(top as f64));
+    let mut found = read_both_ways(part, hints, || vec![board]);
+    found.shift(top, left);
+    found.is_part = true;
+    found
+}
+
+/// Puts boards in rows from top to bottom, and in a row from left to right.
+fn in_rows(mut boards: Vec<FenDetection>) -> Vec<FenDetection> {
+    let place = |board: &FenDetection| {
+        let of = |place: BoardBox| (place.top, place.left, place.height);
+        board.board_box.map_or((0, 0, 0), of)
+    };
+    boards.sort_by_key(|board| place(board).0);
+    let mut start = 0;
+    while let Some(first) = boards.get(start) {
+        let (top, _, height) = place(first);
+        let in_row = |board: &FenDetection| place(board).0 < top + height / 2;
+        let end = start + boards[start..].partition_point(in_row).max(1);
+        boards[start..end].sort_by_key(|board| place(board).1);
+        start = end;
+    }
+    boards
+}
+
+/// Reads one diagram. `boards` says which there are on the page, the likeliest
+/// first, and is only asked when that matters.
+fn read_both_ways(page: View, hints: Hints, boards: impl FnOnce() -> Vec<Quad>) -> FenDetection {
     // What is upside down can only be read by the network.
     if hints.upside_down == Some(true) {
-        return read_scanned(page, hints);
+        return read_network(page, hints, &boards());
     }
-    let drawn = detect_fen(page, hints, load_sets(), true);
+    let mut drawn = detect_fen(page, hints, load_sets(), true);
+    drawn.is_part = is_part(page, &drawn);
     let pieces = || drawn.squares.iter().filter(|square| square.piece.is_some());
     let alike = pieces().map(|square| square.fit).sum::<f64>() / pieces().count().max(1) as f64;
     if alike >= OURS && drawn.template_set.starts_with("vector") {
         return drawn;
     }
-    let scanned = read_scanned(page, hints);
+    let scanned = read_network(page, hints, &boards());
     if alike >= ALIKE && scanned.confidence < SURE { drawn } else { scanned }
 }
 
 /// Reads the diagram in a picture with the network. One without a board gives
 /// an empty result that says why.
 pub fn read_scanned(page: View, hints: Hints) -> FenDetection {
+    read_network(page, hints, &boards_of(page))
+}
+
+/// The boards on a page, the likeliest first.
+fn boards_of(page: View) -> Vec<Quad> {
     let mut boards = find_boards(page);
     if whole(page).is_some() {
         boards.retain(|quad| share_of(page, quad) > SQUARES_ONLY);
     }
+    boards
+}
+
+fn read_network(page: View, hints: Hints, boards: &[Quad]) -> FenDetection {
     // What is found in other ways is looked at when the first is in doubt.
-    let located = || locate_board(page).ok().map(|(board, _)| frame_of(&board).corners());
+    let located = || locate_board(page).ok().map(|(board, _)| board.corners());
     let places: [&dyn Fn() -> Option<Quad>; 3] =
         [&|| boards.first().copied(), &|| whole(page), &located];
     let mut best: Option<(Found, Reading, Turned)> = None;
@@ -217,18 +291,14 @@ pub fn read_scanned(page: View, hints: Hints) -> FenDetection {
     told(page, hints, &found, &reading, &way, boards.len())
 }
 
+/// Whether a picture shows much more than the board that was read in it.
+pub fn is_part(page: View, read: &FenDetection) -> bool {
+    read.corners().is_some_and(|quad| share_of(page, &quad) < MOST_OF_IT)
+}
+
 /// How much of the picture is the board.
 fn share_of(page: View, quad: &Quad) -> f64 {
     quad.area() / (page.height * page.width) as f64
-}
-
-fn frame_of(board: &BoardBox) -> Frame {
-    Frame {
-        left: board.left as f64,
-        top: board.top as f64,
-        width: board.width as f64,
-        height: board.height as f64,
-    }
 }
 
 /// The part of the page a board lies in, cut off at its edges.
@@ -252,7 +322,9 @@ fn told(
 ) -> FenDetection {
     let mut result = FenDetection::nothing(None);
     let board = box_of(page, &found.quad);
-    (result.board_box, result.upside_down) = (Some(board), way.is_turned);
+    (result.board_box, result.quad) = (Some(board), Some(found.quad));
+    result.upside_down = way.is_turned;
+    result.is_part = boards > 1 || share_of(page, &found.quad) < MOST_OF_IT;
     (result.template_set, result.sure_from) = (NAME.into(), SURE);
     // It is never certain: of the boards it is surest of, a few are wrong.
     result.confidence = reading.weakest.min(SUREST);
@@ -297,16 +369,11 @@ fn told(
     let is_given = result.orientation_source == Source::Given;
     let pawns = pawns_apart(&reading.settled.position)
         .map(|apart| if result.orientation.is_white() { apart } else { -apart });
-    let share = share_of(page, &found.quad);
     let doubts = [
         (!reading.settled.is_legal, "the position read from this diagram is not legal; check it"),
         (way.is_guess, "it is not certain that this picture is the right way up"),
         (!is_given && pawns.is_some_and(|apart| apart <= BACKWARDS), OTHER_WAY),
-        (boards > 1, "this picture shows more than one board, and only one of them was read"),
-        (
-            boards < 2 && share < MOST_OF_IT,
-            "the board is only a small part of this picture; to replace it would lose the rest",
-        ),
+        (boards > 1, ONE_OF_MANY),
     ];
     result.warnings.extend(doubts.into_iter().filter(|(is_so, _)| *is_so).map(|(_, it)| it.into()));
     result
@@ -387,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn what_a_drawing_would_lose_is_said() {
+    fn every_board_of_a_page_is_read_and_what_a_drawing_would_lose_is_said() {
         let board = page(700, 0.0);
         let mut pair = Grey::new(700, 1400, vec![245.0; 700 * 1400]);
         for (row, line) in board.view().rows().enumerate() {
@@ -395,12 +462,36 @@ mod tests {
         }
         let read = read_scanned(pair.view(), Hints::default());
         assert_eq!(read.placement, MIDDLE);
-        assert!(read.warnings.iter().any(|it| it.contains("small part")), "{:?}", read.warnings);
+        assert!(read.is_part && read.warnings.is_empty(), "{:?}", read.warnings);
+        assert_eq!(read_each(pair.view(), Hints::default()).len(), 1);
+        assert!(!read_each(board.view(), Hints::default())[0].is_part);
         for (row, line) in board.view().rows().enumerate() {
             pair.data[row * 1400 + 700..][..700].copy_from_slice(line);
         }
         let read = read_scanned(pair.view(), Hints::default());
         assert!(read.warnings.iter().any(|it| it.contains("more than one")), "{:?}", read.warnings);
+
+        // Three in two rows, of which one is crooked and one drawn by this
+        // program.
+        const OTHER: &str = "8/2k5/3p4/p2P1p2/P2P1P2/8/4K3/8";
+        let other = Grey::from_bytes(700, 700, &sample::page(OTHER, 700, -3.0));
+        let drawn = crate::vision::detect::tests::drawn(MIDDLE);
+        let mut page = Grey::new(1400, 1400, vec![245.0; 1400 * 1400]);
+        for (part, top, left) in [(&other, 20, 700), (&board, 0, 0), (&drawn, 760, 60)] {
+            for (row, line) in part.view().rows().enumerate().take(1400 - top) {
+                page.data[(top + row) * 1400 + left..][..line.len()].copy_from_slice(line);
+            }
+        }
+        let read = read_each(page.view(), Hints::default());
+        let placements: Vec<&str> = read.iter().map(|read| read.placement.as_str()).collect();
+        assert_eq!(placements, [MIDDLE, OTHER, MIDDLE]);
+        assert!(read.iter().all(|read| read.is_part));
+        assert!(read[..2].iter().all(|read| read.warnings.is_empty()));
+        assert!(read[2].template_set.starts_with("vector"));
+        let corner = read[1].corners().unwrap().0[0];
+        let place = read[1].board_box.unwrap();
+        assert!(corner.x > 760.0 && corner.y > 100.0, "{corner:?}");
+        assert!(place.left > 760 && place.top > 80, "{place:?}");
     }
 
     #[test]

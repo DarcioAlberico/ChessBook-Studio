@@ -1,21 +1,23 @@
 //! Every picture of the book read, worst first, for the ones the user has
 //! compared with what was read to give way to drawings. None does by itself:
-//! also a reading without a doubtful square may be wrong.
+//! also a reading without a doubtful square may be wrong. A page with several
+//! boards has each of them read, and keeps all that is beside them.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use eframe::egui::{Button, Context, Key, Modifiers, ProgressBar, Ui};
-use sigil_chess::board::Color;
-use sigil_chess::vision::batch::{Entry, read_picture};
+use sigil_chess::vision::batch::Entry;
 use sigil_chess::vision::decode::decode;
 use sigil_chess::vision::detect::{FenDetection, Hints};
 use sigil_chess::vision::orient::Source;
-use sigil_chess::vision::trained::read_by_both;
+use sigil_chess::vision::trained::read_each;
 use studio_book::{Book, Kind, path};
 
 use super::core::{Job, News};
-use super::read::{Reader, Replaced, Replacing, draw};
+use super::read::{New, Reader, Replaced, Replacing, draw};
+use super::restore::Place;
 use crate::dialogs::{Dialog, Opened};
 use crate::lang::Words;
 use crate::table::{self, Column};
@@ -23,21 +25,24 @@ use crate::{Question, Studio};
 
 const COLUMNS: [Column; 4] = [("Image", 2.0), ("Confidence", 1.0), ("Notes", 5.0), ("Size", 1.0)];
 
+/// A picture and which of its boards.
+type BoardKey = (String, usize);
+
 struct Row {
-    path: String,
+    key: BoardKey,
     bytes: i64,
     rank: f64,
     found: FenDetection,
-    /// The position the user found right and who is at the bottom of the
-    /// picture.
-    approved: Option<(String, Color)>,
+    /// What the user found right.
+    approved: Option<Place>,
     needs_review: bool,
     is_ticked: bool,
     texts: [String; 4],
 }
 
 impl Row {
-    fn new(words: &Words, entry: &Entry) -> Row {
+    /// One of so many boards of a picture.
+    fn new(words: &Words, entry: &Entry, index: usize, count: usize) -> Row {
         let found = &entry.detection;
         let mut notes = Vec::new();
         let uncertain = found.uncertain_squares().len();
@@ -57,9 +62,15 @@ impl Row {
             words.get("not read").to_string()
         };
         let size = words.with("%1 KB", &format!("{:.1}", entry.bytes as f64 / 1024.0));
-        let name = path::name(&entry.bookpath).to_string();
+        if found.is_part {
+            notes.push(words.get("the rest of the image stays").to_string());
+        }
+        let mut name = path::name(&entry.bookpath).to_string();
+        if count > 1 {
+            name += &format!(" ({}/{count})", index + 1);
+        }
         Row {
-            path: entry.bookpath.clone(),
+            key: (entry.bookpath.clone(), index),
             bytes: entry.bytes,
             rank: entry.review_rank(),
             found: found.clone(),
@@ -70,8 +81,8 @@ impl Row {
         }
     }
 
-    fn approve(&mut self, words: &Words, fen: String, side: Color, found: FenDetection) {
-        (self.approved, self.found) = (Some((fen, side)), found);
+    fn approve(&mut self, words: &Words, place: Place, found: FenDetection) {
+        (self.approved, self.found) = (Some(place), found);
         (self.needs_review, self.is_ticked) = (false, true);
         self.texts[1] = words.get("checked").to_string();
         self.texts[2] = words.get("reviewed").to_string();
@@ -84,32 +95,31 @@ impl Row {
 }
 
 enum Told {
-    Read(Box<Entry>),
-    Replaced(Box<Replaced>),
+    /// The boards of one picture, or the one entry that says there is none.
+    Read(Vec<Entry>),
+    Replaced(Box<Result<Replaced, String>>),
 }
 
 pub struct ReadAll {
-    count: usize,
+    /// The pictures there are, and how many of them were read and had a board.
+    pictures: Vec<String>,
+    read: usize,
+    recognised: usize,
     rows: Vec<Row>,
     job: Option<Job<Told>>,
     is_replacing: bool,
     chosen: Option<usize>,
-    /// The picture that is looked at closely.
-    review: Option<(String, Reader)>,
+    /// The board that is looked at closely.
+    review: Option<(BoardKey, Reader)>,
     begins: bool,
     /// The one to look at next.
-    opens: Option<String>,
-}
-
-fn pictures(book: &Book) -> Vec<(String, Vec<u8>)> {
-    let paths = book.paths().filter(|path| book.kind(path) == Kind::Image);
-    paths.filter_map(|path| Some((path.to_string(), book.bytes(path)?.to_vec()))).collect()
+    opens: Option<BoardKey>,
 }
 
 /// Reads them several at a time, and says each as it has it.
 fn read_all(
     pictures: &[(String, Vec<u8>)],
-    tell: impl Fn(Entry) + Sync,
+    tell: impl Fn(Vec<Entry>) + Sync,
     stop: impl Fn() -> bool + Sync,
 ) {
     let next = AtomicUsize::new(0);
@@ -118,8 +128,15 @@ fn read_all(
             let Some((path, data)) = pictures.get(next.fetch_add(1, Ordering::Relaxed)) else {
                 break;
             };
-            let found = read_picture(decode(data, path), Hints::default(), read_by_both);
-            tell(Entry::new(path, data.len() as i64, found));
+            let found = match decode(data, path) {
+                Ok(grey) => read_each(grey.view(), Hints::default()),
+                Err(error) => {
+                    let why = format!("the image could not be read: {error}");
+                    vec![FenDetection::nothing(Some(why))]
+                }
+            };
+            let entry = |found| Entry::new(path, data.len() as i64, found);
+            tell(found.into_iter().map(entry).collect());
         }
     };
     // One is left for the window.
@@ -132,18 +149,45 @@ fn read_all(
 }
 
 impl ReadAll {
+    /// Of these pictures, which are read at once when `begins`.
+    pub fn of(pictures: Vec<String>, begins: bool) -> ReadAll {
+        ReadAll {
+            pictures,
+            read: 0,
+            recognised: 0,
+            rows: Vec::new(),
+            job: None,
+            is_replacing: false,
+            chosen: None,
+            review: None,
+            begins,
+            opens: None,
+        }
+    }
+
+    /// Takes in the boards of one more picture.
+    fn take(&mut self, words: &Words, entries: &[Entry]) {
+        self.read += 1;
+        self.recognised += usize::from(entries.iter().any(|entry| entry.detection.ok()));
+        for (index, entry) in entries.iter().enumerate() {
+            self.insert(Row::new(words, entry, index, entries.len()));
+        }
+    }
+
     fn is_reading(&self) -> bool {
         self.job.is_some() && !self.is_replacing
     }
 
     fn summary(&self, words: &Words) -> String {
-        let read = self.rows.iter().filter(|row| row.found.ok()).count();
         let flagged = self.rows.iter().filter(|row| row.needs_review).count();
         let ticked = self.rows.iter().filter(|row| row.is_ticked);
-        let bytes: i64 = ticked.clone().map(|row| row.bytes).sum();
+        // One that keeps the rest of what it shows frees nothing.
+        let whole = ticked.clone().filter(|row| !row.found.is_part);
+        let bytes: i64 = whole.map(|row| row.bytes).sum();
         let said = "%1 of %2 images read, %3 with something doubtful. %4 approved for \
                     replacement, freeing about %5 KB.";
-        let said = words.with(said, &read.to_string()).replace("%2", &self.count.to_string());
+        let said = words.with(said, &self.recognised.to_string());
+        let said = said.replace("%2", &self.pictures.len().to_string());
         said.replace("%3", &flagged.to_string())
             .replace("%4", &ticked.count().to_string())
             .replace("%5", &format!("{:.0}", bytes as f64 / 1024.0))
@@ -152,7 +196,7 @@ impl ReadAll {
     /// Puts a row where the worst come first, also while they are being read.
     fn insert(&mut self, row: Row) {
         let is_before = |other: &Row| {
-            other.rank.total_cmp(&row.rank).then_with(|| other.path.cmp(&row.path)).is_le()
+            other.rank.total_cmp(&row.rank).then_with(|| other.key.cmp(&row.key)).is_le()
         };
         let place = self.rows.partition_point(is_before);
         self.rows.insert(place, row);
@@ -164,13 +208,13 @@ impl ReadAll {
     }
 
     /// The first after this row that waits for the user.
-    fn next(&self, from: usize) -> Option<String> {
-        self.rows.iter().skip(from).find(|row| row.waits()).map(|row| row.path.clone())
+    fn next(&self, from: usize) -> Option<BoardKey> {
+        self.rows.iter().skip(from).find(|row| row.waits()).map(|row| row.key.clone())
     }
 
     fn review(&mut self, ui: &mut Ui, words: &Words) {
-        let Some((path, reader)) = &mut self.review else { return };
-        ui.weak(path.as_str());
+        let Some((key, reader)) = &mut self.review else { return };
+        ui.weak(key.0.as_str());
         reader.show(ui, words);
         let (mut is_over, mut is_right, mut is_skipped) = (false, false, false);
         ui.horizontal(|ui| {
@@ -189,11 +233,12 @@ impl ReadAll {
         if !(is_right || is_skipped || is_over) {
             return;
         }
-        let Some((path, reader)) = self.review.take() else { return };
-        let Some(index) = self.rows.iter().position(|row| row.path == path) else { return };
+        let Some((key, reader)) = self.review.take() else { return };
+        let Some(index) = self.rows.iter().position(|row| row.key == key) else { return };
         self.chosen = Some(index);
-        if is_right && let (Some(fen), Some(found)) = (reader.fen(), reader.found()) {
-            self.rows[index].approve(words, fen, reader.side(), found.clone());
+        if is_right && let (Some(place), Some(found)) = (reader.place(), reader.found()) {
+            let found = FenDetection { is_part: reader.is_part(), ..found.clone() };
+            self.rows[index].approve(words, place, found);
         }
         if !is_over {
             self.opens = self.next(index + 1);
@@ -234,12 +279,13 @@ impl Dialog for ReadAll {
                 if ui.button(words.get("Stop")).clicked() {
                     self.job = None;
                 }
-                let done = self.rows.len() as f32 / self.count.max(1) as f32;
-                let text = format!("{} / {}", self.rows.len(), self.count);
+                let (read, count) = (self.read, self.pictures.len());
+                let done = read as f32 / count.max(1) as f32;
+                let text = format!("{read} / {count}");
                 ui.add(ProgressBar::new(done).text(text));
             } else if self.is_replacing {
                 ui.spinner();
-            } else if self.rows.len() < self.count {
+            } else if self.read < self.pictures.len() {
                 self.begins |= ui.button(words.get("Read Diagrams")).clicked();
             }
         });
@@ -256,11 +302,11 @@ impl Dialog for ReadAll {
                 *chosen = Some(index);
             }
             if response.double_clicked() {
-                *opens = Some(row.path.clone());
+                *opens = Some(row.key.clone());
             }
         });
         ui.horizontal(|ui| {
-            let chosen = self.chosen.map(|index| self.rows[index].path.clone());
+            let chosen = self.chosen.map(|index| self.rows[index].key.clone());
             let next = chosen.or_else(|| self.next(0));
             let button = Button::new(words.get("Review..."));
             if ui.add_enabled(next.is_some(), button).clicked() {
@@ -271,21 +317,23 @@ impl Dialog for ReadAll {
     }
 
     fn follow_up(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
-        if let Some(path) = self.opens.take().filter(|_| !self.is_replacing)
-            && let Some(row) = self.rows.iter().find(|row| row.path == path)
+        if let Some(key) = self.opens.take().filter(|_| !self.is_replacing)
+            && let Some(row) = self.rows.iter().find(|row| row.key == key)
         {
-            let data = studio.book().and_then(|book| Some(book.bytes(&path)?.to_vec()));
-            let reader = Reader::new(data.unwrap_or_default(), &path);
-            let fen = row.approved.as_ref().map(|(fen, _)| fen.clone());
-            self.review = Some((path, reader.knowing(row.found.clone(), fen)));
+            let data = studio.book().and_then(|book| Some(book.bytes(&key.0)?.to_vec()));
+            let reader = Reader::new(data.unwrap_or_default(), &key.0);
+            let fen = row.approved.as_ref().map(|place| place.fen.clone());
+            self.review = Some((key, reader.knowing(row.found.clone(), fen)));
         }
         if std::mem::take(&mut self.begins)
             && let Some(book) = studio.book()
         {
-            let mut left = pictures(book);
-            left.retain(|(path, _)| !self.rows.iter().any(|row| row.path == *path));
+            let is_left = |path: &&String| !self.rows.iter().any(|row| row.key.0 == **path);
+            let left = self.pictures.iter().filter(is_left);
+            let left = left.filter_map(|path| Some((path.clone(), book.bytes(path)?.to_vec())));
+            let left: Vec<_> = left.collect();
             self.job = Some(Job::start(ctx, move |teller| {
-                let tell = |entry| teller.tell(Told::Read(Box::new(entry)));
+                let tell = |entries| teller.tell(Told::Read(entries));
                 read_all(&left, tell, || teller.is_stopped());
             }));
         }
@@ -293,10 +341,10 @@ impl Dialog for ReadAll {
             match job.news() {
                 News::Waiting => break,
                 News::Done => self.job = None,
-                News::Some(Told::Read(entry)) => self.insert(Row::new(&studio.words, &entry)),
+                News::Some(Told::Read(entries)) => self.take(&studio.words, &entries),
                 News::Some(Told::Replaced(done)) => {
                     (self.job, self.is_replacing) = (None, false);
-                    return self.finish(studio, ctx, *done);
+                    return self.finish(studio, ctx, (*done)?);
                 }
             }
         }
@@ -310,16 +358,31 @@ impl Dialog for ReadAll {
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
         let Some(book) = studio.book() else { return Ok(()) };
         let options = studio.chess.diagram.clone();
-        let mut ticked: Vec<(String, String, Color)> = Vec::new();
+        // In the order of the list, and those of one picture together.
+        let mut ticked: Vec<(&String, Vec<&Row>)> = Vec::new();
+        let mut places: BTreeMap<&String, usize> = BTreeMap::new();
         for row in self.rows.iter().filter(|row| row.is_ticked) {
-            if let Some((fen, side)) = &row.approved {
-                ticked.push((row.path.clone(), fen.clone(), *side));
+            let place = *places.entry(&row.key.0).or_insert(ticked.len());
+            if place == ticked.len() {
+                ticked.push((&row.key.0, Vec::new()));
+            }
+            ticked[place].1.push(row);
+        }
+        let mut new = Vec::new();
+        for (path, rows) in ticked {
+            let keeps_rest = rows.iter().any(|row| row.found.is_part);
+            let boards: Vec<Place> = rows.iter().filter_map(|row| row.approved.clone()).collect();
+            match &boards[..] {
+                [] => {}
+                // Drawn here, for where a drawing goes depends on the book.
+                [board] if !keeps_rest => {
+                    let drawn = draw(&options, &board.fen, board.bottom)?;
+                    new.push((path.clone(), New::Diagram(drawn)));
+                }
+                _ => new.push((path.clone(), New::Restored(boards))),
             }
         }
-        // Drawn here, for where a drawing goes depends on the book.
-        let drawn =
-            ticked.into_iter().map(|(path, fen, side)| Ok((path, draw(&options, &fen, side)?)));
-        let replacing = Replacing::of(book, drawn.collect::<Result<_, String>>()?);
+        let replacing = Replacing::of(book, &options, new);
         self.is_replacing = true;
         self.job = Some(Job::start(ctx, move |teller| {
             teller.tell(Told::Replaced(Box::new(replacing.run())));
@@ -330,15 +393,15 @@ impl Dialog for ReadAll {
 
 impl ReadAll {
     fn finish(&mut self, studio: &mut Studio, ctx: &Context, done: Replaced) -> Result<(), String> {
-        let (pictures, files) = (done.pictures, done.files);
-        if pictures == 0 {
+        let (diagrams, files) = (done.diagrams, done.files);
+        if diagrams == 0 {
             studio.say("No diagrams were replaced.");
             return Ok(());
         }
         studio.take_replaced(ctx, done)?;
         let said = "%1 diagram(s) replaced across %2 file(s).\n\nThe original images are still in \
                     the book. Undo in a file puts its images back, one at a time.";
-        let said = studio.words.with(said, &pictures.to_string());
+        let said = studio.words.with(said, &diagrams.to_string());
         studio.question = Some(Question::Notice(said.replace("%2", &files.to_string())));
         Ok(())
     }
@@ -347,21 +410,13 @@ impl ReadAll {
 impl Studio {
     pub(crate) fn read_all(&mut self) {
         let Some(book) = self.book() else { return };
-        let count = book.paths().filter(|path| book.kind(path) == Kind::Image).count();
-        if count == 0 {
+        let pictures = book.paths().filter(|path| book.kind(path) == Kind::Image);
+        let pictures: Vec<String> = pictures.map(str::to_string).collect();
+        if pictures.is_empty() {
             let said = self.words.get("This book has no raster images to read.");
             self.question = Some(Question::Notice(said.to_string()));
             return;
         }
-        self.dialog = Some(Opened::new(ReadAll {
-            count,
-            rows: Vec::new(),
-            job: None,
-            is_replacing: false,
-            chosen: None,
-            review: None,
-            begins: false,
-            opens: None,
-        }));
+        self.dialog = Some(Opened::new(ReadAll::of(pictures, false)));
     }
 }

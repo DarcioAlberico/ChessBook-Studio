@@ -16,6 +16,7 @@ mod translation;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use chessbook_studio::{Studio, lang::Words};
 use eframe::egui::{
@@ -43,7 +44,10 @@ impl Sample {
     }
 
     fn with(name: &str, a: &str, b: &str) -> Sample {
-        let path = std::env::temp_dir().join(format!("studio-{}-{name}.epub", std::process::id()));
+        // Two tests may use one name at the same time.
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let (process, number) = (std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+        let path = std::env::temp_dir().join(format!("studio-{process}-{number}-{name}.epub"));
         let files = [
             ("mimetype", "application/epub+zip"),
             ("livro.opf", OPF),

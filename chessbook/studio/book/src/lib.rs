@@ -62,6 +62,7 @@ pub use index::{Word, mark as mark_for_index};
 pub use kind::{Kind, media_type};
 pub use layout::{Layout, PARTS, Role as LayoutRole};
 pub use lexicon::{Lexicon, Packed, packed_lexicons};
+pub use links::relinked;
 pub use made::{Page, Titles};
 pub use mend::{KEPT, Mending, kept_letter, mend, prettify};
 pub use package::{Item, Package};

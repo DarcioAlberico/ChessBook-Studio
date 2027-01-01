@@ -80,6 +80,10 @@
 - Em *Ler todos os diagramas do livro*, nenhuma imagem é mais marcada para troca sozinha. Você
   confere cada uma ao lado do que foi lido, aprova e passa à próxima. Cada troca pode ser
   desfeita em separado, com *Desfazer* no capítulo.
+- Ler todos os tabuleiros de uma página digitalizada, e não só um. Cada um aparece na lista e
+  é conferido de perto. Os aprovados são redesenhados dentro da própria imagem, no lugar e na
+  inclinação em que estavam: o texto e o resto da página ficam. Uma imagem com poucos pixels é
+  ampliada, para as peças saírem nítidas.
 - Girar a posição lida não apaga mais o que você corrigiu nela.
 - As fontes de xadrez voltam a funcionar no programa. *Gerenciar Fontes de Xadrez* e a escolha
   da fonte no estilo do livro vinham vazios, e um livro com diagramas em fonte não era feito,

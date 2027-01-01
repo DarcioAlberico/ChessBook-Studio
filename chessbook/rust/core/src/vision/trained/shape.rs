@@ -113,6 +113,10 @@ impl Quad {
         Quad(self.0.map(|corner| Point { x: corner.x * scale, y: corner.y * scale }))
     }
 
+    pub fn shifted(&self, right: f64, down: f64) -> Quad {
+        Quad(self.0.map(|corner| Point { x: corner.x + right, y: corner.y + down }))
+    }
+
     /// Where the points of a square come to lie in it.
     pub fn spread(&self) -> Spread {
         let [a, b, c, d] = self.0;
@@ -146,6 +150,22 @@ impl Spread {
         let depth = self.depth[0] * across + self.depth[1] * down + 1.0;
         let along = |line: &[f64; 3]| (line[0] * across + line[1] * down + line[2]) / depth;
         Point { x: along(&self.x), y: along(&self.y) }
+    }
+
+    /// Which point of the square comes to lie here. None does when the corners
+    /// are all on one line.
+    pub fn back(&self, place: Point) -> Option<Point> {
+        let ([a, b, c], [d, e, f], [g, h]) = (self.x, self.y, self.depth);
+        // How far across and down it is solves two equations.
+        let (one, two) = (
+            Point { x: a - g * place.x, y: d - g * place.y },
+            Point { x: b - h * place.x, y: e - h * place.y },
+        );
+        let wanted = Point { x: place.x - c, y: place.y - f };
+        let whole = one.cross(two);
+        let share = |part: f64| part / whole;
+        (whole.abs() > 1e-9)
+            .then(|| Point { x: share(wanted.cross(two)), y: share(one.cross(wanted)) })
     }
 }
 
@@ -429,6 +449,13 @@ mod tests {
     fn a_square_is_spread_over_any_four_corners() {
         let quad = Quad([point(10.0, 5.0), point(90.0, 15.0), point(80.0, 70.0), point(0.0, 60.0)]);
         let spread = quad.spread();
+        // And what was spread is found again, also outside of it.
+        for (across, down) in [(0.0, 0.0), (0.25, 0.75), (1.0, 1.0), (1.1, -0.1)] {
+            let back = spread.back(spread.at(across, down)).unwrap();
+            assert!(back.distance(point(across, down)) < 1e-9, "{back:?}");
+        }
+        let line = Quad([0.0, 1.0, 2.0, 3.0].map(|at| point(at, at)));
+        assert_eq!(line.spread().back(point(1.0, 1.0)), None);
         for (place, (across, down)) in
             [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].into_iter().enumerate()
         {

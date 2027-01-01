@@ -582,6 +582,99 @@ fn a_scanned_book_is_read_by_the_network_and_put_back_by_undo() {
 }
 
 #[test]
+fn a_position_set_up_by_hand_takes_the_place_of_what_could_not_be_read() {
+    let sample = book_with_pictures("a-mao");
+    let mut window = window(Some(&sample.0));
+    window.get_by_label_contains("Images").click();
+    settle(&mut window);
+    window.get_by_label("branco.png").click();
+    settle(&mut window);
+    chess(&mut window, "Read Diagram from Image...");
+    wait(&mut window, "the reading", |window| has(window, "No board was found in this image"));
+    assert!(is_disabled(&window, "Insert Diagram"));
+    window.get_all_by_label("Position as FEN").last().unwrap().focus();
+    window.run();
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    window.event(Event::Text(format!("{} w - - 0 1", SCANNED[1])));
+    window.run();
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    tap(&mut window, "Insert Diagram");
+    let text = text(&window, "b.xhtml");
+    assert!(text.contains(SCANNED[1]) && !text.contains("branco.png"), "{text}");
+}
+
+/// A scanned page with two diagrams side by side and something below them.
+fn page_of_two() -> Vec<u8> {
+    let (width, height) = (1000, 700);
+    let mut page = image::GrayImage::from_pixel(width, height, image::Luma([245]));
+    for (left, placement) in [(0, SCANNED[0]), (500, SCANNED[1])] {
+        let board = image::GrayImage::from_raw(500, 500, sample::page(placement, 500, 0.0));
+        image::imageops::replace(&mut page, &board.unwrap(), left, 0);
+    }
+    for x in 100..900 {
+        page.put_pixel(x, 620, image::Luma([10]));
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    page.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    png.into_inner()
+}
+
+#[test]
+fn the_boards_of_a_page_are_drawn_anew_and_the_rest_of_it_stays() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" \
+               xmlns:xlink=\"http://www.w3.org/1999/xlink\"><image xlink:href=\"pagina.png\"/></svg>";
+    let body = format!("<html><body><p><img src=\"pagina.png\" alt=\"x\"/></p>{svg}</body></html>");
+    let sample = Sample::with("pagina", &body, "<html><body/></html>");
+    let mut book = Book::open(&sample.0).unwrap();
+    book.add_built(vec![("pagina.png".to_string(), page_of_two())]).unwrap();
+    book.save(&sample.0).unwrap();
+
+    let mut window = window(Some(&sample.0));
+    window.get_by_label_contains("Images").click();
+    settle(&mut window);
+    window.get_by_label("pagina.png").click();
+    settle(&mut window);
+    chess(&mut window, "Read Diagram from Image...");
+    wait(&mut window, "the reading", |window| has(window, "Read by the trained network"));
+    assert!(has(&window, "only one of them was read"));
+    assert!(has(&window, "Draw only the board anew and keep the rest of the image"));
+    tap(&mut window, "Read Every Board of This Image");
+    wait(&mut window, "the readings", |window| has(window, "1 of 1 images read"));
+    wait(&mut window, "the end", |window| window.query_by_label("Stop").is_none());
+    assert!(has(&window, "pagina.png (1/2)") && has(&window, "pagina.png (2/2)"));
+    assert!(has(&window, "the rest of the image stays"));
+    tap(&mut window, "Review...");
+    for _ in 0..2 {
+        wait(&mut window, "a board", |window| has(window, "Read by the trained network"));
+        assert!(has(&window, "Show the whole image"), "the board is shown from near");
+        tap(&mut window, "The position is right");
+    }
+    assert!(has(&window, " 2 approved for replacement, freeing about 0 KB"));
+    let before = text(&window, "a.xhtml");
+    tap(&mut window, REPLACE);
+    wait(&mut window, "the end", |window| has(window, "2 diagram(s) replaced across 1 file(s)."));
+    tap(&mut window, "Close");
+
+    let after = text(&window, "a.xhtml");
+    assert_eq!(after, before.replace("pagina.png", "pagina_restored.png"));
+    let new = window.state().book().unwrap().bytes("pagina_restored.png").unwrap();
+    let picture = image::load_from_memory(&new).unwrap().into_luma8();
+    let scale = picture.width() / 1000;
+    assert_eq!(picture.dimensions(), (1000 * scale, 700 * scale));
+    assert!(picture.get_pixel(500 * scale, 620 * scale + scale / 2).0[0] < 60, "the line stays");
+    let grey = sigil_chess::vision::decode::decode(&new, "a.png").unwrap();
+    let read = sigil_chess::vision::trained::read_each(grey.view(), Default::default());
+    let placements: Vec<&str> = read.iter().map(|read| read.placement.as_str()).collect();
+    assert_eq!(placements, SCANNED[..2]);
+
+    click(&mut window, "a.xhtml");
+    window.get_by_role(Role::MultilineTextInput).focus();
+    window.run();
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(text(&window, "a.xhtml"), before);
+}
+
+#[test]
 fn a_position_is_turned_around_with_what_was_corrected_in_it() {
     let sample = scanned("girar");
     let mut window = window(Some(&sample.0));

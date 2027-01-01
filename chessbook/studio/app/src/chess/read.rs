@@ -18,13 +18,16 @@ use sigil_chess::vision::bridge::read_region;
 use sigil_chess::vision::decode::decode;
 use sigil_chess::vision::detect::{FenDetection, Hints};
 use sigil_chess::vision::orient::Source;
+use sigil_chess::vision::trained::shape::Frame;
 use sigil_chess::vision::trained::{self, read_by_both};
-use studio_book::{Book, Kind, path};
+use studio_book::{Book, Kind, path, relinked};
 
 use super::board::{BoardView, Mode};
 use super::core::{Job, News};
 use super::diagram::{drawing_for, turn};
 use super::pane::fen_field;
+use super::read_all::ReadAll;
+use super::restore::{Place, name_for, restored};
 use super::settings::{check, choose};
 use crate::dialogs::{Dialog, Opened};
 use crate::lang::Words;
@@ -36,6 +39,10 @@ const GRIP: f32 = 7.0;
 
 /// The least there is to read, in pixels of the picture.
 const LEAST: f32 = 24.0;
+
+/// How much of the picture is shown around a board that is a small part of it,
+/// as a share of its side.
+const AROUND: f32 = 0.3;
 
 const SIDES: [(&str, &str); 3] = [
     ("auto", "Detect automatically"),
@@ -65,6 +72,10 @@ pub struct Reader {
     job: Option<Job<Told>>,
     /// What is read, in pixels of the picture.
     region: Rect,
+    /// What of the picture is shown, and whether that is all of it also when
+    /// the board is a small part.
+    view: Rect,
+    shows_all: bool,
     grab: Option<Grab>,
     side: String,
     /// Whether the picture is upside down, once the user says so or not.
@@ -97,6 +108,8 @@ impl Reader {
             picture: None,
             job: None,
             region: Rect::ZERO,
+            view: Rect::ZERO,
+            shows_all: false,
             grab: None,
             side: SIDES[0].0.into(),
             upside_down: None,
@@ -136,6 +149,25 @@ impl Reader {
     /// Who is at the bottom of the picture.
     pub fn side(&self) -> Color {
         self.found.as_ref().map_or(Color::White, |found| found.orientation)
+    }
+
+    /// Where the board is in the picture, and what is on it. Where none was
+    /// found it is what the user drew a rectangle around.
+    pub fn place(&self) -> Option<Place> {
+        let (found, fen) = (self.found.as_ref()?, self.fen()?);
+        let number = |side: f32| f64::from(side);
+        let (left, top) = (number(self.region.left()), number(self.region.top()));
+        let (width, height) = (number(self.region.width()), number(self.region.height()));
+        let drawn = Frame { left, top, width, height }.corners();
+        let (quad, bottom) = (found.corners().unwrap_or(drawn), self.side());
+        Some(Place { quad, fen, bottom, upside_down: found.upside_down })
+    }
+
+    /// Whether the picture shows much more than the board.
+    pub fn is_part(&self) -> bool {
+        let (Some(found), Some(grey)) = (&self.found, &self.grey) else { return false };
+        let is_known = found.corners().is_some();
+        found.is_part || (!is_known && self.region.area() < whole(grey).area() / 2.0)
     }
 
     fn put(&mut self, fen: &str) -> bool {
@@ -193,7 +225,7 @@ impl Reader {
             Some(News::Some(Told::Picture(pixels, grey))) => {
                 let texture = ctx.load_texture("read", pixels, TextureOptions::LINEAR);
                 self.picture = Some(texture);
-                self.region = whole(&grey);
+                (self.region, self.view) = (whole(&grey), whole(&grey));
                 self.grey = Some(grey);
                 if let Some((found, fen)) = self.known.take() {
                     (self.job, self.upside_down) = (None, Some(found.upside_down));
@@ -245,9 +277,23 @@ impl Reader {
             self.board.load(EMPTY_BOARD_FEN);
             (self.has_position, self.rights) = (false, [false; 4]);
         }
+        self.look();
         let uncertain = found.uncertain_squares();
         self.board.doubtful = uncertain.iter().filter_map(|it| parse_square(it)).collect();
         self.found = Some(found);
+    }
+
+    /// Brings the board near, when it is a small part of the picture: on a whole
+    /// page its pieces could not be told apart.
+    fn look(&mut self) {
+        let Some(grey) = &self.grey else { return };
+        let whole = whole(grey);
+        let is_small = is_small(self.region, whole);
+        self.view = if is_small && !self.shows_all {
+            self.region.expand2(self.region.size() * AROUND).intersect(whole)
+        } else {
+            whole
+        };
     }
 
     pub fn show(&mut self, ui: &mut Ui, words: &Words) {
@@ -276,10 +322,12 @@ impl Reader {
             }
             return;
         };
-        let size = whole(grey).size();
-        let scale = (ui.available_width() / size.x).min(side / size.y);
-        let (rect, response) = ui.allocate_exact_size(size * scale, Sense::drag());
-        Image::new((texture.id(), rect.size())).paint_at(ui, rect);
+        let (size, view) = (whole(grey).size(), self.view);
+        let scale = (ui.available_width() / view.width()).min(side / view.height());
+        let (rect, response) = ui.allocate_exact_size(view.size() * scale, Sense::drag());
+        let share = |place: Pos2| pos2(place.x / size.x, place.y / size.y);
+        let shown = Rect::from_min_max(share(view.min), share(view.max));
+        Image::new((texture.id(), rect.size())).uv(shown).paint_at(ui, rect);
         let hint = "Draw a rectangle around the board to read it.";
         let response = response.on_hover_text(words.get(hint));
         response.widget_info(|| {
@@ -289,9 +337,11 @@ impl Reader {
                 words.get("The picture"),
             )
         });
-        self.wants_reading |= self.drag(&response, rect.min, scale, size);
+        // Where the picture begins, which may be outside of what is shown.
+        let corner = rect.min - view.min.to_vec2() * scale;
+        self.wants_reading |= self.drag(&response, corner, scale, size);
         let marked = Rect::from_min_size(
-            rect.min + self.region.min.to_vec2() * scale,
+            corner + self.region.min.to_vec2() * scale,
             self.region.size() * scale,
         );
         let stroke = Stroke::new(2.0, ui.visuals().selection.stroke.color);
@@ -308,6 +358,12 @@ impl Reader {
                 None => self.wants_reading = true,
             }
         });
+        let is_small = self.grey.as_ref().is_some_and(|grey| is_small(self.region, whole(grey)));
+        if (is_small || self.shows_all)
+            && check(ui, words, true, &mut self.shows_all, "Show the whole image").changed()
+        {
+            self.look();
+        }
         if let Some(found) = &self.found {
             let mut is_over = self.upside_down.unwrap_or(found.upside_down);
             let name = "The picture is upside down";
@@ -365,6 +421,12 @@ impl Reader {
 
 fn whole(grey: &Grey) -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(grey.width as f32, grey.height as f32))
+}
+
+/// Whether a rectangle is so small a part of the picture that it is better seen
+/// from near.
+fn is_small(region: Rect, whole: Rect) -> bool {
+    region.area() < whole.area() / 4.0
 }
 
 /// The picture to show, in its colours when they can be had.
@@ -494,6 +556,38 @@ pub struct ReadDiagram {
     /// Where the picture is in the book.
     path: Option<String>,
     is_replacing: bool,
+    /// Whether only the board is drawn anew, when the picture shows more.
+    keeps_rest: bool,
+    wants_all: bool,
+}
+
+impl ReadDiagram {
+    /// Puts what was read in the place of the picture. Says in how many
+    /// chapters it did.
+    fn replace(&self, studio: &mut Studio, ctx: &Context, path: &str) -> Result<usize, String> {
+        let (Some(book), Some(place)) = (studio.book(), self.reader.place()) else {
+            return Ok(0);
+        };
+        let is_restoring = self.keeps_rest && self.reader.is_part();
+        let new = if is_restoring {
+            New::Restored(vec![place])
+        } else {
+            New::Diagram(studio.drawn(&place.fen, place.bottom)?)
+        };
+        let options = &studio.chess.diagram;
+        let done = Replacing::of(book, options, vec![(path.to_string(), new)]).run()?;
+        let files = done.files;
+        if files > 0 {
+            studio.take_replaced(ctx, done)?;
+            let said = if is_restoring {
+                "Board drawn anew in the image, in %1 file(s)."
+            } else {
+                "Image replaced by the diagram in %1 file(s)."
+            };
+            studio.status = studio.words.with(said, &files.to_string());
+        }
+        Ok(files)
+    }
 }
 
 impl Dialog for ReadDiagram {
@@ -520,25 +614,35 @@ impl Dialog for ReadDiagram {
                         sharp at any size.";
             let name = "Replace the image with a vector diagram";
             check(ui, words, true, &mut self.is_replacing, name).on_hover_text(words.get(hint));
+            if self.reader.is_part() {
+                let name = "Draw only the board anew and keep the rest of the image";
+                check(ui, words, self.is_replacing, &mut self.keeps_rest, name);
+            }
+            let is_one_of_many = |found: &FenDetection| {
+                found.warnings.iter().any(|warning| warning == trained::ONE_OF_MANY)
+            };
+            if self.reader.found().is_some_and(is_one_of_many) {
+                self.wants_all = ui.button(words.get("Read Every Board of This Image")).clicked();
+            }
         }
+    }
+
+    fn follow_up(&mut self, studio: &mut Studio, _: &Context) -> Result<(), String> {
+        if let Some(path) = self.path.as_ref().filter(|_| std::mem::take(&mut self.wants_all)) {
+            studio.dialog = Some(Opened::new(ReadAll::of(vec![path.clone()], true)));
+        }
+        Ok(())
     }
 
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
         let Some(fen) = self.reader.fen() else { return Ok(()) };
-        let drawn = studio.drawn(&fen, self.reader.side())?;
-        if let Some(path) = self.path.as_ref().filter(|_| self.is_replacing) {
-            let pictures = vec![(path.clone(), drawn.clone())];
-            let Some(book) = studio.book() else { return Ok(()) };
-            let done = Replacing::of(book, pictures).run();
-            let files = done.files;
-            if files > 0 {
-                studio.take_replaced(ctx, done)?;
-                let said = "Image replaced by the diagram in %1 file(s).";
-                studio.status = studio.words.with(said, &files.to_string());
-                return Ok(());
-            }
+        if let Some(path) = self.path.as_ref().filter(|_| self.is_replacing)
+            && self.replace(studio, ctx, path)? > 0
+        {
+            return Ok(());
         }
         if studio.active_chapter().is_some() {
+            let drawn = studio.drawn(&fen, self.reader.side())?;
             return studio.insert_diagram(ctx, &drawn);
         }
         studio.chess.pane.show_position(&fen);
@@ -548,12 +652,28 @@ impl Dialog for ReadDiagram {
     }
 }
 
-/// Pictures of the book that give way to drawings, in every chapter that shows
+/// What takes the place of a picture.
+pub enum New {
+    Diagram(RenderResult),
+    /// The same picture with these boards drawn anew.
+    Restored(Vec<Place>),
+}
+
+/// Pictures of the book that give way to others, in every chapter that shows
 /// them. The pictures themselves stay in the book.
 pub struct Replacing {
     chapters: BTreeMap<String, String>,
-    /// A picture, its drawing and where in the book that goes.
-    pictures: Vec<(String, RenderResult, String)>,
+    options: RenderOptions,
+    pictures: Vec<Swap>,
+}
+
+struct Swap {
+    picture: String,
+    /// The bytes of the picture, when they are needed.
+    data: Arc<[u8]>,
+    new: New,
+    /// Where in the book that goes.
+    place: String,
 }
 
 /// What came of it.
@@ -561,31 +681,37 @@ pub struct Replaced {
     /// The chapters after each picture of theirs, for the user to undo them one
     /// by one.
     steps: Vec<(String, Vec<Change>)>,
-    drawings: BTreeMap<String, String>,
-    pub pictures: usize,
+    made: BTreeMap<String, Vec<u8>>,
+    /// How many diagrams were drawn.
+    pub diagrams: usize,
     /// In how many chapters.
     pub files: usize,
 }
 
 impl Replacing {
-    pub fn of(book: &Book, pictures: Vec<(String, RenderResult)>) -> Replacing {
+    pub fn of(book: &Book, options: &RenderOptions, pictures: Vec<(String, New)>) -> Replacing {
         let chapters = book.paths().filter(|path| book.kind(path) == Kind::Chapter);
         let chapters =
             chapters.filter_map(|path| Some((path.to_string(), book.text(path)?.to_string())));
-        let place = |(picture, drawn): (String, RenderResult)| {
-            let place = drawing_path(book, &drawn);
-            (picture, drawn, place)
-        };
-        Replacing {
-            chapters: chapters.collect(),
-            pictures: pictures.into_iter().map(place).collect(),
+        let (mut swaps, mut names) = (Vec::new(), Vec::new());
+        for (picture, new) in pictures {
+            let (data, place) = match &new {
+                New::Diagram(drawn) => (Arc::default(), drawing_path(book, drawn)),
+                New::Restored(_) => {
+                    let data = book.bytes(&picture).unwrap_or_default();
+                    let name = book.free_name(&name_for(path::name(&picture), &data), &names);
+                    names.push(name.clone());
+                    (data, format!("{}{name}", path::folder(&picture)))
+                }
+            };
+            swaps.push(Swap { picture, data, new, place });
         }
+        Replacing { chapters: chapters.collect(), options: options.clone(), pictures: swaps }
     }
 
-    pub fn run(mut self) -> Replaced {
-        let mut done =
-            Replaced { steps: Vec::new(), drawings: BTreeMap::new(), pictures: 0, files: 0 };
-        for (picture, drawn, place) in self.pictures {
+    pub fn run(mut self) -> Result<Replaced, String> {
+        let mut done = Replaced { steps: Vec::new(), made: BTreeMap::new(), diagrams: 0, files: 0 };
+        for Swap { picture, data, new, place } in self.pictures {
             let name = path::name(&picture);
             if name == path::name(&place) {
                 continue;
@@ -597,20 +723,33 @@ impl Replacing {
                 if !names.iter().any(|name| text.contains(name)) {
                     continue;
                 }
-                let new = replace_image(text, &names, &drawing_for(&drawn, &place, chapter));
-                if new != *text {
-                    done.steps.push((chapter.clone(), vec![changed(text, &new)]));
-                    *text = new;
+                let after = match &new {
+                    New::Diagram(drawn) => {
+                        replace_image(text, &names, &drawing_for(drawn, &place, chapter))
+                    }
+                    New::Restored(_) => {
+                        relinked(text, chapter, &picture, &place).unwrap_or_else(|| text.clone())
+                    }
+                };
+                if after != *text {
+                    done.steps.push((chapter.clone(), vec![changed(text, &after)]));
+                    *text = after;
                 }
             }
             if done.steps.len() > before {
-                done.pictures += 1;
-                done.drawings.insert(place, drawn.svg);
+                let (made, count) = match new {
+                    New::Diagram(drawn) => (drawn.svg.into_bytes(), 1),
+                    New::Restored(boards) => {
+                        (restored(&data, &boards, &self.options)?, boards.len())
+                    }
+                };
+                done.diagrams += count;
+                done.made.insert(place, made);
             }
         }
         let files: BTreeSet<&String> = done.steps.iter().map(|(chapter, _)| chapter).collect();
         done.files = files.len();
-        done
+        Ok(done)
     }
 }
 
@@ -640,11 +779,11 @@ impl Studio {
     }
 
     pub(crate) fn take_replaced(&mut self, ctx: &Context, done: Replaced) -> Result<(), String> {
-        let Replaced { steps, drawings, .. } = done;
+        let Replaced { steps, made, .. } = done;
         self.alter(ctx, &BTreeMap::new(), |book| {
-            let drawings = drawings.into_iter().filter(|(path, _)| !book.contains(path));
-            let drawings = drawings.map(|(path, svg)| (path, svg.into_bytes())).collect();
-            book.add_built(drawings)
+            let made = made.into_iter().filter(|(path, _)| !book.contains(path));
+            let made = made.collect();
+            book.add_built(made)
         })?;
         if let Some(open) = &mut self.open {
             for step in steps {
@@ -674,6 +813,8 @@ impl Studio {
             reader: Reader::new(data, &name),
             is_replacing: path.is_some(),
             path,
+            keeps_rest: true,
+            wants_all: false,
         }));
     }
 }
@@ -721,14 +862,15 @@ mod tests {
             ("O/t/2.xhtml".into(), chapter("<p>x <img src=\"../i/b.png\"/></p>").into()),
         ]);
         let drawn = draw(&RenderOptions::default(), STARTING_FEN, Color::Black).unwrap();
-        let done = Replacing::of(&book, vec![("O/i/a 1.png".into(), drawn)]).run();
-        assert_eq!((done.pictures, done.files, done.drawings.len()), (1, 1, 1));
+        let pictures = vec![("O/i/a 1.png".into(), New::Diagram(drawn))];
+        let done = Replacing::of(&book, &RenderOptions::default(), pictures).run().unwrap();
+        assert_eq!((done.diagrams, done.files, done.made.len()), (1, 1, 1));
         let [(chapter, changes)] = &done.steps[..] else { panic!("one chapter shows it") };
         assert_eq!(chapter, "O/t/1.xhtml");
         let [(range, new)] = &changes[..] else { panic!("in one place") };
         assert!(new.contains("class=\"cb-diagram\""), "{new}");
         assert!(!book.text(chapter).unwrap()[..range.start].contains("<img"));
-        assert!(done.drawings.keys().next().unwrap().starts_with("O/i/dg_"));
+        assert!(done.made.keys().next().unwrap().starts_with("O/i/dg_"));
     }
 
     #[test]

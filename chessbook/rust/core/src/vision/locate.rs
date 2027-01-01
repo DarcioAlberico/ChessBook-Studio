@@ -1,6 +1,7 @@
 //! Finding the board in a picture.
 
 use super::array::{View, arange, deviation, mean, median, quantile, sum};
+use super::trained::shape::{Frame, Quad};
 
 /// Where the board sits in the picture it was found in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +19,12 @@ impl BoardBox {
 
     pub fn crop<'a>(&self, grey: View<'a>) -> View<'a> {
         grey.crop(self.top, self.left, self.height, self.width)
+    }
+
+    pub fn corners(&self) -> Quad {
+        let whole = |side: usize| side as f64;
+        let (left, top) = (whole(self.left), whole(self.top));
+        Frame { left, top, width: whole(self.width), height: whole(self.height) }.corners()
     }
 
     /// The box without this part of it on every side.

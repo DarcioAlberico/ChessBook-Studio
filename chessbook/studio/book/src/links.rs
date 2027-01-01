@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use crate::escape::unescape;
 use crate::markup::{self, Kind};
+use crate::path;
 
 /// A link as it is written, but for the mark or the question at its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +52,18 @@ pub(crate) fn redirect(
         .filter_map(|link| Some((link.range, new(&link.address)?)))
         .collect();
     (!changes.is_empty()).then(|| splice(text, changes))
+}
+
+/// The text of a chapter with its links to one file leading to another, or
+/// `None` when it has none.
+pub fn relinked(text: &str, chapter: &str, from: &str, to: &str) -> Option<String> {
+    let folder = path::folder(chapter);
+    redirect(text, Language::Markup, |address| {
+        // Some books escape the name in the archive as well.
+        let is_it = format!("{folder}{address}") == from
+            || path::resolve(folder, address).is_some_and(|target| target == from);
+        is_it.then(|| path::encode(&path::relative(folder, to)))
+    })
 }
 
 /// `text` with each range, none of which overlaps another, replaced.
@@ -246,6 +259,16 @@ mod tests {
         for broken in ["url(", "url('a", "@import", "@import url(", "/* a", "'"] {
             addresses(broken, Language::Css);
         }
+    }
+
+    #[test]
+    fn a_link_is_led_to_another_file_however_it_is_written() {
+        let page = r#"<img src="../i/a%201.png"/><image xlink:href='../i/a 1.png'/>
+            <img src="../i/b.png"/>"#;
+        let new = relinked(page, "O/t/1.xhtml", "O/i/a 1.png", "O/i/a 2.png").unwrap();
+        assert_eq!(new.matches("../i/a%202.png").count(), 2, "{new}");
+        assert!(new.contains("../i/b.png"));
+        assert_eq!(relinked(page, "O/t/1.xhtml", "O/i/c.png", "O/i/d.png"), None);
     }
 
     #[test]

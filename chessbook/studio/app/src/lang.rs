@@ -431,9 +431,16 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
         "this picture shows more than one board, and only one of them was read",
         "esta imagem mostra mais de um tabuleiro, e só um deles foi lido",
     ),
+    ("the rest of the image stays", "o resto da imagem fica"),
+    ("Show the whole image", "Mostrar a imagem inteira"),
     (
-        "the board is only a small part of this picture; to replace it would lose the rest",
-        "o tabuleiro é só uma parte pequena desta imagem; substituí-la perderia o resto",
+        "Draw only the board anew and keep the rest of the image",
+        "Redesenhar só o tabuleiro e manter o resto da imagem",
+    ),
+    ("Read Every Board of This Image", "Ler todos os tabuleiros desta imagem"),
+    (
+        "Board drawn anew in the image, in %1 file(s).",
+        "Tabuleiro redesenhado na imagem, em %1 arquivo(s).",
     ),
     (
         "the rank and file labels disagree about which way round this diagram is; check it before using the position",
