@@ -16,11 +16,13 @@ than ``8..1``, as a whole sequence. Individual glyphs may be misread and the
 answer still comes out right, which is what makes template matching against a
 book's unknown typeface workable at all.
 
-**Where the pieces are**, when it does not. White's men are usually nearer
-White's end of the board, and that is a tendency rather than a rule — an endgame
-study can put every white piece on the eighth rank. This never speaks unless
-the margins were silent, and it says so in :attr:`OrientationReading.source` so
-the interface can mark the reading as inferred rather than read.
+**Where the pawns and the kings are**, when it does not. Pawns come from their
+own side's end and most kings stay near it, and that is a tendency rather than a
+rule — an endgame study can put the white king on the eighth rank. Nearly every
+diagram is printed with White at the bottom, so it takes a lot for Black to be
+believed there. This never speaks unless the margins were silent, and it says so
+in :attr:`OrientationReading.source` so the interface can mark the reading as
+inferred rather than read.
 
 Copyright (C) 2026 ChessBook Studio contributors.
 Licensed under the GNU General Public License v3 or later.
@@ -99,11 +101,11 @@ def detect_orientation(
 
 
 def orientation_from_pieces(grid: list[list[str | None]]) -> OrientationReading:
-    """Guess the orientation from where each side's men are standing.
+    """Guess the orientation from where each side's pawns and king are standing.
 
-    White's army is usually nearer White's end. This is a tendency and not a
-    rule — a study can put every white piece on the eighth rank — so the result
-    carries how lopsided the evidence was, and the caller is expected to show
-    it as a guess.
+    White is taken to be at the bottom, as in nearly every diagram, unless they
+    speak clearly against it. This is a tendency and not a rule — a study can
+    put the white king on the eighth rank — so the result carries how lopsided
+    the evidence was, and the caller is expected to show it as a guess.
     """
     return OrientationReading(**call("vision.orientation_from_pieces", {"grid": grid}))

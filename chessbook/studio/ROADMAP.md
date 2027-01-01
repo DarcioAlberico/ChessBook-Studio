@@ -390,9 +390,15 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 - Um diagrama só é comparado com as fontes de xadrez instaladas no computador. O programa traz
   os perfis delas, que dizem que letra desenha cada peça, e não as fontes. Sem nenhuma
   instalada, os números são 571 dos 600, 412 dos 420 e 90 dos 216.
-- Um diagrama visto pelas pretas e sem coordenadas é lido como se as brancas estivessem
-  embaixo. Em 58 de 60, a posição saiu girada; o aviso sobre os peões apareceu em 36 deles. A
-  janela sempre diz que o lado foi suposto.
+- Um diagrama sem coordenadas não diz de que lado é visto. O programa supõe as brancas
+  embaixo e só supõe as pretas quando os peões e os reis mostram isso com clareza. Em 100
+  diagramas de livro virados por código, 52 saíram certos, 44 saíram girados e 4 tinham outro
+  erro. Dos 44, 12 tiveram um aviso. Nenhum dos 100 vistos pelas brancas foi girado. O que
+  mais escapa são finais e problemas de mate, com poucas peças. A janela sempre diz que o lado
+  foi suposto.
+- Os pesos dessa conta vêm de 80 mil posições de partidas. Em 18 mil posições de livros, 79%
+  das vistas pelas pretas são reconhecidas, e 2 em 10 mil das vistas pelas brancas seriam
+  giradas. Em 6 mil problemas, são 32% e 15 em 10 mil.
 - De uma imagem com mais de um tabuleiro, *Ler todos os diagramas do livro* lê todos. *Ler
   Diagrama de Imagem* lê um, avisa e oferece ler os outros. Foram medidas 120 páginas
   feitas por código, com seis diagramas de livro em cada uma. Os 720 tabuleiros foram achados,

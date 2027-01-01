@@ -17,7 +17,7 @@ use sigil_chess::vision::array::Grey;
 use sigil_chess::vision::bridge::read_region;
 use sigil_chess::vision::decode::decode;
 use sigil_chess::vision::detect::{FenDetection, Hints};
-use sigil_chess::vision::orient::Source;
+use sigil_chess::vision::orient::{GUESSED, OTHER_WAY, Source};
 use sigil_chess::vision::trained::shape::Frame;
 use sigil_chess::vision::trained::{self, read_by_both};
 use studio_book::{Book, Kind, path, relinked};
@@ -186,7 +186,7 @@ impl Reader {
     fn face(&mut self, bottom: Color) {
         let Some(found) = &mut self.found else { return };
         found.orientation_source = Source::Given;
-        found.warnings.retain(|warning| warning != trained::OTHER_WAY);
+        found.warnings.retain(|warning| ![GUESSED, OTHER_WAY].contains(&warning.as_str()));
         if std::mem::replace(&mut found.orientation, bottom) == bottom {
             return;
         }

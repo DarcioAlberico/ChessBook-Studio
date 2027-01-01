@@ -27,7 +27,9 @@ use super::array::{Grey, View};
 use super::classic;
 use super::detect::{FenDetection, Hints, SquareReading, complete, detect_fen};
 use super::locate::{BoardBox, locate_board};
-use super::orient::{Source, detect_orientation};
+use super::orient::{
+    DOUBTFUL, GUESSED, Grid, OTHER_WAY, Source, TURNED, detect_orientation, leaning,
+};
 use super::templates::{CLASSES, load_sets};
 use crate::board::Color;
 
@@ -42,6 +44,10 @@ const SUREST: f64 = 0.99;
 const SURER: f64 = 0.20;
 const RANKS_APART: f64 = 1.0;
 
+/// How many men fewer one way round shows that it is the wrong one. On their
+/// heads they are taken for empty squares, without a doubt.
+const MISSED: i32 = 3;
+
 /// How much the pieces have to look like the ones this program draws for it to
 /// have drawn them: its own do by 0.871 and more. Those of most books look more
 /// like [`super::classic`], which is compared as well.
@@ -50,10 +56,6 @@ const OURS: f64 = 0.87;
 /// How much they have to look like those of a font for it to be believed where
 /// the network is in doubt.
 const ALIKE: f64 = 0.90;
-
-/// White's pawns are seldom this far above Black's, seen from White's side: in
-/// one diagram in a hundred of the 23,422 the network was made with.
-const BACKWARDS: f64 = -2.0;
 
 /// A board that fills less of the picture than this leaves something out.
 const MOST_OF_IT: f64 = 0.5;
@@ -69,9 +71,6 @@ const PLAUSIBLE: f64 = 0.5;
 /// In a picture of a board's shape, what is found below this share of it is one
 /// of the squares and no board.
 const SQUARES_ONLY: f64 = 0.07;
-
-/// What is said of a board whose pawns go the other way.
-pub const OTHER_WAY: &str = "the pawns stand as if this board were the other way round; check it";
 
 /// What is said when there are other boards in the picture.
 pub const ONE_OF_MANY: &str =
@@ -111,6 +110,12 @@ impl Reading {
         Reading { settled, likely, weakest }
     }
 
+    /// How many squares have a man on them.
+    fn men(&self) -> i32 {
+        let position = self.settled.position.iter();
+        position.filter(|piece| CLASSES[usize::from(**piece)].is_some()).count() as i32
+    }
+
     fn is_doubtful(&self) -> bool {
         !self.settled.is_legal || self.weakest < SURE
     }
@@ -141,6 +146,10 @@ fn turned(upright: &Reading, over: &Reading) -> Turned {
     }
     if surer.abs() >= SURER {
         return Turned { is_turned: surer < 0.0, is_guess: false };
+    }
+    let missed = upright.men() - over.men();
+    if missed.abs() >= MISSED {
+        return Turned { is_turned: missed < 0, is_guess: false };
     }
     let apart = (pawns_apart(&a.position), pawns_apart(&b.position));
     let apart = apart.0.unwrap_or(0.0) - apart.1.unwrap_or(0.0);
@@ -330,12 +339,21 @@ fn told(
     result.confidence = reading.weakest.min(SUREST);
     let printed = (!way.is_turned).then(|| detect_orientation(page, &board, None));
     let printed = printed.filter(|read| read.source == Source::Coordinates);
+    let position = &reading.settled.position;
+    let grid: Grid = std::array::from_fn(|row| {
+        std::array::from_fn(|column| CLASSES[usize::from(position[row * 8 + column])])
+    });
+    let leaning = leaning(&grid);
     (result.orientation, result.orientation_source) = match (hints.orientation, printed) {
         (Some(bottom), _) => (bottom, Source::Given),
         (None, Some(read)) => {
             result.warnings.extend(read.warnings);
             result.orientation_confidence = read.confidence;
             (read.bottom, Source::Coordinates)
+        }
+        (None, None) if leaning <= TURNED => {
+            result.warnings.push(GUESSED.into());
+            (Color::Black, Source::Pieces)
         }
         (None, None) => (Color::White, Source::Upright),
     };
@@ -367,12 +385,11 @@ fn told(
         result.repaired.push(repair);
     }
     let is_given = result.orientation_source == Source::Given;
-    let pawns = pawns_apart(&reading.settled.position)
-        .map(|apart| if result.orientation.is_white() { apart } else { -apart });
+    let agreeing = if result.orientation.is_white() { leaning } else { -leaning };
     let doubts = [
         (!reading.settled.is_legal, "the position read from this diagram is not legal; check it"),
         (way.is_guess, "it is not certain that this picture is the right way up"),
-        (!is_given && pawns.is_some_and(|apart| apart <= BACKWARDS), OTHER_WAY),
+        (!is_given && agreeing <= DOUBTFUL, OTHER_WAY),
         (boards > 1, ONE_OF_MANY),
     ];
     result.warnings.extend(doubts.into_iter().filter(|(is_so, _)| *is_so).map(|(_, it)| it.into()));
@@ -451,6 +468,19 @@ mod tests {
         let read = read_scanned(page(700, 0.0).view(), Hints::default());
         assert_eq!(read.orientation_source, Source::Upright);
         assert!(read.inferred_fields.contains(&"orientation"));
+    }
+
+    #[test]
+    fn a_board_seen_by_black_is_turned_and_says_so() {
+        let seen_by_black: String = MIDDLE.chars().rev().collect();
+        let page = Grey::from_bytes(700, 700, &sample::page(&seen_by_black, 700, 0.0));
+        let read = read_scanned(page.view(), Hints::default());
+        assert_eq!((read.placement.as_str(), read.orientation), (MIDDLE, Color::Black));
+        assert!(!read.upside_down && read.inferred_fields.contains(&"orientation"));
+        assert_eq!(
+            (read.orientation_source, read.warnings),
+            (Source::Pieces, vec![GUESSED.into()])
+        );
     }
 
     #[test]

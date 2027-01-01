@@ -9,8 +9,11 @@
 //! up against down, which is what makes template matching workable against a
 //! book's unknown typeface.
 //!
-//! Without them, White's men are usually nearer White's end. That is a tendency
-//! and not a rule, so such a reading says that it was guessed.
+//! Without them, the pawns and the kings say something: both sides' pawns have
+//! come from their own end, and most kings are still near it. That is a tendency
+//! and not a rule, and nearly every diagram is printed with White at the bottom.
+//! So it takes a lot for the other way to be believed, and such a reading says
+//! that it was guessed.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -349,37 +352,83 @@ fn draw_references(data: &[u8]) -> Option<Vec<(char, Vec<f64>)>> {
     Some(labels.collect())
 }
 
+/// How much a white pawn and a white king on each square of the upper half of a
+/// board speak against White at the bottom, in tenths of a logit. On the square
+/// where it would be seen from the other side, each speaks as much for it. A
+/// black man says what a white one would on the other side of the middle line.
+///
+/// Fitted to 80,000 positions of games. The other men add nothing to these two.
+const PAWN: [[i32; 8]; 4] = [
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    [15, 12, 12, -3, -14, 6, 9, 12],
+    [9, 11, 9, 10, 3, 6, 6, 8],
+    [6, 5, 6, 3, 1, 2, 3, 4],
+];
+const KING: [[i32; 8]; 4] = [
+    [21, 25, 20, 20, 17, 11, 15, 5],
+    [16, 19, 18, 18, 18, 10, 9, 9],
+    [11, 10, 11, 11, 9, 5, 5, -3],
+    [5, 5, 6, 4, 1, -1, -2, -1],
+];
+
+/// At or below this the board is taken to be seen from Black's side. Of 18,361
+/// positions in books, 2 in 10,000 are so the right way round, and 79 in 100 the
+/// wrong way.
+pub const TURNED: i32 = -60;
+
+/// At or below this it is only said that it may be: 6 in 1,000 the right way
+/// round, and 87 in 100 the wrong way.
+pub const DOUBTFUL: i32 = -30;
+
+/// How much the pawns and the kings speak for White at the bottom, in tenths of
+/// a logit. Seen from the other side the same board gives the opposite.
+pub fn leaning(grid: &Grid) -> i32 {
+    let mut total = 0;
+    for (row, line) in grid.iter().enumerate() {
+        for (column, piece) in line.iter().enumerate() {
+            let Some(piece) = piece else { continue };
+            let table = match piece.to_ascii_lowercase() {
+                'p' => &PAWN,
+                'k' => &KING,
+                _ => continue,
+            };
+            let row = if piece.is_uppercase() { row } else { 7 - row };
+            total += if row < 4 { -table[row][column] } else { table[7 - row][7 - column] };
+        }
+    }
+    total
+}
+
+/// What is said of a board whose men may go the other way.
+pub const OTHER_WAY: &str = "the pieces stand as if this board were the other way round; check it";
+
+/// What is said when nothing but the pieces tells which way round it is.
+pub const GUESSED: &str = "this diagram carries no coordinates, so which way round it is was \
+                           guessed from where the pieces stand";
+
 /// Guesses from where each side's men stand. The confidence says how lopsided
 /// the evidence was.
 pub fn orientation_from_pieces(grid: &Grid) -> OrientationReading {
-    let mean_row = |is_white: bool| {
-        let (mut total, mut count) = (0, 0);
-        for (row, line) in grid.iter().enumerate() {
-            let own = line.iter().flatten().filter(|piece| piece.is_uppercase() == is_white);
-            let own = own.count();
-            total += row * own;
-            count += own;
-        }
-        (count > 0).then(|| total as f64 / count as f64)
+    let has = |is_white: bool| {
+        grid.iter().flatten().flatten().any(|piece| piece.is_uppercase() == is_white)
     };
-    let (Some(white), Some(black)) = (mean_row(true), mean_row(false)) else {
+    if !has(true) || !has(false) {
         return OrientationReading::guess(
             Source::Default,
             "only one side has pieces on this board, so which way round it is cannot be \
              guessed; White at the bottom was assumed",
         );
-    };
-    let separation = white - black;
-    OrientationReading {
-        bottom: Color::from_white(separation >= 0.0),
-        // Seven rows apart is as lopsided as a board can be.
-        confidence: (separation.abs() / 7.0).min(1.0),
-        ..OrientationReading::guess(
-            Source::Pieces,
-            "this diagram carries no coordinates, so which way round it is was guessed from \
-             where the pieces stand",
-        )
     }
+    let leaning = leaning(grid);
+    let mut reading = OrientationReading {
+        bottom: Color::from_white(leaning > TURNED),
+        confidence: (f64::from(leaning.abs()) / 20.0).tanh(),
+        ..OrientationReading::guess(Source::Pieces, GUESSED)
+    };
+    if reading.bottom.is_white() && leaning <= DOUBTFUL {
+        reading.warnings.push(OTHER_WAY.into());
+    }
+    reading
 }
 
 #[cfg(test)]
@@ -469,8 +518,46 @@ mod tests {
         assert_eq!(orientation_from_pieces(&grid).source, Source::Default);
         grid[0][4] = Some('k');
         let reading = orientation_from_pieces(&grid);
-        assert_eq!((reading.source, reading.confidence), (Source::Pieces, 1.0));
-        assert_eq!(reading.bottom, Color::White);
+        assert_eq!((reading.source, reading.bottom), (Source::Pieces, Color::White));
+        assert!(reading.confidence > 0.9);
+    }
+
+    /// The board of a placement as White sees it, and as Black does.
+    fn both_ways(placement: &str) -> [Grid; 2] {
+        let squares = placement.split('/').flat_map(str::chars).flat_map(|letter| {
+            let run = letter.to_digit(10).map_or(1, |run| run as usize);
+            std::iter::repeat_n((!letter.is_ascii_digit()).then_some(letter), run)
+        });
+        let squares: Vec<_> = squares.collect();
+        let grid = |at: &dyn Fn(usize) -> usize| -> Grid {
+            std::array::from_fn(|row| std::array::from_fn(|column| squares[at(row * 8 + column)]))
+        };
+        [grid(&|square| square), grid(&|square| 63 - square)]
+    }
+
+    #[test]
+    fn a_board_seen_by_black_is_told_by_its_pawns_and_kings() {
+        for placement in [
+            "r2q1rk1/pp2bppp/2n1bn2/3p4/3N4/2N1B3/PPP1BPPP/R2Q1RK1",
+            // White has come far, and its men stand nearer to Black's end.
+            "r4rk1/1b2Qppp/p3p3/1p1nP1N1/3R4/8/qPP2PPP/2K4R",
+            "8/5pk1/4p1p1/3pP2p/3P3P/5KP1/5P2/8",
+        ] {
+            let [white, black] = both_ways(placement);
+            assert_eq!(leaning(&white), -leaning(&black));
+            let (white, black) = (orientation_from_pieces(&white), orientation_from_pieces(&black));
+            assert_eq!((white.bottom, black.bottom), (Color::White, Color::Black), "{placement}");
+            assert_eq!((white.warnings.len(), black.warnings.len()), (1, 1));
+        }
+    }
+
+    #[test]
+    fn an_ending_that_may_be_either_way_round_keeps_white_at_the_bottom() {
+        // Kings that have crossed the board, and one pawn about to promote.
+        let [white, _] = both_ways("1K6/3P4/8/8/8/8/2r5/3k4");
+        let reading = orientation_from_pieces(&white);
+        assert!(reading.bottom.is_white());
+        assert_eq!(reading.warnings, [GUESSED, OTHER_WAY]);
     }
 
     #[test]

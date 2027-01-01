@@ -213,8 +213,9 @@ por um, com a imagem ao lado do que foi lido:
 - **A posição está certa** (ou `Enter`) aprova e vai ao próximo; **Deixar este como está**
   passa adiante sem aprovar.
 - *Orientação* gira o tabuleiro sem perder o que você já corrigiu. Sem letras e números em
-  volta, nada na imagem diz de que lado o diagrama é visto: o programa supõe as brancas
-  embaixo e avisa que supôs.
+  volta, nada na imagem diz de que lado o diagrama é visto. O programa supõe as brancas
+  embaixo, a não ser que os peões e os reis mostrem com clareza o contrário, e avisa que
+  supôs.
 - Se o tabuleiro foi achado no lugar errado, desenhe um retângulo em volta dele.
 
 *Substituir os aprovados* troca as imagens. Cada troca é um passo do *Desfazer* do capítulo,

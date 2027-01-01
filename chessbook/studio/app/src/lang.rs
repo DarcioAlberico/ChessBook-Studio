@@ -424,8 +424,8 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
         "não é certo que esta imagem esteja de cabeça para cima",
     ),
     (
-        "the pawns stand as if this board were the other way round; check it",
-        "os peões estão como se o tabuleiro fosse visto do outro lado; confira",
+        "the pieces stand as if this board were the other way round; check it",
+        "as peças estão como se o tabuleiro fosse visto do outro lado; confira",
     ),
     (
         "this picture shows more than one board, and only one of them was read",

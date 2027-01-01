@@ -31,6 +31,9 @@
   dada como ilegal, e uma peça lida certa podia ser trocada para corrigi-la.
 - Leitura de diagramas: o texto da página perto do tabuleiro não é mais tomado por letras e
   números de coordenadas, o que girava a posição. Coordenadas em páginas com ruído são lidas.
+- Leitura de diagramas: sem letras e números em volta, o lado de que o tabuleiro é visto sai
+  do lugar dos peões e dos reis, e as pretas só ficam embaixo quando ele é claro. Antes, um
+  diagrama digital comum podia sair girado, e um digitalizado visto pelas pretas sempre saía.
 - A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
   nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
