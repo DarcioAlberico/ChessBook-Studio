@@ -154,7 +154,8 @@ impl Dialog for Flaws {
         if let Some(column) = table::head(ui, words, self.columns) {
             self.sort(column);
         }
-        let height = (ui.ctx().content_rect().height() - 300.0).max(120.0);
+        ui.weak(words.with("Problems found: %1", &self.rows.len().to_string()));
+        let height = (ui.ctx().content_rect().height() - 320.0).max(120.0);
         table::rows(ui, "flaws", height, self.rows.len(), |ui, index| {
             let texts: Vec<&str> = self.rows[index].texts.iter().map(String::as_str).collect();
             let response = table::row(ui, self.columns, &texts, self.chosen == Some(index), None);
@@ -211,13 +212,14 @@ mod tests {
 
     #[test]
     fn the_list_is_written_as_a_table_and_as_text() {
-        let files = [("livro.opf", "<package version='3.0'/>"), ("O/a.xhtml", "<p a=\"1>")];
+        let page = "<?xml version='1.0'?>\n<html><head></head><body></body></html>\n<p a=\"1>";
+        let files = [("livro.opf", "<package version='3.0'/>"), ("O/a.xhtml", page)];
         let files = files.map(|(path, data)| (path.to_string(), data.as_bytes().to_vec()));
         let flaws = Flaws::new(&Book::new(files.into()), &Words::default());
         let said = "Attribute \"a\" has unmatched quotes on attribute value";
-        assert_eq!(flaws.write(false), format!("O/a.xhtml\t1\t1\t{said}\n"));
+        assert_eq!(flaws.write(false), format!("O/a.xhtml\t3\t1\t{said}\n"));
         let said = said.replace('"', "\"\"");
-        assert_eq!(flaws.write(true), format!("\"O/a.xhtml\",\"1\",\"1\",\"{said}\"\n"));
+        assert_eq!(flaws.write(true), format!("\"O/a.xhtml\",\"3\",\"1\",\"{said}\"\n"));
     }
 
     #[test]

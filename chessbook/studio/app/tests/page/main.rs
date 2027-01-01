@@ -276,7 +276,9 @@ fn steps() -> VecDeque<Step> {
                 let page = "<!DOCTYPE html><html><head><title>t</title>\
                             <style>@page{size:148mm 210mm}</style></head><body>\
                             <h1>Primeiro</h1><img src=\"Images/d.svg\"/>\
-                            <h1 style=\"break-before:page\">Segundo</h1></body></html>";
+                            <h1 style=\"break-before:page\">Segundo</h1><p>\
+                            <span role=\"heading\" aria-level=\"2\" style=\"position:absolute;\
+                            font-size:1px;color:transparent\">Terceiro</span>x</p></body></html>";
                 let drawing =
                     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"9\"/>";
                 walk.preview.pages.lend("whole/", "text/html", page.into());
@@ -307,6 +309,8 @@ fn steps() -> VecDeque<Step> {
                 let text = String::from_utf8_lossy(data);
                 assert!(text.starts_with("%PDF-") && text.contains("/Count 2"), "{text}");
                 assert!(text.contains("/Outlines"), "{text}");
+                // What only the table of contents names is a bookmark too.
+                assert!(text.contains("/Title (Terceiro)"), "{text}");
                 true
             },
         ));

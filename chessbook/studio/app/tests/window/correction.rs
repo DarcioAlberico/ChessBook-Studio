@@ -36,7 +36,7 @@ fn spelled(sample: &Sample, lexicons: &Lexicons) -> Window {
 
 #[test]
 fn the_check_lists_the_mistakes_and_goes_to_one() {
-    let sample = Sample::with("checar", "<p>\n<b>x</p>", "<p>b</p>");
+    let sample = Sample::with("checar", "<p>\n<b>x</p>\n<p a=b>y</p>", "<p>b</p>");
     let mut window = window(Some(&sample.0));
     assert!(has(&window, "Chapters with mistakes in their code: 1"));
     press(&mut window, NONE, Key::F7);
@@ -48,6 +48,9 @@ fn the_check_lists_the_mistakes_and_goes_to_one() {
     let written = std::fs::read_to_string(&list).unwrap();
     std::fs::remove_file(&list).unwrap();
     assert!(written.contains(&format!("a.xhtml\t2\t5\t{nested}\n")), "{written}");
+    // The next one of the same chapter is there as well.
+    assert!(written.contains("a.xhtml\t3\t1\tAttribute \"a\" has missing quotes"), "{written}");
+    assert!(has(&window, &format!("Problems found: {}", written.lines().count())));
     button(&mut window, &row);
     button(&mut window, "Go");
     assert_at(&window, 2, 5);

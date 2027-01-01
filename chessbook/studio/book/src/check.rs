@@ -54,6 +54,9 @@ const EMPTY: [&str; 23] = [
 /// A tag whose name is longer than this has lost its end.
 const LONGEST_NAME: usize = 20;
 
+/// How many mistakes of a chapter are told.
+const MOST: usize = 100;
+
 impl Book {
     /// What is wrong in the chapters, in reading order.
     pub fn flaws(&self) -> Vec<(String, Flaw)> {
@@ -82,27 +85,31 @@ impl Book {
     }
 }
 
-/// What is wrong with a chapter. The first mistake in a tag hides what comes
-/// after it, but the lack of a part of the page does not hide another.
+/// What is wrong with a chapter, in its order. A mistake that only follows from
+/// another is not told; the ones XML minds are, once the tags are right.
 pub fn check(text: &str) -> Vec<Flaw> {
-    let mut check = Check { text, open: Vec::new(), seen: [0; 3], declared: 0, has_doctype: false };
-    if let Err(flaw) = check.tags() {
-        return vec![*flaw];
-    }
-    let mut flaws = Vec::new();
-    for (count, (_, message)) in check.seen.iter().zip(ONCE) {
-        if *count != 1 {
-            flaws.push(flaw(text, 0, message, ["", ""]));
+    let mut check = Check::new(text);
+    check.tags();
+    let Check { mut flaws, seen, declared, .. } = check;
+    let are_tags_right = flaws.is_empty();
+    // One too many may be what was told already.
+    let is_odd = |count: usize| count == 0 || count > 1 && are_tags_right;
+    let mut lacks = Vec::new();
+    for (count, (_, message)) in seen.into_iter().zip(ONCE) {
+        if is_odd(count) {
+            lacks.push(flaw(text, 0, message, ["", ""]));
         }
     }
-    if check.declared != 1 {
+    if is_odd(declared) {
         let message = "Missing or multiple \"xml declaration header\"";
-        flaws.push(flaw(text, 0, message, ["", ""]));
+        lacks.push(flaw(text, 0, message, ["", ""]));
     }
-    if flaws.is_empty() {
-        flaws.extend(misread(text));
+    lacks.append(&mut flaws);
+    if lacks.is_empty() {
+        lacks = all_misread(text);
     }
-    flaws
+    lacks.truncate(MOST);
+    lacks
 }
 
 fn flaw(text: &str, at: usize, message: &'static str, values: [&str; 2]) -> Flaw {
@@ -118,9 +125,30 @@ fn flaw(text: &str, at: usize, message: &'static str, values: [&str; 2]) -> Flaw
 
 /// Why XML does not take the text, if it does not.
 pub(crate) fn misread(text: &str) -> Option<Flaw> {
+    misread_plain(&without_entities(text))
+}
+
+/// The same, going on after each `&` that is out of place.
+fn all_misread(text: &str) -> Vec<Flaw> {
+    let mut plain = without_entities(text);
+    let mut flaws = Vec::new();
+    while let Some(flaw) = misread_plain(&plain) {
+        let line: usize = plain.split_inclusive('\n').take(flaw.line - 1).map(str::len).sum();
+        let letters = plain[line..].char_indices().nth(flaw.column.saturating_sub(1));
+        flaws.push(flaw);
+        match letters {
+            Some((column, '&')) if flaws.len() < MOST => {
+                plain.replace_range(line + column..=line + column, "x");
+            }
+            _ => break,
+        }
+    }
+    flaws
+}
+
+fn misread_plain(plain: &str) -> Option<Flaw> {
     let options = ParsingOptions { allow_dtd: true, ..ParsingOptions::default() };
-    let plain = without_entities(text);
-    let error = Document::parse_with_options(&plain, options).err()?;
+    let error = Document::parse_with_options(plain, options).err()?;
     let place = error.pos();
     let reason = error.to_string();
     // Where it is has columns of its own.
@@ -158,29 +186,53 @@ fn without_entities(text: &str) -> String {
 
 struct Check<'a> {
     text: &'a str,
-    /// The names of the elements that are open.
-    open: Vec<String>,
+    flaws: Vec<Flaw>,
+    /// The elements that are open.
+    open: Vec<Open>,
+    /// The names of the elements that were taken as closed without the tag for
+    /// it, and how many were open then. That tag may still come.
+    owed: Vec<(String, usize)>,
     /// How many there were of each of [`ONCE`].
     seen: [usize; 3],
     declared: usize,
     has_doctype: bool,
 }
 
-type Checked = Result<(), Box<Flaw>>;
+struct Open {
+    /// Nothing if the tag is too wrong to tell.
+    name: String,
+    /// Whether the lack of its end is told already.
+    is_told: bool,
+}
 
 impl Check<'_> {
-    fn fail(&self, at: usize, message: &'static str, values: [&str; 2]) -> Checked {
-        Err(Box::new(flaw(self.text, at, message, values)))
+    fn new(text: &str) -> Check<'_> {
+        Check {
+            text,
+            flaws: Vec::new(),
+            open: Vec::new(),
+            owed: Vec::new(),
+            seen: [0; 3],
+            declared: 0,
+            has_doctype: false,
+        }
     }
 
-    fn tags(&mut self) -> Checked {
+    fn fail(&mut self, at: usize, message: &'static str, values: [&str; 2]) {
+        // Nobody goes through more, and each costs the lines before it.
+        if self.flaws.len() < MOST {
+            self.flaws.push(flaw(self.text, at, message, values));
+        }
+    }
+
+    fn tags(&mut self) {
         let text = self.text;
         for part in parts(text) {
             let (at, source) = (part.range.start, &text[part.range.clone()]);
             match part.kind {
                 Part::Text => {
                     if let Some(found) = source.find('>') {
-                        return self.fail(at + found, "Illegal character in the text", ["", ""]);
+                        self.fail(at + found, "Illegal character in the text", ["", ""]);
                     }
                 }
                 Part::Instruction
@@ -190,93 +242,147 @@ impl Check<'_> {
                     if self.seen[0] > 0 || self.has_doctype {
                         let message =
                             "An xml declaration must come before the \"html\" tag and DOCTYPE";
-                        return self.fail(at, message, ["", ""]);
+                        self.fail(at, message, ["", ""]);
                     }
                 }
                 Part::Doctype => {
                     self.has_doctype = true;
                     if self.seen[0] > 0 {
                         let message = "A DOCTYPE must come before the \"html\" tag";
-                        return self.fail(at, message, ["", ""]);
+                        self.fail(at, message, ["", ""]);
                     }
                 }
                 Part::Open | Part::Single | Part::Close => {
-                    self.tag(at, source, part.name, part.kind == Part::Close)?;
+                    self.tag(at, source, part.name, part.kind == Part::Close);
                 }
                 _ => {}
             }
         }
-        Ok(())
     }
 
-    fn tag(&mut self, at: usize, source: &str, written: &str, closes: bool) -> Checked {
+    fn tag(&mut self, at: usize, source: &str, written: &str, closes: bool) {
         let name = written.to_lowercase();
-        if name.is_empty() {
-            return self.fail(at, "Illegal character in the text", ["", ""]);
-        }
-        if name.chars().count() > LONGEST_NAME {
-            return self.fail(at, "Tag name not properly delimited: \"%1\"", [&name, ""]);
+        let is_lost = name.chars().count() > LONGEST_NAME;
+        if name.is_empty() || is_lost {
+            if is_lost {
+                self.fail(at, "Tag name not properly delimited: \"%1\"", [&name, ""]);
+            } else {
+                self.fail(at, "Illegal character in the text", ["", ""]);
+            }
+            // The tag that goes with it must not be a mistake of its own.
+            if !closes {
+                self.open.push(Open { name: String::new(), is_told: true });
+            } else if let Some(last) = self.open.last_mut() {
+                last.is_told = true;
+            }
+            return;
         }
         let rest = &source[1 + usize::from(closes) + written.len()..];
+        let is_whole = source.ends_with('>');
+        let is_closed = source.ends_with("/>");
+        let mut sheet = Sheet::default();
         if rest.starts_with(['"', '\'']) {
             let message = "Tag attribute not properly space delimited: \"%1\"";
-            return self.fail(at, message, [&name, ""]);
+            self.fail(at, message, [&name, ""]);
+        } else if !(closes && is_whole) {
+            let attributes = rest.trim_end_matches('>').trim_end_matches('/');
+            match Sheet::read(attributes) {
+                Ok(read) => {
+                    sheet = read;
+                    if !is_whole {
+                        self.fail(at, "Illegal character in the text", ["", ""]);
+                    }
+                }
+                Err((message, attribute)) => self.fail(at, message, [&attribute, ""]),
+            }
         }
-        let is_whole = source.ends_with('>');
-        if closes && is_whole {
+        if closes {
             return self.close(at, &name);
         }
-        let is_closed = source.ends_with("/>");
-        let kind = self.attributes(at, rest.trim_end_matches('>').trim_end_matches('/'))?;
-        if !is_whole {
-            return self.fail(at, "Illegal character in the text", ["", ""]);
-        }
         if !is_closed {
-            self.begin(at, &name)?;
+            self.begin(at, &name);
         }
-        if name == "link" && kind.is_sheet && !kind.is_css {
+        if name == "link" && sheet.is_sheet && !sheet.is_css {
             let message = "Missing or incorrect type=\"text/css\" in css link tag";
-            return self.fail(at, message, ["", ""]);
+            self.fail(at, message, ["", ""]);
         }
         if !is_closed {
-            self.open.push(name);
+            self.open.push(Open { name, is_told: false });
         }
-        Ok(())
     }
 
-    fn close(&mut self, at: usize, name: &str) -> Checked {
-        if self.open.last().is_none_or(|last| last != name) {
-            let message = "Improperly nested tags: parsing end tag \"%1\" \
-                           but current parse path is \"%2\"";
-            return self.fail(at, message, [name, &self.open.join(".")]);
+    fn close(&mut self, at: usize, name: &str) {
+        let Some(found) = self.open.iter().rposition(|open| open.name == name) else {
+            let owed = self.owed.iter().rposition(|(owed, _)| owed == name);
+            if let Some(owed) = owed {
+                self.owed.remove(owed);
+            } else if self.open.last().is_some_and(|last| last.name.is_empty()) {
+                self.open.pop();
+            } else {
+                self.nested(at, name);
+            }
+            return;
+        };
+        if self.open[found + 1..].iter().any(|open| !open.is_told) {
+            self.nested(at, name);
+        } else if EMPTY.contains(&name) {
+            self.fail(at, "Void tag: %1 has an illegal ending tag", [name, ""]);
         }
-        if EMPTY.contains(&name) {
-            return self.fail(at, "Void tag: %1 has an illegal ending tag", [name, ""]);
-        }
-        self.open.pop();
-        Ok(())
+        let left = self.open.drain(found..).skip(1).map(|open| (open.name, found));
+        self.owed.extend(left);
+        // Out of the element it was in, such a tag is a mistake again.
+        self.owed.retain(|(_, depth)| *depth <= self.open.len());
+    }
+
+    fn nested(&mut self, at: usize, name: &str) {
+        let message = "Improperly nested tags: parsing end tag \"%1\" \
+                       but current parse path is \"%2\"";
+        let names = self.open.iter().map(|open| open.name.as_str());
+        let path = names.filter(|name| !name.is_empty()).collect::<Vec<_>>().join(".");
+        self.fail(at, message, [name, &path]);
     }
 
     /// Minds where the parts of the page begin.
-    fn begin(&mut self, at: usize, name: &str) -> Checked {
-        if name == "p" && self.open.iter().any(|open| open == "p") {
-            let message = "Can not nest a \"p\" tag inside another \"p\" tag";
-            return self.fail(at, message, ["", ""]);
+    fn begin(&mut self, at: usize, name: &str) {
+        if name == "p"
+            && let Some(outer) = self.open.iter().position(|open| open.name == "p")
+        {
+            if !self.open[outer].is_told {
+                let message = "Can not nest a \"p\" tag inside another \"p\" tag";
+                self.fail(at, message, ["", ""]);
+            }
+            if outer + 1 == self.open.len() {
+                // It most likely lacks its end.
+                self.open.pop();
+                self.owed.push((name.into(), outer));
+            } else {
+                self.open[outer].is_told = true;
+            }
         }
-        let Some(which) = ONCE.iter().position(|(once, _)| *once == name) else { return Ok(()) };
+        let Some(which) = ONCE.iter().position(|(once, _)| *once == name) else { return };
         self.seen[which] += 1;
         let [html, _, body] = self.seen;
         match name {
             "body" if html == 0 => self.fail(at, "Tag \"%1\" found before \"html\"", [name, ""]),
             "html" | "head" if body > 0 => {
-                self.fail(at, "Tag \"%1\" found after \"body\"", [name, ""])
+                self.fail(at, "Tag \"%1\" found after \"body\"", [name, ""]);
             }
-            _ => Ok(()),
+            _ => {}
         }
     }
+}
 
-    /// Reads what comes after the name in a tag.
-    fn attributes(&self, at: usize, source: &str) -> Result<Sheet, Box<Flaw>> {
+/// What a link says of what it leads to.
+#[derive(Default)]
+struct Sheet {
+    is_sheet: bool,
+    is_css: bool,
+}
+
+impl Sheet {
+    /// Reads what comes after the name in a tag, or says what is wrong and with
+    /// which attribute.
+    fn read(source: &str) -> Result<Sheet, (&'static str, String)> {
         let mut sheet = Sheet::default();
         let mut rest = source;
         while let Some(equals) = rest.find('=') {
@@ -289,11 +395,10 @@ impl Check<'_> {
                 } else {
                     "Attribute \"%1\" has missing quotes surrounding the value"
                 };
-                return Err(Box::new(flaw(self.text, at, message, [&name, ""])));
+                return Err((message, name));
             };
             let Some(end) = value[1..].find(quote) else {
-                let message = "Attribute \"%1\" has unmatched quotes on attribute value";
-                return Err(Box::new(flaw(self.text, at, message, [&name, ""])));
+                return Err(("Attribute \"%1\" has unmatched quotes on attribute value", name));
             };
             let said = &value[1..=end];
             sheet.is_sheet |= name == "rel" && said == "stylesheet";
@@ -302,13 +407,6 @@ impl Check<'_> {
         }
         Ok(sheet)
     }
-}
-
-/// What a link says of what it leads to.
-#[derive(Default)]
-struct Sheet {
-    is_sheet: bool,
-    is_css: bool,
 }
 
 #[cfg(test)]
@@ -362,6 +460,37 @@ mod tests {
     }
 
     #[test]
+    fn each_mistake_is_told_and_what_follows_from_it_is_not() {
+        // A `^` is before each place where one is.
+        for (marked, all) in [
+            (
+                "<p>a ^> b</p>^<p a=b>c</p><p>d^</i></p>",
+                &["Illegal", "Attribute", "Improperly"][..],
+            ),
+            // Two tags in the wrong order are one mistake.
+            ("<p><b><i>a^</b></i></p><p>b</p>", &["Improperly"]),
+            ("<p>a^<p>b</p><p>c</p>", &["Can"]),
+            ("<p><b>a^<p>b</p><p>c</p></b></p>", &["Can"]),
+            ("<p>a<br>b^</p><p>c<br>d^</p>", &["Improperly", "Improperly"]),
+            ("<p>a ^< b</p><p>c</p>^</i>", &["Illegal", "Improperly"]),
+            ("^<pumavidainteiradexadrez>a</p><p>c</p>", &["Tag"]),
+            ("<p>a^</ p><p>c</p>", &["Illegal"]),
+            ("^<p a='b>a</p><p>b^</i></p>", &["Attribute", "Improperly"]),
+            ("<p><i>a^</p><p>b</i></p>", &["Improperly"]),
+            ("<div><p><i>a^</p></div><p>b^</i></p>", &["Improperly", "Improperly"]),
+            ("<p>a ^& b ^&nada; <a href='x?a^&b'>c</a></p>", &["The", "The", "The"]),
+        ] {
+            let flaws = check(&page(&marked.replace('^', "")));
+            let word = |flaw: &Flaw| flaw.message.split([' ', ':']).next().unwrap().to_string();
+            assert_eq!(flaws.iter().map(word).collect::<Vec<_>>(), all, "{marked}");
+            let places = marked.match_indices('^').enumerate().map(|(nth, (at, _))| at - nth + 7);
+            let columns: Vec<_> = flaws.iter().map(|flaw| flaw.column).collect();
+            assert_eq!(columns, places.collect::<Vec<_>>(), "{marked}");
+        }
+        assert_eq!(check(&page(&"<p>a</i></p>".repeat(MOST + 1))).len(), MOST);
+    }
+
+    #[test]
     fn what_a_page_lacks_is_told_all_at_once() {
         let flaws = check("<p>a</p>");
         assert_eq!(flaws.len(), 4);
@@ -377,7 +506,7 @@ mod tests {
         assert_eq!((line, column), (4, 12));
         // The page of an EPUB 2 has names for more letters.
         let page = page("<p>&nbsp;&eacute;</p>");
-        assert_eq!(check(&page).len(), 1);
+        assert_eq!(check(&page).len(), 2);
         let old = "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"x.dtd\">";
         assert_eq!(check(&page.replace("<!DOCTYPE html>", old)), []);
     }

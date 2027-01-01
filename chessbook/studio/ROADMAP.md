@@ -86,7 +86,9 @@ onde são os nomes da terceira coluna, é
   uma vez ou em cada capítulo.
 - O reparo tira a tag `meta` que diz a codificação, porque a primeira linha do
   arquivo já a diz.
-- A verificação diz só o primeiro erro de cada capítulo, como no Sigil.
+- A verificação diz todos os erros de cada capítulo, até 100; o Sigil diz só o primeiro. Um
+  erro que só existe por causa de outro não é dito, e por isso consertar um pode mostrar mais
+  algum. Um `&` solto só é procurado quando as tags do capítulo estão certas.
 - Não vem dicionário de português com o programa, nem com o Sigil. *Adicionar
   dicionário...* aceita um `.dic` com o `.aff` ao lado ou uma extensão `.oxt` do
   LibreOffice. Sem dicionário, nenhuma palavra do idioma conta como errada, e o
@@ -326,8 +328,9 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 - *Salvar Livro Como > PDF* grava o arquivo direto no Windows. No Linux e no Mac, abre o
   diálogo de impressão do sistema com o livro inteiro, e é nele que se escolhe salvar como
   PDF: lá, o navegador que mostra a página não tem como gravar sem perguntar.
-- Os marcadores do PDF vêm dos títulos (`h1` a `h6`) dos capítulos. Um livro sem títulos só
-  tem o marcador do nome dele.
+- Os marcadores do PDF vêm dos títulos (`h1` a `h6`) dos capítulos e do sumário: o que o
+  sumário lista e não tem título no lugar ganha um marcador, como cada partida dos livros feitos
+  aqui. Um livro sem títulos e sem sumário só tem o marcador do nome dele.
 - A página de exemplo do estilo abre no navegador do sistema, e não numa janela do programa.
 - O diagnóstico é do Python dos plugins. As janelas de xadrez não dependem dele.
 - *Converter Notação da Seleção* e *Regerar Todos os Diagramas* não existem: o primeiro só

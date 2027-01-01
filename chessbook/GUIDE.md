@@ -264,8 +264,9 @@ anotador chama.
 Os três saem do **mesmo** documento montado. No Windows, o PDF é gravado direto
 no arquivo que você escolher. Antes, uma janela pergunta o tamanho do papel (A4,
 A5, B5, 16 × 23 cm, Carta ou 6 × 9 polegadas), se as páginas são numeradas e se
-cada capítulo começa em página nova. Os títulos dos capítulos viram os marcadores
-do PDF, e os links de um capítulo para outro continuam funcionando.
+cada capítulo começa em página nova. Os títulos dos capítulos e as entradas do
+sumário viram os marcadores do PDF, e os links de um capítulo para outro continuam
+funcionando.
 
 No Linux e no Mac, abre-se o diálogo de impressão: escolha nele salvar como PDF
 ou imprimir em arquivo.

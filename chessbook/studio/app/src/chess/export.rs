@@ -8,7 +8,7 @@ use sigil_chess::core::desk::join_pgn;
 use sigil_chess::json::{Value, json};
 use sigil_chess::layout::epub::Files;
 use sigil_chess::layout::export::{Assets, assemble, count_sections, html_folder};
-use studio_book::{Book, Built, path};
+use studio_book::{Book, Built, escape, path};
 
 use super::game::is_pgn;
 use super::settings::{check, choose, row};
@@ -20,20 +20,14 @@ use crate::{Ask, Question, Studio};
 /// The book as the core takes one: its files under `OEBPS/`, with a package
 /// document that says no more than the order of the chapters.
 fn files_of(book: &Book) -> Files {
-    let root = path::folder(book.opf().unwrap_or_default());
-    // One that keeps files above its package document goes as it is.
-    let is_inside = |path: &str| path.starts_with(root) || path.starts_with("META-INF/");
-    let root =
-        if book.paths().all(|path| is_inside(path) || path == "mimetype") { root } else { "" };
-    let place = |path: &str| format!("OEBPS/{}", path.strip_prefix(root).unwrap_or(path));
-
+    let root = root(book);
     let mut files = Files::new();
     let is_wanted = |path: &&str| {
         *path != "mimetype" && !path.starts_with("META-INF/") && Some(*path) != book.opf()
     };
     for path in book.paths().filter(is_wanted) {
         if let Some(data) = book.bytes(path) {
-            files.insert(place(path), data.to_vec());
+            files.insert(place(root, path), data.to_vec());
         }
     }
     let (mut items, mut order) = (String::new(), String::new());
@@ -45,6 +39,18 @@ fn files_of(book: &Book) -> Files {
     let package = format!("<package><manifest>{items}</manifest><spine>{order}</spine></package>");
     files.insert("OEBPS/content.opf".into(), package.into_bytes());
     files
+}
+
+/// The folder of the book that goes as `OEBPS/`.
+fn root(book: &Book) -> &str {
+    let root = path::folder(book.opf().unwrap_or_default());
+    // One that keeps files above its package document goes as it is.
+    let is_inside = |path: &str| path.starts_with(root) || path.starts_with("META-INF/");
+    if book.paths().all(|path| is_inside(path) || path == "mimetype") { root } else { "" }
+}
+
+fn place(root: &str, path: &str) -> String {
+    format!("OEBPS/{}", path.strip_prefix(root).unwrap_or(path))
 }
 
 fn language(book: &Book) -> String {
@@ -83,7 +89,6 @@ pub fn page_of(book: &Book) -> String {
     assemble(&files_of(book), &book.package().title, &language(book), true, Assets::Inline).0
 }
 
-/// Writes a file whole or not at all.
 /// The sizes of paper, in millimetres.
 const PAPERS: [(&str, &str, [f32; 2]); 6] = [
     ("a4", "A4 (21 × 29.7 cm)", [210.0, 297.0]),
@@ -97,22 +102,8 @@ const PAPERS: [(&str, &str, [f32; 2]); 6] = [
 /// What is at the beginning of the chapters that are on a new page.
 const APART: &str = "studio-new-page";
 
-/// Has every chapter but the first begin with that.
-fn set_apart(files: &mut Files, chapters: usize) {
-    let package = String::from_utf8_lossy(&files["OEBPS/content.opf"]).into_owned();
-    for index in 1..chapters {
-        let start = format!("<item id=\"c{index}\" href=\"");
-        let Some((_, rest)) = package.split_once(&start) else { continue };
-        let href = rest.split('"').next().unwrap_or_default();
-        let Some(data) = files.get_mut(&format!("OEBPS/{href}")) else { continue };
-        let text = String::from_utf8_lossy(data);
-        let body = text.find("<body").and_then(|at| Some(at + text[at..].find('>')? + 1));
-        if let Some(body) = body {
-            let (before, after) = text.split_at(body);
-            *data = format!("{before}<div class=\"{APART}\"></div>{after}").into_bytes();
-        }
-    }
-}
+/// What a place without a heading has for the table of contents.
+const BOOKMARK: &str = "studio-bookmark";
 
 /// How the PDF of a book is.
 #[derive(Clone, Serialize, Deserialize)]
@@ -137,6 +128,33 @@ impl Sheet {
         known.unwrap_or(&PAPERS[0]).2
     }
 
+    /// Has each chapter but the first begin on a new page, if they are to, and
+    /// what is in the table of contents be a bookmark.
+    fn prepare(&self, book: &Book, files: &mut Files) {
+        let root = root(book);
+        let bookmark = |title: &str, depth: usize| {
+            // The title of the book is above them all.
+            let level = (depth + 2).min(6);
+            let title = escape(title);
+            format!(
+                "<span class=\"{BOOKMARK}\" role=\"heading\" aria-level=\"{level}\">{title}</span>"
+            )
+        };
+        for (path, text) in book.marked(bookmark) {
+            files.insert(place(root, &path), text.into_bytes());
+        }
+        let spine = book.package().spine.iter().skip(1).filter(|_| self.is_apart);
+        for path in spine {
+            let Some(data) = files.get_mut(&place(root, path)) else { continue };
+            let text = String::from_utf8_lossy(data);
+            let body = text.find("<body").and_then(|at| Some(at + text[at..].find('>')? + 1));
+            if let Some(body) = body {
+                let (before, after) = text.split_at(body);
+                *data = format!("{before}<div class=\"{APART}\"></div>{after}").into_bytes();
+            }
+        }
+    }
+
     /// `page` on this paper, whatever the styles of the book say of it.
     fn dress(&self, page: &str) -> String {
         let [width, height] = self.size();
@@ -145,7 +163,8 @@ impl Sheet {
         let style = format!(
             "<style>@page{{size:{width}mm {height}mm !important;\
              margin:{}mm {side}mm {}mm !important}}\
-             h1,h2,h3,h4,h5,h6{{break-after:avoid}}.{APART}{{break-before:page}}</style></head>",
+             h1,h2,h3,h4,h5,h6{{break-after:avoid}}.{APART}{{break-before:page}}\
+             .{BOOKMARK}{{position:absolute;font-size:1px;color:transparent}}</style></head>",
             side + 2,
             side + 4,
         );
@@ -197,7 +216,9 @@ impl Dialog for Pdf {
         check(ui, words, true, &mut sheet.is_numbered, "Number the pages");
         check(ui, words, true, &mut sheet.is_apart, "Begin each chapter on a new page");
         check(ui, words, true, &mut sheet.opens, "Open the PDF when it is ready");
-        ui.weak(words.get("The headings of the chapters become the bookmarks of the PDF."));
+        ui.weak(
+            words.get("The headings and the table of contents become the bookmarks of the PDF."),
+        );
     }
 
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
@@ -207,8 +228,7 @@ impl Dialog for Pdf {
         }
         studio.chess.sheet = self.sheet.clone();
         let place = (studio.ask)(&studio.words, Ask::Export(&studio.name_as("pdf"))).pop();
-        let (Some(path), Some((page, beside))) = (place, studio.printed(self.sheet.is_apart))
-        else {
+        let (Some(path), Some((page, beside))) = (place, studio.printed(Some(&self.sheet))) else {
             return Ok(());
         };
         let Sheet { opens, .. } = self.sheet;
@@ -219,6 +239,7 @@ impl Dialog for Pdf {
     }
 }
 
+/// Writes a file whole or not at all.
 pub fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".part");
@@ -305,13 +326,14 @@ impl Studio {
         }
     }
 
-    /// The whole book as a page to be printed, and what it wants beside it.
-    fn printed(&self, is_apart: bool) -> Option<(String, Vec<Built>)> {
+    /// The whole book as a page to be printed, or to be a PDF on that `sheet`, and
+    /// what it wants beside it.
+    fn printed(&self, sheet: Option<&Sheet>) -> Option<(String, Vec<Built>)> {
         let book = self.book()?;
         let package = book.package();
         let mut files = files_of(book);
-        if is_apart {
-            set_apart(&mut files, package.spine.len());
+        if let Some(sheet) = sheet {
+            sheet.prepare(book, &mut files);
         }
         let (page, beside) =
             assemble(&files, &package.title, &language(book), true, Assets::Beside);
@@ -326,7 +348,7 @@ impl Studio {
         }
         if cfg!(windows) {
             self.dialog = Some(Opened::new(Pdf { sheet: self.chess.sheet.clone() }));
-        } else if let Some((page, beside)) = self.printed(false) {
+        } else if let Some((page, beside)) = self.printed(None) {
             self.print_sheet(ctx, page, beside);
             self.say("To have a PDF, choose to save as PDF in the dialog to print.");
         }
@@ -408,9 +430,39 @@ mod tests {
     }
 
     #[test]
+    fn what_only_the_contents_name_is_a_bookmark() {
+        let mut book = book();
+        let nav = "<html><body><nav epub:type=\"toc\"><ol><li><a href=\"../t/a.xhtml\">A &amp; B</a>\
+                   </li></ol></nav></body></html>";
+        let opf = book.text("ops/p.opf").unwrap().replace(
+            "</manifest>",
+            "<item id=\"n\" href=\"n/nav.xhtml\" properties=\"nav\" \
+             media-type=\"application/xhtml+xml\"/></manifest>",
+        );
+        book = Book::of([
+            (
+                "META-INF/container.xml".to_string(),
+                book.bytes("META-INF/container.xml").unwrap().to_vec(),
+            ),
+            ("ops/p.opf".into(), opf.into_bytes()),
+            ("ops/n/nav.xhtml".into(), nav.as_bytes().to_vec()),
+            ("ops/b.xhtml".into(), book.bytes("ops/b.xhtml").unwrap().to_vec()),
+            ("ops/t/a.xhtml".into(), book.bytes("ops/t/a.xhtml").unwrap().to_vec()),
+        ]);
+        let mut files = files_of(&book);
+        Sheet::default().prepare(&book, &mut files);
+        let (page, _) = assemble(&files, "x", "pt", true, Assets::Beside);
+        let mark = "role=\"heading\" aria-level=\"2\">A &amp; B</span><p>um</p>";
+        assert!(page.contains(mark), "{page}");
+        // The page of a website has none.
+        assert!(!page_of(&book).contains(BOOKMARK));
+    }
+
+    #[test]
     fn each_chapter_but_the_first_begins_on_a_new_page() {
-        let mut files = files_of(&book());
-        set_apart(&mut files, 2);
+        let book = book();
+        let mut files = files_of(&book);
+        Sheet::default().prepare(&book, &mut files);
         let (page, _) = assemble(&files, "x", "pt", true, Assets::Beside);
         let mark = format!("<div class=\"{APART}\"></div>");
         assert_eq!(page.matches(&mark).count(), 1);

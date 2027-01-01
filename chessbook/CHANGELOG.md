@@ -74,7 +74,8 @@
   livro a partir do PGN, e exportar o PGN, uma página HTML, o site em uma pasta ou um PDF.
 - No Windows, o PDF do livro é gravado direto no arquivo, sem passar pelo diálogo de
   impressão. Dá para escolher o tamanho do papel, numerar as páginas e começar cada capítulo
-  em página nova. Os títulos dos capítulos viram os marcadores do PDF.
+  em página nova. Os títulos dos capítulos e as entradas do sumário viram os marcadores do
+  PDF, e assim cada partida tem o seu.
 - Na página HTML única e no PDF, um link para um capítulo inteiro leva ao começo dele. Antes,
   só funcionavam os links para um ponto do capítulo.
 - *Glossário e chaves*, no menu *Xadrez*: as palavras que a tradução deve trocar e as chaves
@@ -109,7 +110,7 @@
   nem o que se refaz depois de traduzido. Os diagramas impressos com essas fontes, quando
   instaladas, também voltam a ser reconhecidos.
 - Validar o xadrez do livro e ir direto ao problema.
-- Verificar o código dos capítulos, com a lista de erros, a linha de cada um e a
+- Verificar o código dos capítulos, com a lista de todos os erros, a linha de cada um e a
   exportação da lista. Validar as folhas de estilo no W3C, com um botão para cada
   uma: nada é enviado sem o clique.
 - Reparar todos os capítulos, com ou sem indentação nova. Dá para desfazer em cada um.

@@ -360,6 +360,32 @@ impl Book {
         headings
     }
 
+    /// The chapters with a mark at each place the table of contents leads to
+    /// where no heading says so. `mark` makes it of the title and of how deep the
+    /// entry is, from zero.
+    pub fn marked(&self, mark: impl Fn(&str, usize) -> String) -> BTreeMap<String, String> {
+        let contents = self.contents();
+        let mut entries = Vec::new();
+        flatten(&contents, 0, &mut entries);
+        let mut marked = BTreeMap::new();
+        for path in self.chapters() {
+            let text = self.text(path).unwrap_or_default();
+            let tree = Tree::new(&text);
+            let changes: Vec<Change> = entries
+                .iter()
+                .filter(|(_, target, title)| target.path == path && !title.is_empty())
+                .filter_map(|(depth, target, title)| {
+                    let at = unheaded(&tree, &target.id, title)?;
+                    Some((at..at, mark(title, *depth)))
+                })
+                .collect();
+            if !changes.is_empty() {
+                marked.insert(path.to_string(), splice(&text, changes));
+            }
+        }
+        marked
+    }
+
     /// The chapters that are read in their turn, but for the navigation.
     pub(crate) fn chapters(&self) -> Vec<&str> {
         let mut seen = HashSet::new();
@@ -477,6 +503,39 @@ fn level(element: &Element) -> Option<u8> {
     }
 }
 
+/// The entries that lead somewhere, in their order, and how deep each is.
+fn flatten<'e>(entries: &'e [Entry], depth: usize, all: &mut Vec<(usize, &'e Target, &'e str)>) {
+    for entry in entries {
+        all.extend(entry.target.as_ref().map(|target| (depth, target, entry.title.trim())));
+        flatten(&entry.children, depth + 1, all);
+    }
+}
+
+/// Where a mark for the element with an id goes, or for the whole chapter where
+/// there is no id. Nowhere if a heading there is enough.
+fn unheaded(tree: &Tree, id: &str, title: &str) -> Option<usize> {
+    let (start, at) = if id.is_empty() {
+        let body = tree.find("body")?;
+        (body.inner.start, body.inner.start)
+    } else {
+        let (element, _) = tree.ids().find(|(_, it)| it == id)?;
+        let holds_nothing =
+            tree.text[element.tag.clone()].ends_with("/>") || crate::markup::is_empty(element.name);
+        // Inside it, so that both are on the same page.
+        let at = if holds_nothing { element.tag.start } else { element.tag.end };
+        (element.tag.start, at)
+    };
+    let says_so = |heading: &Element| {
+        let from = heading.whole.start;
+        heading.whole.contains(&start)
+            || from >= start
+                && (tree.read(start..from).trim().is_empty()
+                    || heading_title(tree, heading) == title)
+    };
+    let mut headings = tree.elements.iter().filter(|element| level(element).is_some());
+    (!headings.any(says_so)).then_some(at)
+}
+
 /// Puts each entry under the last one before it of a lesser level.
 fn nest(listed: Vec<(u8, Entry)>) -> Vec<Entry> {
     // The entries still open to more, each with its level.
@@ -542,6 +601,30 @@ pub(crate) mod tests {
     </navPoint>
     <navPoint><navLabel><text>Três</text></navLabel><content src="Texto/b%20b.xhtml"/></navPoint>
   </navMap></ncx>"##;
+
+    #[test]
+    fn what_is_listed_and_has_no_heading_is_marked() {
+        let nav = "<html><body><nav epub:type='toc'><ol>\
+            <li><a href='Texto/a.xhtml'>A</a><ol>\
+            <li><a href='Texto/a.xhtml#g1'>Jogo &amp; 1</a></li>\
+            <li><a href='Texto/a.xhtml#g2'>Jogo 2</a></li>\
+            <li><a href='Texto/a.xhtml#g3'>Jogo 3</a></li>\
+            <li><a href='Texto/a.xhtml#nada'>Nada</a></li></ol></li>\
+            <li><a href='Texto/b%20b.xhtml'>Três</a></li></ol></nav></body></html>";
+        let mut book = new();
+        book.set_text("O/nav.xhtml", nav);
+        let page = "<html><body><h1>A</h1><div id='g1'><p>e4</p></div><div id='g2'><h2>x</h2>\
+            </div><p>d4<br id='g3'/></p></body></html>";
+        book.set_text("O/Texto/a.xhtml", page);
+        let marked = book.marked(|title, depth| format!("[{depth} {title}]"));
+        let page = page
+            .replace("'g1'>", "'g1'>[1 Jogo & 1]")
+            .replace("<br id='g3'", "[1 Jogo 3]<br id='g3'");
+        assert_eq!(marked["O/Texto/a.xhtml"], page);
+        // Its headings come after some text, and say something else.
+        assert!(marked["O/Texto/b b.xhtml"].starts_with("<html><body>[0 Três]<p>antes"));
+        assert_eq!(marked.len(), 2);
+    }
 
     #[test]
     fn the_points_are_numbered_and_the_rest_stays() {

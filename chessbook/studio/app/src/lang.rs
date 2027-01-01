@@ -908,11 +908,12 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
     ("A5 (14.8 × 21 cm)", "A5 (14,8 × 21 cm)"),
     ("B5 (17.6 × 25 cm)", "B5 (17,6 × 25 cm)"),
     ("Number the pages", "Numerar as páginas"),
+    ("Problems found: %1", "Problemas encontrados: %1"),
     ("Begin each chapter on a new page", "Começar cada capítulo em página nova"),
     ("Open the PDF when it is ready", "Abrir o PDF quando ficar pronto"),
     (
-        "The headings of the chapters become the bookmarks of the PDF.",
-        "Os títulos dos capítulos viram os marcadores do PDF.",
+        "The headings and the table of contents become the bookmarks of the PDF.",
+        "Os títulos e o sumário viram os marcadores do PDF.",
     ),
     (
         "A PDF is being written. Wait for it to be ready.",
