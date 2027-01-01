@@ -81,6 +81,10 @@
   confere cada uma ao lado do que foi lido, aprova e passa à próxima. Cada troca pode ser
   desfeita em separado, com *Desfazer* no capítulo.
 - Girar a posição lida não apaga mais o que você corrigiu nela.
+- As fontes de xadrez voltam a funcionar no programa. *Gerenciar Fontes de Xadrez* e a escolha
+  da fonte no estilo do livro vinham vazios, e um livro com diagramas em fonte não era feito,
+  nem o que se refaz depois de traduzido. Os diagramas impressos com essas fontes, quando
+  instaladas, também voltam a ser reconhecidos.
 - Validar o xadrez do livro e ir direto ao problema.
 - Verificar o código dos capítulos, com a lista de erros, a linha de cada um e a
   exportação da lista. Validar as folhas de estilo no W3C, com um botão para cada

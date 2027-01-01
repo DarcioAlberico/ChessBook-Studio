@@ -31,7 +31,6 @@ pub struct Fonts {
     job: Option<Job<Result<Value, String>>>,
     wants_list: bool,
     wants_folder: bool,
-    said: String,
 }
 
 impl Fonts {
@@ -160,8 +159,6 @@ impl Dialog for Fonts {
         });
         if self.job.is_some() {
             ui.spinner();
-        } else if !self.said.is_empty() {
-            ui.label(&self.said);
         }
         ui.horizontal(|ui| {
             self.wants_list |= ui.button(words.get("Refresh")).clicked();
@@ -173,7 +170,7 @@ impl Dialog for Fonts {
         });
     }
 
-    fn follow_up(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
+    fn follow_up(&mut self, _: &mut Studio, ctx: &Context) -> Result<(), String> {
         if std::mem::take(&mut self.wants_list) {
             self.job =
                 Some(Job::start(ctx, |teller| teller.tell(ask("font_profiles", &json!({})))));
@@ -191,10 +188,6 @@ impl Dialog for Fonts {
         let reply = reply?;
         (self.profiles, self.folder) = (reply.list("profiles").to_vec(), reply.text("user_dir"));
         (self.sampled, self.chosen) = (None, self.chosen.min(self.profiles.len().max(1) - 1));
-        self.said.clear();
-        if self.profiles.is_empty() {
-            self.said = studio.words.get("No chess font profiles were found.").to_string();
-        }
         Ok(())
     }
 

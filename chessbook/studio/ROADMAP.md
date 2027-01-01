@@ -387,9 +387,9 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 - O leitor também foi medido com 636 diagramas digitais. Acertou 411 dos 420 desenhados pelo
   programa e 178 dos 216 feitos com 18 fontes de xadrez. Não lê a Chess Lucena nem a Chess
   Magnetic, e lê a Magnetic errado sem marcar dúvida.
-- O programa ainda não carrega os perfis de fontes que vêm no pacote; só os plugins os usam.
-  Sem eles, os números são 571 dos 600, 412 dos 420 e 90 dos 216. O defeito é anterior a esta
-  etapa.
+- Um diagrama só é comparado com as fontes de xadrez instaladas no computador. O programa traz
+  os perfis delas, que dizem que letra desenha cada peça, e não as fontes. Sem nenhuma
+  instalada, os números são 571 dos 600, 412 dos 420 e 90 dos 216.
 - Um diagrama visto pelas pretas e sem coordenadas é lido como se as brancas estivessem
   embaixo. Em 58 de 60, a posição saiu girada; o aviso sobre os peões apareceu em 36 deles. A
   janela sempre diz que o lado foi suposto.

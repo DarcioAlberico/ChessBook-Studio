@@ -68,7 +68,9 @@ pub fn call(function: &str, args: &Value) -> Option<Result<Value>> {
         }
         "available_profiles" => Ok(fontprofile::available_profiles()
             .into_iter()
-            .map(|(name, path)| (name, json!(path.to_string_lossy().into_owned())))
+            .filter_map(|(name, origin)| {
+                Some((name, json!(origin.path()?.to_string_lossy().into_owned())))
+            })
             .collect()),
         "load_profile" => {
             fontprofile::load_profile(&args.text("identifier")).map(|profile| profile.to_value())

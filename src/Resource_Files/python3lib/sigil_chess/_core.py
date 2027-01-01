@@ -42,5 +42,5 @@ __all__ = [
     "write_epub",
 ]
 
-# The font profiles are data files of this package, and the core has to find them.
+# The core has the font profiles in it, but ``available_profiles`` tells their files.
 call("render.set_profile_dir", {"path": Path(__file__).parent / "render" / "profiles"})

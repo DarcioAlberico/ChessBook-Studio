@@ -3,9 +3,11 @@
 //! A profile says how one font encodes a board: which character is an empty
 //! light square, which a black knight on a dark one, which draw the frame.
 //! Every family does it differently, so profiles are derived from the font file
-//! (chessbook/tools/derive_font_profile.py). They ship as JSON beside the Python
-//! package; users add theirs in `~/.chessbook/fontprofiles/`.
+//! (chessbook/tools/derive_font_profile.py). They are JSON files beside the
+//! Python package, and in this crate as well, for a program that has no package
+//! around it; users add theirs in `~/.chessbook/fontprofiles/`.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
@@ -142,10 +144,63 @@ impl FontProfile {
     }
 }
 
+/// The shipped profiles, by identifier.
+macro_rules! shipped {
+    ($($name:literal),+ $(,)?) => {
+        [$((
+            $name,
+            include_str!(concat!(
+                "../../../../../src/Resource_Files/python3lib/sigil_chess/render/profiles/",
+                $name,
+                ".json"
+            )),
+        )),+]
+    };
+}
+
+const SHIPPED: [(&str, &str); 18] = shipped![
+    "chess-7",
+    "chess-adventurer",
+    "chess-alfonso-x",
+    "chess-cases",
+    "chess-condal",
+    "chess-harlequin",
+    "chess-kingdom",
+    "chess-leipzig",
+    "chess-line",
+    "chess-lucena",
+    "chess-magnetic",
+    "chess-maya",
+    "chess-mediaeval",
+    "chess-millennia-d",
+    "chess-millennia-l",
+    "chess-motif",
+    "chessalpha",
+    "chessmerida",
+];
+
+/// Where a profile is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// In this program, with its text.
+    Shipped(&'static str),
+    File(PathBuf),
+}
+
+impl Origin {
+    /// The file it is in, if it is in one.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Origin::Shipped(_) => None,
+            Origin::File(path) => Some(path),
+        }
+    }
+}
+
 static BUILTIN_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
 
-/// Says where the shipped profiles are, which only the package around this
-/// crate knows.
+/// Has the shipped profiles read from a folder rather than from this program.
+/// The Python package tells where each of them is, and only it knows that.
 pub fn set_builtin_dir(directory: &str) {
     *BUILTIN_DIR.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(directory.into());
 }
@@ -159,16 +214,20 @@ pub fn user_profile_dir() -> PathBuf {
 
 /// Every profile that can be loaded, by identifier. A user's own comes before a
 /// shipped one of the same name, so that a shipped one can be corrected.
-pub fn available_profiles() -> IndexMap<String, PathBuf> {
+pub fn available_profiles() -> IndexMap<String, Origin> {
     let builtin = BUILTIN_DIR.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     let mut found = IndexMap::new();
+    if builtin.is_none() {
+        found.extend(SHIPPED.map(|(name, text)| (name.to_string(), Origin::Shipped(text))));
+    }
     for directory in builtin.into_iter().chain([user_profile_dir()]) {
         let entries = std::fs::read_dir(directory).into_iter().flatten().flatten();
         let mut paths: Vec<PathBuf> = entries.map(|entry| entry.path()).filter(is_json).collect();
         paths.sort();
         for path in paths {
             if let Some(stem) = path.file_stem() {
-                found.insert(stem.to_string_lossy().into_owned(), path);
+                let name = stem.to_string_lossy().into_owned();
+                found.insert(name, Origin::File(path));
             }
         }
     }
@@ -182,9 +241,9 @@ fn is_json(path: &PathBuf) -> bool {
 }
 
 pub fn load_profile(identifier: &str) -> Result<FontProfile> {
-    let paths = available_profiles();
-    let Some(path) = paths.get(identifier) else {
-        let mut known: Vec<&str> = paths.keys().map(String::as_str).collect();
+    let profiles = available_profiles();
+    let Some(origin) = profiles.get(identifier) else {
+        let mut known: Vec<&str> = profiles.keys().map(String::as_str).collect();
         known.sort_unstable();
         let known = if known.is_empty() { "none".into() } else { known.join(", ") };
         return Err(profile_error(format!(
@@ -192,8 +251,43 @@ pub fn load_profile(identifier: &str) -> Result<FontProfile> {
             pystr::repr(identifier)
         )));
     };
-    let text = std::fs::read_to_string(path)?;
+    let text = match origin {
+        Origin::Shipped(text) => Cow::Borrowed(*text),
+        Origin::File(path) => std::fs::read_to_string(path)?.into(),
+    };
     let data: Value = serde_json::from_str(&text)
         .map_err(|error| Error::new("JSONDecodeError", error.to_string()))?;
     FontProfile::from_value(&data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shipped_profile_is_in_the_program() {
+        let folder = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../src/Resource_Files/python3lib/sigil_chess/render/profiles"
+        );
+        let files = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+        let mut names: Vec<String> = files
+            .filter(is_json)
+            .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, SHIPPED.map(|(name, _)| name));
+        for (name, text) in SHIPPED {
+            let profile = FontProfile::from_value(&serde_json::from_str(text).unwrap()).unwrap();
+            assert_eq!(profile.identifier, name);
+        }
+    }
+
+    #[test]
+    fn a_profile_is_there_without_a_package_around() {
+        assert!(SHIPPED.iter().all(|(name, _)| available_profiles().contains_key(*name)));
+        assert_eq!(load_profile("chessmerida").unwrap().display_name, "Chess Merida");
+        let error = load_profile("nothing").unwrap_err();
+        assert!(error.message.contains("chessmerida"), "{}", error.message);
+    }
 }

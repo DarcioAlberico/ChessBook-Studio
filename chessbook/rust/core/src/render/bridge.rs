@@ -63,12 +63,14 @@ fn piece_set(request: &Value) -> Result<Value> {
 fn font_profiles() -> Value {
     let installed = installed_families();
     let user_dir = user_profile_dir().to_string_lossy().into_owned();
-    let mut paths: Vec<_> = available_profiles().into_iter().collect();
-    paths.sort();
-    let profiles: Vec<Value> = paths
+    let mut origins: Vec<_> = available_profiles().into_iter().collect();
+    origins.sort_by(|(one, _), (other, _)| one.cmp(other));
+    let profiles: Vec<Value> = origins
         .into_iter()
-        .map(|(identifier, path)| {
-            let path = path.to_string_lossy().into_owned();
+        .map(|(identifier, origin)| {
+            // One that came with the program is in no file.
+            let path = origin.path().map(|path| path.to_string_lossy().into_owned());
+            let path = path.unwrap_or_default();
             match load_profile(&identifier) {
                 Ok(profile) => json!({
                     "id": identifier,

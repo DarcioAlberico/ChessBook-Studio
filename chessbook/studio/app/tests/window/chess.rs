@@ -392,6 +392,52 @@ fn what_the_plugins_have_is_told_or_why_it_cannot_be() {
     });
 }
 
+#[test]
+fn the_chess_fonts_are_known_without_a_plugin() {
+    let mut window = imported();
+    chess(&mut window, "Manage Chess Fonts...");
+    wait(&mut window, "the fonts", |window| has(window, "Chess Merida"));
+    // Whether the font itself is on this machine is another matter.
+    for name in ["Chess Alpha", "Chess Leipzig", "Chess Motif"] {
+        assert!(has(&window, name), "{name}");
+    }
+    assert!(!has(&window, "will not load"));
+    window.get_by_label_contains("Chess Merida").click();
+    settle(&mut window);
+    assert!(has(&window, "Family: Chess Merida"));
+    tap(&mut window, "Close");
+    // A book may have its diagrams in any of them.
+    chess(&mut window, "Book Style...");
+    window.get_by_label_contains("Draw figurines with the chess font").click();
+    settle(&mut window);
+    window.get_by_role_and_label(Role::ComboBox, "Chess font:").click();
+    settle(&mut window);
+    window.get_by_label("chess-leipzig").click();
+    settle(&mut window);
+    tap(&mut window, "Apply and rebuild");
+    wait_for_book(&mut window);
+    let project = text(&window, &paths(&window, "project.json").pop().unwrap());
+    assert!(project.contains("\"font_profile\": \"chess-leipzig\""), "{project}");
+}
+
+#[test]
+fn a_book_that_was_prepared_for_translation_gets_its_diagrams_in_a_font() {
+    let mut window = imported();
+    chess(&mut window, "Book Style...");
+    window.get_by_label_contains("Prepare for online translation").click();
+    settle(&mut window);
+    tap(&mut window, "Apply and rebuild");
+    wait_for_book(&mut window);
+    let style = |window: &Window| text(window, &paths(window, "chessbook.css").pop().unwrap());
+    assert!(!style(&window).contains("Chess Merida"));
+    chess(&mut window, "Rebuild Book from PGN");
+    wait_for_book(&mut window);
+    assert!(style(&window).contains("Chess Merida"));
+    let project = text(&window, &paths(&window, "project.json").pop().unwrap());
+    assert!(project.contains("\"diagram_mode\": \"font\""), "{project}");
+    assert!(game(&window, 1).contains("[White \"Ana\"]"));
+}
+
 /// A diagram seen from Black's side, as a book may have one.
 const PICTURE: &[u8] = include_bytes!("../../../../tests/corpus/diagrams/midgame_black.png");
 const MIDDLE: &str = "r1bq1rk1/pp2ppbp/3p1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R";
