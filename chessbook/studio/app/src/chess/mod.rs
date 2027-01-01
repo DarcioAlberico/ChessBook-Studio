@@ -20,6 +20,7 @@ mod read;
 mod read_all;
 mod restore;
 mod settings;
+mod terms;
 mod translate;
 mod translator;
 
@@ -38,6 +39,7 @@ use crate::{Ask, CTRL_SHIFT, Command, Entry, Question, Studio, entry, plain, sho
 pub use check::{texts, texts_of_issues};
 pub use core::{Job, News, ask};
 pub use drawing::picture as texture;
+pub use export::write_whole;
 pub use game::is_pgn;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +53,7 @@ pub enum Act {
     Rebuild,
     Translate,
     TranslateGames,
+    Terms,
     ExportPage,
     ExportFolder,
     ExportPdf,
@@ -75,13 +78,14 @@ const DIAGRAMS: [Entry; 6] = [
     plain("Read Diagram from Image...", Command::Chess(Act::ReadDiagram)),
     plain("Read All Diagrams in Book...", Command::Chess(Act::ReadAll)),
 ];
-const GAMES: [Entry; 6] = [
+const GAMES: [Entry; 7] = [
     plain("Import PGN...", Command::Chess(Act::Import)),
     plain("Export PGN...", Command::Chess(Act::ExportPgn)),
     plain("Book Style...", Command::Chess(Act::Style)),
     plain("Rebuild Book from PGN", Command::Chess(Act::Rebuild)),
     plain("Translate Book...", Command::Chess(Act::Translate)),
     plain("Translate PGN...", Command::Chess(Act::TranslateGames)),
+    plain("Glossary and Keys...", Command::Chess(Act::Terms)),
 ];
 const EXPORTS: [Entry; 3] = [
     plain("Single HTML File...", Command::Chess(Act::ExportPage)),
@@ -115,6 +119,8 @@ pub struct Chess {
     pub home: translator::Home,
     /// What the last translation was asked to be.
     pub wishes: translate::Wishes,
+    /// How the last PDF was asked to be.
+    pub sheet: export::Sheet,
     /// How the one of a list of the automation ended.
     pub translated: Option<Result<(), String>>,
     /// Where the last sample of a design is, for the browser to read it.
@@ -131,6 +137,7 @@ pub struct Kept {
     is_shown: bool,
     is_flipped: bool,
     wishes: translate::Wishes,
+    sheet: export::Sheet,
 }
 
 impl Chess {
@@ -140,12 +147,13 @@ impl Chess {
             is_shown: self.is_shown,
             is_flipped: self.pane.board.is_flipped,
             wishes: self.wishes.clone(),
+            sheet: self.sheet.clone(),
         }
     }
 
     pub fn restore(&mut self, kept: Kept) {
         (self.engine, self.is_shown) = (kept.engine, kept.is_shown);
-        self.wishes = kept.wishes;
+        (self.wishes, self.sheet) = (kept.wishes, kept.sheet);
         self.pane.board.is_flipped = kept.is_flipped;
     }
 
@@ -194,6 +202,7 @@ impl Studio {
             Act::CopyFen
             | Act::Import
             | Act::TranslateGames
+            | Act::Terms
             | Act::Fonts
             | Act::Engine
             | Act::ReadDiagram
@@ -252,6 +261,7 @@ impl Studio {
             }
             Act::Translate => self.translate_book(ctx),
             Act::TranslateGames => self.translate_games(ctx),
+            Act::Terms => self.open_terms(),
             Act::Style => {
                 self.rebuild_book(ctx, true);
             }

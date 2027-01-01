@@ -28,6 +28,9 @@ wry = "0.58.2"
 # To inspect the page. On macOS it would take what Apple keeps to itself.
 [target.'cfg(windows)'.dependencies]
 wry = { version = "0.58.2", features = ["devtools"] }
+# To have the page written as a PDF, which wry has no word for.
+webview2-com = "0.39.1"
+windows-core = "0.62.2"
 
 # On Linux the web view is of GTK, which only shows it inside a window of X11.
 [target.'cfg(target_os = "linux")'.dependencies]

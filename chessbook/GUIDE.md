@@ -24,7 +24,8 @@ que o resto faz diferente do Sigil está no [roteiro](studio/ROADMAP.md).
 | **Traduzir PGN…** | Traduz os comentários das partidas de um arquivo e grava outro. Não precisa de livro aberto. |
 | **Salvar Livro Como ▸ Arquivo HTML único** | Um arquivo só, autocontido: estilos embutidos, diagramas embutidos, nada a buscar. |
 | **Salvar Livro Como ▸ Pasta de HTML** | A árvore sem o empacotamento EPUB, com `index.html` na porta. |
-| **Salvar Livro Como ▸ PDF…** | Abre o diálogo de impressão com o livro inteiro; escolha nele salvar como PDF. |
+| **Salvar Livro Como ▸ PDF…** | Grava o livro inteiro num PDF, no tamanho de papel escolhido, com páginas numeradas e marcadores. Ver [Salvar como HTML e PDF](#salvar-como-html-e-pdf). |
+| **Glossário e chaves…** | As palavras que a tradução deve trocar, e as chaves dos serviços de tradução. |
 | **Ler Diagrama de Imagem…** | Uma imagem → FEN, com revisão. |
 | **Ler Todos os Diagramas do Livro…** | Em lote, **do pior para o melhor**. Só a imagem que você conferiu e aprovou dá lugar ao diagrama. |
 | **Analisar Posição** · **Analisar Partida…** | A opinião de um motor UCI instalado nesta máquina. Ver [Motor](#motor). |
@@ -260,9 +261,14 @@ anotador chama.
 
 ## Salvar como HTML e PDF
 
-Os três saem do **mesmo** documento montado. O PDF é a impressão dele, pelo
-navegador que mostra a página: no diálogo que se abre, escolha *Salvar como PDF*
-(ou *Microsoft Print to PDF*, ou *Imprimir em arquivo*, conforme o sistema).
+Os três saem do **mesmo** documento montado. No Windows, o PDF é gravado direto
+no arquivo que você escolher. Antes, uma janela pergunta o tamanho do papel (A4,
+A5, B5, 16 × 23 cm, Carta ou 6 × 9 polegadas), se as páginas são numeradas e se
+cada capítulo começa em página nova. Os títulos dos capítulos viram os marcadores
+do PDF, e os links de um capítulo para outro continuam funcionando.
+
+No Linux e no Mac, abre-se o diálogo de impressão: escolha nele salvar como PDF
+ou imprimir em arquivo.
 
 **O PDF não é para gráfica.** É RGB, sem sangria, sem marcas de corte e sem
 perfil de cor — um PDF para ler na tela e imprimir em casa. Quem precisa de
@@ -380,6 +386,9 @@ O que os dois fazem que um tradutor comum não faz:
   original antes do envio, `automatic` na tradução ao voltar, `suggestion`
   só avisam. O programa já traz terminologia de xadrez (inglês → pt, es, fr,
   de, it, ru); uma regra sua com o mesmo padrão e escopo substitui a dele.
+  **Xadrez > Glossário e chaves…** muda as suas regras sem abrir o arquivo, e os
+  seus comentários nele ficam. Uma regra `automatic` nova vale também para o que
+  já está na memória de tradução.
 - **Relatório de QA**: tradução quase igual ao original, símbolo de avaliação
   ou NAG perdido, sugestão do glossário cujo padrão ainda está na tradução
   (*White*, *rook*) e terminologia suspeita (*check* → *cheque*, *file* →
@@ -392,7 +401,8 @@ O que os dois fazem que um tradutor comum não faz:
   ~1 s por bloco no `gemma4:e4b`, marcadores conferidos e refeitos, e a
   qualidade nos testes foi igual ou melhor que a do Google — "após o lance"
   onde o Google disse "após a mudança"); *DeepL* e *Google Cloud* oficiais,
-  para quem puser a chave em `%APPDATA%\ChessBook Studio\translator.json`.
+  para quem puser a chave em **Xadrez > Glossário e chaves…** (ela fica em
+  `%APPDATA%\ChessBook Studio\translator.json`, sem cifra).
   A memória guarda as traduções de cada serviço separadas (`pt@ollama`).
 - **HTTP 429 é espera, não falha.** O endpoint público bloqueia o endereço
   por alguns minutos depois de uso pesado (o outro tradutor na mesma máquina

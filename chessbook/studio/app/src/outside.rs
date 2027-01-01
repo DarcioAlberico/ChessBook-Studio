@@ -24,6 +24,18 @@ const REMEMBERED: usize = 5;
 /// Starts a program with these arguments, without waiting for it.
 pub type Launching = dyn Fn(&Path, &[OsString]) -> std::io::Result<()>;
 
+/// Has the system open a folder, or a file in the program that is for it.
+pub fn show(path: &Path) -> std::io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program).arg(path).spawn().map(drop)
+}
+
 pub fn launch(program: &Path, arguments: &[OsString]) -> std::io::Result<()> {
     // On a Mac a program is a folder, which only the system can open.
     let mut command = if cfg!(target_os = "macos") && program.is_dir() {

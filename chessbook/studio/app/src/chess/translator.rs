@@ -9,10 +9,11 @@ use sigil_chess::core::pgn::{ParseIssue, ParseReport, game_to_pgn, read_pgn_byte
 use sigil_chess::json::{Get, Value, json, pretty};
 use sigil_chess::translate::document::{Document, Rendering};
 use sigil_chess::translate::glossary::{Rule, with_seeds};
+use sigil_chess::translate::glossary_file::{self, GlossaryFile};
 use sigil_chess::translate::run::{
     Answer, Host, Options, Outcome, Report, translate_comments, translate_units,
 };
-use sigil_chess::translate::{glossary_file, service};
+use sigil_chess::translate::service;
 use sigil_chess_io::memory::Memory;
 use sigil_chess_io::model::Model;
 use sigil_chess_io::proxy::proxy_for;
@@ -21,6 +22,7 @@ use sigil_chess_io::wait::{Listener, Stop};
 use sigil_chess_io::web::Web;
 
 use super::core::Teller;
+use super::export::write_whole;
 
 /// Letters in one request, for a service that takes many texts at once.
 const BATCH: usize = 4500;
@@ -101,6 +103,56 @@ impl Home {
         let moment: String = studio_book::now().chars().filter(char::is_ascii_digit).collect();
         let name = format!("{}_{}_{moment}.qa.txt", plain(book), plain(target));
         self.0.join("reports").join(name)
+    }
+}
+
+/// One of the files of the user as it was read, for what another program writes in
+/// it later not to be lost.
+pub struct Draft {
+    path: PathBuf,
+    was: String,
+}
+
+impl Home {
+    /// The settings of the services as the user has them, which may not be all.
+    pub fn services(&self) -> Result<(Draft, Value), String> {
+        let (path, was) =
+            self.read_or_begin("translator.json", &pretty(&service::default_config()))?;
+        let value = was.parse::<Value>().map_err(|error| explain(&path, error))?;
+        if !value.is_object() {
+            return Err(explain(&path, "{ }?"));
+        }
+        Ok((Draft { path, was }, value))
+    }
+
+    pub fn words(&self) -> Result<(Draft, GlossaryFile), String> {
+        let (path, was) = self.read_or_begin("glossary.txt", glossary_file::TEMPLATE)?;
+        let file = GlossaryFile::read(&was).map_err(|error| explain(&path, error.message))?;
+        Ok((Draft { path, was }, file))
+    }
+}
+
+impl Draft {
+    /// Whether another program has changed the file since it was read.
+    pub fn is_old(&self) -> bool {
+        let present = std::fs::read(&self.path).unwrap_or_default();
+        String::from_utf8_lossy(&present).trim_start_matches('\u{feff}') != self.was
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn text(&self) -> &str {
+        &self.was
+    }
+
+    pub fn write(&mut self, text: String) -> Result<(), String> {
+        if text != self.was {
+            write_whole(&self.path, text.as_bytes()).map_err(|error| explain(&self.path, error))?;
+            self.was = text;
+        }
+        Ok(())
     }
 }
 

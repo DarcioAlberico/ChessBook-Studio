@@ -44,6 +44,11 @@ fn spine(files: &Files) -> Vec<String> {
         .collect()
 }
 
+/// The mark at the beginning of a document that is now a part of a page.
+fn mark_of(index: usize) -> String {
+    format!("cb-doc-{index}")
+}
+
 /// How many documents the reading order finds.
 ///
 /// A book with none still assembles into a valid page with a title and nothing
@@ -108,7 +113,7 @@ pub fn assemble(
     static IMAGE: LazyLock<Regex> =
         LazyLock::new(|| pattern(r#"(?i)(<img\b[^>]*\bsrc=")([^"]+)(")"#));
     static LINK: LazyLock<Regex> =
-        LazyLock::new(|| pattern(r##"(<a\b[^>]*\bhref=")([^"#:]+)#([^"]+")"##));
+        LazyLock::new(|| pattern(r##"(<a\b[^>]*\bhref=")([^"#:]+)(?:#([^"]*))?""##));
 
     let order = spine(files);
     let mut styles: String = files
@@ -139,9 +144,12 @@ pub fn assemble(
         format!(r#"url("{}")"#, &found[1])
     });
 
-    let documents: HashSet<&str> = order.iter().map(|href| file_name(href)).collect();
+    let documents: HashMap<&str, usize> =
+        order.iter().enumerate().map(|(index, href)| (file_name(href), index)).collect();
+    // The ones a link leads to as a whole, which need a mark of their own.
+    let mut whole: HashSet<usize> = HashSet::new();
     let mut sections = Vec::new();
-    for href in &order {
+    for (index, href) in order.iter().enumerate() {
         let Some(data) = files.get(&format!("OEBPS/{href}")) else { continue };
         let page = decode(data);
         let Some(body) = BODY.captures(&page).and_then(|body| body.get(1)) else { continue };
@@ -161,14 +169,27 @@ pub fn assemble(
         });
         // Links between chapters are links within the page now.
         let section = LINK.replace_all(&section, |found: &Captures| {
-            if documents.contains(file_name(&found[2])) {
-                [&found[1], "#", &found[3]].concat()
-            } else {
-                found[0].to_string()
+            let name = file_name(&found[2]).replace("%20", " ");
+            let Some(&document) = documents.get(name.as_str()) else {
+                return found[0].to_string();
+            };
+            match found.get(3).map_or("", |mark| mark.as_str()) {
+                "" => {
+                    whole.insert(document);
+                    format!("{}#{}\"", &found[1], mark_of(document))
+                }
+                mark => format!("{}#{mark}\"", &found[1]),
             }
         });
-        sections.push(section.into_owned());
+        sections.push((index, section.into_owned()));
     }
+    let sections = sections.into_iter().map(|(index, section)| {
+        if whole.contains(&index) {
+            format!("<a id=\"{}\"></a>{section}", mark_of(index))
+        } else {
+            section
+        }
+    });
 
     let heading = match title {
         "" => String::new(),
@@ -193,7 +214,7 @@ pub fn assemble(
 "#,
         language = escape(language),
         title = escape(title),
-        sections = sections.join("\n"),
+        sections = sections.collect::<Vec<_>>().join("\n"),
     );
     (html, used)
 }
@@ -238,4 +259,36 @@ fn retitled(html: &str, title: &str, language: &str) -> String {
         html = html.replacen("<html", &format!(r#"<html lang="{}""#, escape(language)), 1);
     }
     html
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_to_a_whole_chapter_leads_to_its_beginning() {
+        let package = r#"<item id="a" href="a.xhtml"/><item id="b" href="t/b c.xhtml"/>
+            <itemref idref="a"/><itemref idref="b"/>"#;
+        let links = r##"<a href="t/b%20c.xhtml">1</a><a class="x" href="t/b%20c.xhtml#m">2</a>
+            <a href="#n">3</a><a href="z.xhtml">4</a><a href="http://x.org/a">5</a>"##;
+        let files: Files = [
+            (PACKAGE, package.to_string()),
+            ("OEBPS/a.xhtml", format!("<body>{links}</body>")),
+            ("OEBPS/t/b c.xhtml", "<body><p>b</p></body>".into()),
+        ]
+        .map(|(name, text)| (name.to_string(), text.into_bytes()))
+        .into();
+        let (page, _) = assemble(&files, "", "pt", false, Assets::Inline);
+        for link in [
+            r##"<a href="#cb-doc-1">1</a>"##,
+            r##"<a class="x" href="#m">2</a>"##,
+            r##"<a href="#n">3</a>"##,
+            r#"<a href="z.xhtml">4</a>"#,
+            r#"<a href="http://x.org/a">5</a>"#,
+            r#"<a id="cb-doc-1"></a><p>b</p>"#,
+        ] {
+            assert!(page.contains(link), "{link}: {page}");
+        }
+        assert!(!page.contains("cb-doc-0"));
+    }
 }

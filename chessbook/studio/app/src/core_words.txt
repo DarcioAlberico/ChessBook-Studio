@@ -2,6 +2,30 @@
 # %5 for what changes. The first that matches is the one used. What stands for a value is
 # looked up here too, so a reason inside another sentence is translated with it.
 
+# The glossary
+glossary, line %1: %2
+na linha %1, %2
+'%1' closes nothing
+há um '%1' que não fecha nada
+'%1' was never closed
+falta fechar um '%1'
+a text was never closed
+falta fechar as aspas de um texto
+expected a text, a number or a list here (is a comma or a quote missing?)
+era esperado um texto, um número ou uma lista (falta uma vírgula ou aspas?)
+\N{...} is not supported; type the character
+\N{...} não serve aqui: digite a própria letra
+a character code is too short
+o código de uma letra está incompleto
+a character code is not valid
+o código de uma letra não existe
+`substituicoes` must be a list of tuples
+`substituicoes` precisa ser uma lista de regras entre parênteses
+glossary has no `substituicoes = [...]` list
+falta a lista `substituicoes = [...]`
+the list of rules is not written as `[...]`
+a lista de regras não está escrita entre `[` e `]`, e por isso só pode ser mudada no próprio arquivo
+
 # The position
 FEN is empty.
 O FEN está vazio.

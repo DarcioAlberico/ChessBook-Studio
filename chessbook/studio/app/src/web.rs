@@ -70,6 +70,17 @@ mod system {
         pub fn print(&self, _: impl Fn() + 'static) -> bool {
             self.view.print().is_ok()
         }
+
+        /// Writes it as a PDF, for `done` to have.
+        #[cfg(windows)]
+        pub fn write_pdf(
+            &self,
+            options: sigil_chess::json::Value,
+            done: impl FnOnce(Result<Vec<u8>, String>) + 'static,
+        ) {
+            use wry::WebViewExtWindows;
+            crate::pdf::write(self.view.webview(), options, Box::new(done));
+        }
     }
 }
 

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use chessbook_studio::pages::{Link, policy};
 use chessbook_studio::preview::{Dress, Event, Preview};
 use eframe::egui::{self, CentralPanel, Context, FullOutput, Panel, Ui};
+use sigil_chess::json::json;
 use studio_book::Book;
 
 const OPF: &str = "<package version='3.0'><manifest>\
@@ -272,7 +273,10 @@ fn steps() -> VecDeque<Step> {
         step(
             "a whole book is lent",
             |walk, _, _| {
-                let page = "<!DOCTYPE html><html><body><img src=\"Images/d.svg\"/></body></html>";
+                let page = "<!DOCTYPE html><html><head><title>t</title>\
+                            <style>@page{size:148mm 210mm}</style></head><body>\
+                            <h1>Primeiro</h1><img src=\"Images/d.svg\"/>\
+                            <h1 style=\"break-before:page\">Segundo</h1></body></html>";
                 let drawing =
                     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"9\"/>";
                 walk.preview.pages.lend("whole/", "text/html", page.into());
@@ -283,6 +287,30 @@ fn steps() -> VecDeque<Step> {
         load("to be printed", "whole/", "", 4),
         say("with the images beside it", "document.images[0].naturalWidth", |_, said| said == "30"),
     ]);
+    if cfg!(windows) {
+        let options = json!({
+            "preferCSSPageSize": true,
+            "generateTaggedPDF": true,
+            "generateDocumentOutline": true,
+            "transferMode": "ReturnAsStream",
+        });
+        steps.push(step(
+            "or written as a PDF of two pages, with its headings",
+            move |walk, ctx, _| assert!(walk.preview.write_pdf(ctx, &options)),
+            |walk| {
+                let written = walk.events.iter().find_map(|event| match event {
+                    Event::Pdf(written) => Some(written),
+                    _ => None,
+                });
+                let Some(written) = written else { return false };
+                let data = written.as_ref().unwrap();
+                let text = String::from_utf8_lossy(data);
+                assert!(text.starts_with("%PDF-") && text.contains("/Count 2"), "{text}");
+                assert!(text.contains("/Outlines"), "{text}");
+                true
+            },
+        ));
+    }
     steps.into()
 }
 

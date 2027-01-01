@@ -2,13 +2,19 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use eframe::egui::Context;
+use eframe::egui::{Context, Grid, Ui};
+use serde::{Deserialize, Serialize};
 use sigil_chess::core::desk::join_pgn;
+use sigil_chess::json::{Value, json};
 use sigil_chess::layout::epub::Files;
 use sigil_chess::layout::export::{Assets, assemble, count_sections, html_folder};
-use studio_book::{Book, path};
+use studio_book::{Book, Built, path};
 
 use super::game::is_pgn;
+use super::settings::{check, choose, row};
+use crate::dialogs::{Dialog, Opened};
+use crate::lang::Words;
+use crate::print::Paper;
 use crate::{Ask, Question, Studio};
 
 /// The book as the core takes one: its files under `OEBPS/`, with a package
@@ -78,6 +84,141 @@ pub fn page_of(book: &Book) -> String {
 }
 
 /// Writes a file whole or not at all.
+/// The sizes of paper, in millimetres.
+const PAPERS: [(&str, &str, [f32; 2]); 6] = [
+    ("a4", "A4 (21 × 29.7 cm)", [210.0, 297.0]),
+    ("a5", "A5 (14.8 × 21 cm)", [148.0, 210.0]),
+    ("b5", "B5 (17.6 × 25 cm)", [176.0, 250.0]),
+    ("16x23", "Book (16 × 23 cm)", [160.0, 230.0]),
+    ("letter", "Letter (8.5 × 11 in)", [215.9, 279.4]),
+    ("6x9", "Book (6 × 9 in)", [152.4, 228.6]),
+];
+
+/// What is at the beginning of the chapters that are on a new page.
+const APART: &str = "studio-new-page";
+
+/// Has every chapter but the first begin with that.
+fn set_apart(files: &mut Files, chapters: usize) {
+    let package = String::from_utf8_lossy(&files["OEBPS/content.opf"]).into_owned();
+    for index in 1..chapters {
+        let start = format!("<item id=\"c{index}\" href=\"");
+        let Some((_, rest)) = package.split_once(&start) else { continue };
+        let href = rest.split('"').next().unwrap_or_default();
+        let Some(data) = files.get_mut(&format!("OEBPS/{href}")) else { continue };
+        let text = String::from_utf8_lossy(data);
+        let body = text.find("<body").and_then(|at| Some(at + text[at..].find('>')? + 1));
+        if let Some(body) = body {
+            let (before, after) = text.split_at(body);
+            *data = format!("{before}<div class=\"{APART}\"></div>{after}").into_bytes();
+        }
+    }
+}
+
+/// How the PDF of a book is.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sheet {
+    paper: String,
+    is_numbered: bool,
+    /// Whether each chapter begins on a page of its own.
+    is_apart: bool,
+    opens: bool,
+}
+
+impl Default for Sheet {
+    fn default() -> Sheet {
+        Sheet { paper: "a4".into(), is_numbered: true, is_apart: true, opens: true }
+    }
+}
+
+impl Sheet {
+    fn size(&self) -> [f32; 2] {
+        let known = PAPERS.iter().find(|(id, ..)| *id == self.paper);
+        known.unwrap_or(&PAPERS[0]).2
+    }
+
+    /// `page` on this paper, whatever the styles of the book say of it.
+    fn dress(&self, page: &str) -> String {
+        let [width, height] = self.size();
+        // As wide as in the styles of our books, and less on a smaller paper.
+        let side = if width > 200.0 { 16 } else { 13 };
+        let style = format!(
+            "<style>@page{{size:{width}mm {height}mm !important;\
+             margin:{}mm {side}mm {}mm !important}}\
+             h1,h2,h3,h4,h5,h6{{break-after:avoid}}.{APART}{{break-before:page}}</style></head>",
+            side + 2,
+            side + 4,
+        );
+        page.replacen("</head>", &style, 1)
+    }
+
+    /// What `Page.printToPDF` takes.
+    fn options(&self) -> Value {
+        json!({
+            "preferCSSPageSize": true,
+            // The squares of a board may be one.
+            "printBackground": true,
+            "displayHeaderFooter": self.is_numbered,
+            "headerTemplate": "<span></span>",
+            "footerTemplate": "<div style='width:100%;text-align:center;font:8pt serif'>\
+                               <span class='pageNumber'></span></div>",
+            "generateTaggedPDF": true,
+            "generateDocumentOutline": true,
+            "transferMode": "ReturnAsStream",
+        })
+    }
+}
+
+struct Pdf {
+    sheet: Sheet,
+}
+
+impl Dialog for Pdf {
+    fn title(&self) -> &'static str {
+        "Save Book as PDF"
+    }
+
+    fn accept_label(&self) -> Option<&'static str> {
+        Some("Save...")
+    }
+
+    fn width(&self) -> f32 {
+        420.0
+    }
+
+    fn show(&mut self, ui: &mut Ui, words: &Words, _: Option<&Book>) {
+        let sheet = &mut self.sheet;
+        Grid::new("pdf").num_columns(2).show(ui, |ui| {
+            row(ui, words, "Paper:", |ui| {
+                let papers = PAPERS.iter().map(|(id, name, _)| (*id, *name));
+                choose(ui, words, "paper", &mut sheet.paper, papers)
+            });
+        });
+        check(ui, words, true, &mut sheet.is_numbered, "Number the pages");
+        check(ui, words, true, &mut sheet.is_apart, "Begin each chapter on a new page");
+        check(ui, words, true, &mut sheet.opens, "Open the PDF when it is ready");
+        ui.weak(words.get("The headings of the chapters become the bookmarks of the PDF."));
+    }
+
+    fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
+        if studio.is_writing_pdf() {
+            let said = "A PDF is being written. Wait for it to be ready.";
+            return Err(studio.words.get(said).into());
+        }
+        studio.chess.sheet = self.sheet.clone();
+        let place = (studio.ask)(&studio.words, Ask::Export(&studio.name_as("pdf"))).pop();
+        let (Some(path), Some((page, beside))) = (place, studio.printed(self.sheet.is_apart))
+        else {
+            return Ok(());
+        };
+        let Sheet { opens, .. } = self.sheet;
+        let file = Paper { path, options: self.sheet.options(), opens };
+        studio.write_sheet(ctx, self.sheet.dress(&page), beside, file);
+        studio.say("Writing the PDF...");
+        Ok(())
+    }
+}
+
 pub fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".part");
@@ -164,17 +305,31 @@ impl Studio {
         }
     }
 
-    /// Has the user print the whole book, which every system also does to a PDF.
+    /// The whole book as a page to be printed, and what it wants beside it.
+    fn printed(&self, is_apart: bool) -> Option<(String, Vec<Built>)> {
+        let book = self.book()?;
+        let package = book.package();
+        let mut files = files_of(book);
+        if is_apart {
+            set_apart(&mut files, package.spine.len());
+        }
+        let (page, beside) =
+            assemble(&files, &package.title, &language(book), true, Assets::Beside);
+        Some((page, beside.into_iter().collect()))
+    }
+
+    /// Asks how the PDF is to be. Where only the system can write one, has the
+    /// user print the whole book.
     pub(crate) fn export_pdf(&mut self, ctx: &Context) {
         if !self.has_chapters() {
             return;
         }
-        let Some(book) = self.book() else { return };
-        let title = &book.package().title;
-        let (page, beside) =
-            assemble(&files_of(book), title, &language(book), true, Assets::Beside);
-        self.print_sheet(ctx, page, beside.into_iter().collect());
-        self.say("To have a PDF, choose to save as PDF in the dialog to print.");
+        if cfg!(windows) {
+            self.dialog = Some(Opened::new(Pdf { sheet: self.chess.sheet.clone() }));
+        } else if let Some((page, beside)) = self.printed(false) {
+            self.print_sheet(ctx, page, beside);
+            self.say("To have a PDF, choose to save as PDF in the dialog to print.");
+        }
     }
 
     pub(crate) fn export_folder(&mut self) {
@@ -239,6 +394,27 @@ mod tests {
         let index = String::from_utf8(site["index.html"].clone()).unwrap();
         assert!(index.contains("url=t/a.xhtml"), "{index}");
         assert!(site.contains_key("b.xhtml") && !site.keys().any(|name| name.ends_with(".opf")));
+    }
+
+    #[test]
+    fn a_pdf_is_on_the_paper_that_was_chosen() {
+        let sheet = Sheet { paper: "a5".into(), ..Sheet::default() };
+        let (page, _) = assemble(&files_of(&book()), "x", "pt", true, Assets::Beside);
+        let page = sheet.dress(&page);
+        let ours = page.find("size:148mm 210mm").unwrap();
+        assert!(ours > page.find("size: A4").unwrap() && ours < page.find("<body").unwrap());
+        // One that is no longer there is the usual one.
+        assert_eq!(Sheet { paper: "x".into(), ..sheet }.size(), [210.0, 297.0]);
+    }
+
+    #[test]
+    fn each_chapter_but_the_first_begins_on_a_new_page() {
+        let mut files = files_of(&book());
+        set_apart(&mut files, 2);
+        let (page, _) = assemble(&files, "x", "pt", true, Assets::Beside);
+        let mark = format!("<div class=\"{APART}\"></div>");
+        assert_eq!(page.matches(&mark).count(), 1);
+        assert!(page.contains(&format!("{mark}<p>dois</p>")), "{page}");
     }
 
     #[test]

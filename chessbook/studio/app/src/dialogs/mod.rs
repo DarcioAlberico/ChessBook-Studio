@@ -100,6 +100,9 @@ pub trait Dialog {
 
     /// Does what was asked, or begins to, or says why not. It then stays open.
     fn accept(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String>;
+
+    /// It is over, accepted or not, and may have another open in its place.
+    fn closed(&mut self, _: &mut Studio, _: &Context) {}
 }
 
 /// A dialog that is open.
@@ -166,6 +169,7 @@ impl Studio {
         }
         if is_done || cancelled || escaped {
             self.back_to_text = true;
+            opened.dialog.closed(self, ctx);
             ctx.request_repaint();
         } else {
             self.dialog = Some(opened);
@@ -179,7 +183,7 @@ fn list(ui: &mut Ui, name: &str, count: usize, row: impl FnMut(&mut Ui, usize)) 
 }
 
 /// The same where the rest of the dialog and what is around it are this high.
-fn list_beside(
+pub fn list_beside(
     ui: &mut Ui,
     rest: f32,
     name: &str,

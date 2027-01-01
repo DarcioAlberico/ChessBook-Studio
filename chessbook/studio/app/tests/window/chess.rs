@@ -808,3 +808,26 @@ fn an_engine_is_chosen_follows_the_board_and_judges_a_game() {
     assert!(after.contains("d5 $4"), "{after}");
     window.get_by_label("1 annotation(s) applied, 0 diagram(s) inserted.");
 }
+
+#[test]
+fn a_pdf_is_asked_for_and_begins_to_be_written() {
+    let sample = Sample::new("pdf");
+    let mut window = window(Some(&sample.0));
+    window.get_by_role_and_label(Role::Button, "Chess").click();
+    settle(&mut window);
+    window.get_by_label_contains("Save Book As").click();
+    settle(&mut window);
+    window.get_by_label("PDF...").click();
+    settle(&mut window);
+    if !cfg!(windows) {
+        assert!(has(&window, "choose to save as PDF in the dialog to print."));
+        return;
+    }
+    for name in ["Number the pages", "Begin each chapter on a new page", "Open the PDF when"] {
+        assert!(has(&window, name), "{name}");
+    }
+    let place = std::env::temp_dir().join(format!("studio-{}-pdf.pdf", std::process::id()));
+    answer(&mut window, &place);
+    tap(&mut window, "Save...");
+    assert!(has(&window, "Writing the PDF..."));
+}

@@ -157,7 +157,8 @@ Depois, **Arquivo > Salvar Como** grava o `.epub`.
 Se quiser o livro fora do EPUB, **Xadrez > Salvar Livro Como** dá três saídas:
 um **arquivo HTML único** (autocontido — estilos e diagramas dentro dele), uma
 **pasta de HTML** para pôr num site, e um **PDF** para ler na tela e imprimir em
-casa, que você escolhe salvar no diálogo de impressão. Os três saem do mesmo documento montado.
+casa. No Windows, o PDF é gravado direto; no Linux e no Mac, você o escolhe no diálogo
+de impressão. Os três saem do mesmo documento montado.
 
 Se você não quer o PGN dentro do livro final, desmarque **Manter o PGN dentro
 do livro** em **Estilo do Livro** e reconstrua. O livro fica menor e deixa de

@@ -72,6 +72,16 @@
   também do sumário.
 - Menu *Xadrez*: importar um PGN e escolher as partidas, estilo do livro, remontar o
   livro a partir do PGN, e exportar o PGN, uma página HTML, o site em uma pasta ou um PDF.
+- No Windows, o PDF do livro é gravado direto no arquivo, sem passar pelo diálogo de
+  impressão. Dá para escolher o tamanho do papel, numerar as páginas e começar cada capítulo
+  em página nova. Os títulos dos capítulos viram os marcadores do PDF.
+- Na página HTML única e no PDF, um link para um capítulo inteiro leva ao começo dele. Antes,
+  só funcionavam os links para um ponto do capítulo.
+- *Glossário e chaves*, no menu *Xadrez*: as palavras que a tradução deve trocar e as chaves
+  do DeepL e do Google Cloud mudam numa janela, sem abrir os arquivos. Os seus comentários no
+  arquivo do glossário ficam como estavam.
+- Uma palavra nova no glossário vale também para o que já estava na memória de tradução. Antes,
+  só valia para o que fosse traduzido dali em diante.
 - *Página de exemplo*, no estilo do livro, mostra a primeira partida no navegador antes de
   remontar o livro. *Diagnóstico* diz o que os plugins têm para usar.
 - O painel de xadrez mostra a posição do lance em que o cursor está. Na lista de

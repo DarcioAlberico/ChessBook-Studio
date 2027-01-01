@@ -127,8 +127,24 @@ pub fn rules_from(values: &[Value]) -> Vec<Rule> {
     values.iter().map(Rule::from_value).collect()
 }
 
-/// Writes rules as the file format reads them: Python literals, with only the
+/// Writes a rule as the file format reads it: a Python tuple, with only the
 /// fields that say something.
+pub fn format_rule(rule: &Rule, default_scope: &str) -> String {
+    let scoped = rule.scope != default_scope;
+    let mut fields = vec![pystr::repr(&rule.pattern), pystr::repr(&rule.replacement)];
+    if rule.kind != Kind::Suggestion || rule.priority != 0 || scoped {
+        fields.push(pystr::repr(rule.kind.name()));
+    }
+    if rule.priority != 0 || scoped {
+        fields.push(rule.priority.to_string());
+    }
+    if scoped {
+        fields.push(pystr::repr(&rule.scope));
+    }
+    format!("({})", fields.join(", "))
+}
+
+/// Writes rules as a whole file.
 pub fn format_rules(rules: &[Rule], default_scope: &str) -> String {
     let mut lines = Vec::with_capacity(rules.len() + 3);
     if !default_scope.is_empty() {
@@ -136,18 +152,7 @@ pub fn format_rules(rules: &[Rule], default_scope: &str) -> String {
     }
     lines.push("substituicoes = [".into());
     for rule in rules {
-        let scoped = rule.scope != default_scope;
-        let mut fields = vec![pystr::repr(&rule.pattern), pystr::repr(&rule.replacement)];
-        if rule.kind != Kind::Suggestion || rule.priority != 0 || scoped {
-            fields.push(pystr::repr(rule.kind.name()));
-        }
-        if rule.priority != 0 || scoped {
-            fields.push(rule.priority.to_string());
-        }
-        if scoped {
-            fields.push(pystr::repr(&rule.scope));
-        }
-        lines.push(format!("    ({}),", fields.join(", ")));
+        lines.push(format!("    {},", format_rule(rule, default_scope)));
     }
     lines.push("]\n".into());
     lines.join("\n")
@@ -229,6 +234,15 @@ pub fn rules_for(
 pub fn find_matches(text: &str, pattern: &str) -> Vec<Range<usize>> {
     let text = Haystack::new(text);
     text.find_words(&Needle::new(pattern), 0..text.chars.len())
+}
+
+/// The rules whose pattern is in `text`.
+pub fn matching<'r>(text: &str, rules: &'r [Rule]) -> Vec<&'r Rule> {
+    let text = Haystack::new(text);
+    let whole = 0..text.chars.len();
+    let is_there =
+        |rule: &&Rule| !text.find_words(&Needle::new(&rule.pattern), whole.clone()).is_empty();
+    rules.iter().filter(is_there).collect()
 }
 
 /// Carries the case of what was matched over to its replacement.

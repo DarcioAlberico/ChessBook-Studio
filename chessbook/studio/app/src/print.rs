@@ -1,11 +1,15 @@
 //! The page of a chapter on paper, the source of a file, or the whole book, all
 //! by the web view.
 
+use std::path::PathBuf;
+
 use eframe::egui::Context;
+use sigil_chess::json::Value;
 use studio_book::{Built, escape, media_type};
 
-use crate::Studio;
+use crate::chess::write_whole;
 use crate::view::Pane;
+use crate::{Question, Studio};
 
 /// Where the source is for the web view, which no file of a book is.
 const PLACE: &str = "chessbook-studio-print/";
@@ -15,8 +19,19 @@ pub struct Printing {
     /// one of the chapter.
     sheet: Option<(String, Vec<Built>)>,
     stage: Stage,
+    /// The file it goes to, when it is not for the user to print.
+    file: Option<Paper>,
     /// What the user was at, for them to go on to something else.
     since: (u64, Option<String>),
+}
+
+/// A PDF to be written.
+pub struct Paper {
+    pub path: PathBuf,
+    /// What `Page.printToPDF` takes.
+    pub options: Value,
+    /// Whether the user is to see it then.
+    pub opens: bool,
 }
 
 #[derive(PartialEq)]
@@ -24,7 +39,7 @@ enum Stage {
     Asked,
     /// The web view is reading the sheet.
     Loading,
-    /// The user has the dialog of the web view.
+    /// The user has the dialog of the web view, or the file is being written.
     Shown,
 }
 
@@ -52,18 +67,42 @@ impl Studio {
             }
             None
         };
-        self.begin_printing(ctx, sheet);
+        self.begin_printing(ctx, sheet, None);
     }
 
     /// Prints a page that no file of the book is, with what it wants beside it.
     pub(crate) fn print_sheet(&mut self, ctx: &Context, page: String, beside: Vec<Built>) {
-        self.begin_printing(ctx, Some((page, beside)));
+        self.begin_printing(ctx, Some((page, beside)), None);
     }
 
-    fn begin_printing(&mut self, ctx: &Context, sheet: Option<(String, Vec<Built>)>) {
+    /// Writes it to a file instead.
+    pub(crate) fn write_sheet(
+        &mut self,
+        ctx: &Context,
+        page: String,
+        beside: Vec<Built>,
+        file: Paper,
+    ) {
+        self.begin_printing(ctx, Some((page, beside)), Some(file));
+    }
+
+    /// Whether a PDF is on its way, which nothing else is to take the web view from.
+    pub(crate) fn is_writing_pdf(&self) -> bool {
+        self.printing.as_ref().is_some_and(|printing| printing.file.is_some())
+    }
+
+    fn begin_printing(
+        &mut self,
+        ctx: &Context,
+        sheet: Option<(String, Vec<Built>)>,
+        file: Option<Paper>,
+    ) {
+        if self.is_writing_pdf() {
+            return self.say("A PDF is being written. Wait for it to be ready.");
+        }
         let Some(open) = &self.open else { return };
         let since = (open.book.revision(), open.page.clone());
-        self.printing = Some(Printing { sheet, stage: Stage::Asked, since });
+        self.printing = Some(Printing { sheet, stage: Stage::Asked, file, since });
         // The dialog is in the place of the page.
         self.focus(ctx, Pane::Page);
     }
@@ -75,7 +114,12 @@ impl Studio {
         let present = (open.book.revision(), open.page.clone());
         // Other colours are another web view, which does not have the sheet.
         let is_lost = printing.sheet.is_some() && !self.preview.shows(PLACE);
-        if printing.stage != Stage::Asked && (is_lost || printing.since != present) {
+        // The file is of the book as it was, whatever the user does meanwhile.
+        let goes_on = printing.file.is_none() && printing.since != present;
+        if printing.stage != Stage::Asked && (is_lost || goes_on) {
+            if self.is_writing_pdf() {
+                self.say("The PDF was not written. Try again.");
+            }
             self.end_printing();
             return false;
         }
@@ -104,12 +148,40 @@ impl Studio {
                 false
             }
             (Stage::Loading, _) => {
-                if self.preview.print() {
+                let begun = match &printing.file {
+                    Some(file) => self.preview.write_pdf(ctx, &file.options),
+                    None => self.preview.print(),
+                };
+                if begun {
                     printing.stage = Stage::Shown;
                 }
                 true
             }
             (Stage::Shown, sheet) => sheet.is_some(),
+        }
+    }
+
+    /// Puts the PDF where it was asked for.
+    pub(crate) fn take_pdf(&mut self, written: Result<Vec<u8>, String>) {
+        let file = self.printing.as_mut().and_then(|printing| printing.file.take());
+        self.end_printing();
+        let Some(Paper { path, opens, .. }) = file else { return };
+        let name = path.display().to_string();
+        let done = written.and_then(|data| {
+            let is_whole = data.starts_with(b"%PDF-");
+            is_whole.then_some(data).ok_or_else(|| "%PDF-?".to_string())
+        });
+        let done =
+            done.and_then(|data| write_whole(&path, &data).map_err(|error| error.to_string()));
+        if let Err(reason) = done {
+            let said = self.words.with("Could not write %1.", &name);
+            self.question = Some(Question::Notice(format!("{said}\n\n{reason}")));
+            return;
+        }
+        self.status = self.words.with("PDF saved to %1.", &name);
+        if opens {
+            // One that no program opens is there all the same.
+            let _ = crate::outside::show(&path);
         }
     }
 
@@ -131,6 +203,37 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window that waits for a PDF of its book.
+    fn writing(path: &std::path::Path) -> Studio {
+        let mut studio = Studio { words: crate::lang::Words::default(), ..Studio::default() };
+        let options = Value::Null;
+        let file = Some(Paper { path: path.into(), options, opens: false });
+        let sheet = Some((String::new(), Vec::new()));
+        let printing = Printing { sheet, stage: Stage::Shown, file, since: (0, None) };
+        studio.printing = Some(printing);
+        studio
+    }
+
+    #[test]
+    fn a_pdf_goes_to_its_file_and_only_a_whole_one() {
+        let path = std::env::temp_dir().join(format!("studio-{}.pdf", std::process::id()));
+        let mut studio = writing(&path);
+        assert!(studio.is_writing_pdf());
+        studio.take_pdf(Err("parou".into()));
+        assert!(!studio.is_writing_pdf() && !path.exists());
+        let Some(Question::Notice(text)) = &studio.question else { panic!("it says nothing") };
+        assert!(text.contains("Could not write") && text.ends_with("parou"), "{text}");
+        writing(&path).take_pdf(Ok(Vec::new()));
+        assert!(!path.exists());
+        let mut studio = writing(&path);
+        studio.take_pdf(Ok(b"%PDF-1.7".to_vec()));
+        assert!(studio.question.is_none() && studio.status.starts_with("PDF saved to"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-1.7");
+        std::fs::remove_file(path).unwrap();
+        // Nobody asked for this one.
+        studio.take_pdf(Ok(b"%PDF-1.7".to_vec()));
+    }
 
     #[test]
     fn a_source_is_a_page_that_shows_its_tags() {

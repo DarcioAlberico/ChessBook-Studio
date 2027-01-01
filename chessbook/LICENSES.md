@@ -109,6 +109,8 @@ estão travadas em [studio/Cargo.lock](studio/Cargo.lock).
 | `eframe`, `egui` | 0.38.1 | MIT ou Apache-2.0 |
 | `epaint_default_fonts` | 0.38.1 | MIT ou Apache-2.0; as fontes, OFL-1.1, MIT e Ubuntu Font Licence 1.0 |
 | `wry` | 0.58.2 | Apache-2.0 ou MIT |
+| `webview2-com` (só no Windows) | 0.39.1 | MIT |
+| `windows-core` (só no Windows) | 0.62.2 | MIT ou Apache-2.0 |
 | `rfd` | 0.18.0 | MIT |
 | `resvg`, `usvg` | 0.50.0 | Apache-2.0 ou MIT |
 | `tiny-skia` | 0.12.0 | BSD-3-Clause |

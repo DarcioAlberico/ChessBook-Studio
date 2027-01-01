@@ -16,9 +16,9 @@ use studio_book::Book;
 
 use super::core::{Job, News};
 use super::export::write_whole;
-use super::fonts::open_folder;
 use super::marks::Chapters;
 use super::settings::{check, choose, row};
+use super::terms::Terms;
 use super::translator::{
     AUTO, Home, Offer, Order, Product, Provider, Told, Translated, Work, losses, main_language,
     offer, translate,
@@ -35,7 +35,7 @@ const SNIFFED: usize = 20;
 #[serde(default)]
 pub struct Wishes {
     source: String,
-    target: String,
+    pub target: String,
     provider: String,
 }
 
@@ -63,7 +63,15 @@ enum Subject {
     },
 }
 
+/// A translation that was being asked for when the user went to the glossary.
+pub struct Paused {
+    subject: Subject,
+    wishes: Wishes,
+    converts: bool,
+}
+
 pub struct Translate {
+    /// It is gone once the user goes to the glossary.
     subject: Subject,
     home: Home,
     wishes: Wishes,
@@ -265,10 +273,9 @@ impl Translate {
         }
         self.opens |= ui
             .button(words.get("Keys and glossary"))
-            .on_hover_text(words.get(
-                "Opens the folder of translator.json, which has the keys of the services, and of \
-                 glossary.txt, which has your own words for the translation.",
-            ))
+            .on_hover_text(
+                words.get("Your own words for the translation, and the keys of the services."),
+            )
             .clicked();
     }
 
@@ -463,9 +470,6 @@ impl Translate {
     /// Takes the news of the translation, and says whether it is over.
     fn go_on(&mut self, studio: &mut Studio, ctx: &Context) -> Result<bool, String> {
         self.learn(&studio.words)?;
-        if std::mem::take(&mut self.opens) {
-            open_folder(&self.home.0).map_err(|error| error.to_string())?;
-        }
         while let Some(job) = &self.job {
             let ended = match job.news() {
                 News::Waiting => break,
@@ -537,6 +541,23 @@ impl Dialog for Translate {
 
     fn follow_up(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
         if self.alone == Some(Alone::Over) {
+            return Ok(());
+        }
+        if std::mem::take(&mut self.opens) {
+            let gone = Subject::Games {
+                path: PathBuf::new(),
+                data: Arc::default(),
+                reading: None,
+                read: None,
+            };
+            let paused = Paused {
+                subject: std::mem::replace(&mut self.subject, gone),
+                wishes: std::mem::take(&mut self.wishes),
+                converts: self.converts,
+            };
+            let scope = main_language(paused.wishes.target.trim()).to_lowercase();
+            let terms = Terms::new(self.home.clone(), &scope, Some(paused));
+            studio.dialog = Some(Opened::new(terms));
             return Ok(());
         }
         let done = self.go_on(studio, ctx);
@@ -692,6 +713,13 @@ impl Studio {
         }
         let subject = Subject::Games { path, data, reading: Some(reading), read: None };
         self.open_translation(ctx, subject, wishes);
+    }
+
+    /// Asks again what was being asked, with the services there are now.
+    pub(crate) fn go_on_translating(&mut self, ctx: &Context, paused: Paused) {
+        let Paused { subject, wishes, converts } = paused;
+        let dialog = Translate::new(ctx, subject, self.chess.home.clone(), wishes);
+        self.dialog = Some(Opened::new(Translate { converts, ..dialog }));
     }
 
     fn open_translation(&mut self, ctx: &Context, subject: Subject, wishes: Wishes) {

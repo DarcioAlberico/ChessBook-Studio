@@ -12,7 +12,7 @@ use super::comment::{
     BATCH_SEPARATOR, batch_groups, collapse, protect_chess_text, split_batch, split_long_text,
 };
 use super::document::markup_problem;
-use super::glossary::{Kind, Rule, apply_rules, rules_for};
+use super::glossary::{Kind, Rule, apply_rules, matching, rules_for};
 use super::notation::{has_prose, in_source_script};
 use super::qa::quality_warnings;
 use super::sentinel;
@@ -309,8 +309,26 @@ impl<'a, H: Host> Run<'a, H> {
             return Ok(false);
         };
         self.outcome.report.cached += 1;
+        let known = self.renew(known);
         self.resolve(original, Some(known))?;
         Ok(true)
+    }
+
+    /// A translation from the memory with the rules written since then. The older
+    /// ones are in it already, which is why none that could apply twice is used.
+    fn renew(&self, known: String) -> String {
+        // There may be thousands of them.
+        let rules: Vec<Rule> = matching(&known, &self.automatic)
+            .into_iter()
+            .filter(|rule| matching(&rule.replacement, &self.automatic).is_empty())
+            .cloned()
+            .collect();
+        if rules.is_empty() {
+            return known;
+        }
+        let (protected, tokens) = self.guard.protect(known.clone());
+        let renewed = self.guard.restore(&known, apply_rules(&protected, &rules), &tokens);
+        renewed.unwrap_or(known)
     }
 
     fn fail(&mut self, entry: usize, reason: &str) -> Result<(), H::Error> {
@@ -515,5 +533,31 @@ mod tests {
         host.memory.insert("⟦0⟧Good⟦1⟧ idea".into(), "⟦1⟧Boa⟦0⟧ ideia".into());
         let report = translate_units(units, &options(99), &mut host).unwrap().report;
         assert_eq!((report.total, report.cached, report.failures.len()), (1, 0, 1));
+    }
+
+    #[test]
+    fn what_is_in_the_memory_takes_the_rules_written_since() {
+        let rule = |pattern: &str, replacement: &str| Rule {
+            pattern: pattern.into(),
+            replacement: replacement.into(),
+            kind: Kind::Automatic,
+            priority: 0,
+            scope: "pt".into(),
+        };
+        let glossary = vec![
+            rule("cheque", "xeque"),
+            // Once more would be one too many.
+            rule("torre", "a torre"),
+            rule("dama", "rainha"),
+            rule("rainha", "dama"),
+        ];
+        let options = Options { glossary, ..options(99) };
+        let mut host = fake(|_| Err("nothing is to be asked"));
+        host.memory.insert("check Qh5".into(), "Cheque a torre, a dama Qh5".into());
+        let outcome = translate_comments(&texts(&["check Qh5"]), &options, &mut host).unwrap();
+        assert_eq!(outcome.translations["check Qh5"], "Xeque a torre, a dama Qh5");
+        assert_eq!(outcome.report.cached, 1);
+        // The rule may be gone tomorrow.
+        assert!(host.memory["check Qh5"].starts_with("Cheque"));
     }
 }

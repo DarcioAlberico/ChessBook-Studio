@@ -3,6 +3,7 @@
 use super::chess::{Scrap, chess, has, settle, tap, wait};
 use super::ollama::Ollama;
 use super::*;
+use sigil_chess::json::{Get, Value, json};
 use sigil_chess::translate::protect::encode_header;
 
 const CHAPTER: &str = "<html><body><p>White plays <b>Nf3</b> and wins.</p></body></html>";
@@ -148,6 +149,152 @@ fn what_could_not_be_read_of_the_games_is_told_before() {
     window.state_mut().ask = Box::new(|_, _| Vec::new());
     tap(&mut window, "Translate");
     wait(&mut window, "the refusal", |window| has(window, "Nothing was saved."));
+}
+
+/// Opens the glossary from the translation and waits for it.
+fn open_glossary(window: &mut Window) {
+    tap(window, "Keys and glossary");
+    wait(window, "the glossary", |window| has(window, "Your words: "));
+}
+
+fn write_in(window: &mut Window, label: &str, text: &str) {
+    write_over(window, Role::TextInput, label, text);
+}
+
+/// Nobody who looks on is to read it.
+fn write_key(window: &mut Window, text: &str) {
+    write_over(window, Role::PasswordInput, "DeepL key:", text);
+}
+
+fn write_over(window: &mut Window, role: Role, label: &str, text: &str) {
+    window.get_all_by_role_and_label(role, label).next().unwrap().focus();
+    settle(window);
+    window.key_press_modifiers(CTRL, Key::A);
+    window.event(Event::Text(text.into()));
+    settle(window);
+}
+
+#[test]
+fn a_word_of_the_user_is_in_the_next_translation() {
+    let (sample, ollama) = (Sample::new("glossario"), Ollama::new("janela-glossario", 1));
+    let glossary = ollama.folder.join("glossary.txt");
+    std::fs::write(&glossary, "# meu\nescopo = 'pt'\nrules = [\n    ('rook', 'torre'),\n]\n")
+        .unwrap();
+    let mut window = translating(Some(&sample.0), &ollama);
+    put(&mut window, "a.xhtml", CHAPTER);
+    ask(&mut window, "Translate Book...");
+    tap(&mut window, "Translate");
+    wait(&mut window, "the end", |window| has(window, "Different texts:"));
+    tap(&mut window, "Close");
+    put(&mut window, "a.xhtml", CHAPTER);
+
+    ask(&mut window, "Translate Book...");
+    open_glossary(&mut window);
+    tap(&mut window, "Add Word");
+    assert!(has(&window, "Your words: 2"));
+    // The new one has the keyboard already.
+    window.event(Event::Text("wins".into()));
+    settle(&mut window);
+    write_in(&mut window, "Replace by", "vence");
+    tap(&mut window, "Save");
+    let new = std::fs::read_to_string(&glossary).unwrap();
+    let own = "    ('rook', 'torre'),\n    ('wins', 'vence', 'automatic'),\n]\n";
+    assert_eq!(new, format!("# meu\nescopo = 'pt'\nrules = [\n{own}"));
+
+    // It is back at the question, and the service has no answer left: the
+    // translation is the one in the memory, with the new word.
+    wait(&mut window, "the question", |window| has(window, "Translate from:"));
+    ask_again(&mut window);
+    tap(&mut window, "Translate");
+    wait(&mut window, "the end", |window| has(window, "Different texts:"));
+    let new = text(&window, "a.xhtml");
+    assert!(new.contains("PT White plays <b>Cf3</b> and vence."), "{new}");
+}
+
+/// Waits for the services, once the question is open again.
+fn ask_again(window: &mut Window) {
+    wait(window, "the services", |window| {
+        let mut lists = window.query_all_by_role(Role::ComboBox);
+        lists.any(|list| list.value().is_some_and(|value| value.starts_with("Ollama")))
+    });
+}
+
+#[test]
+fn a_word_can_be_taken_out_and_the_rest_of_the_file_stays() {
+    let ollama = Ollama::new("janela-tirar", 0);
+    let glossary = ollama.folder.join("glossary.txt");
+    let own = "# meu\nrules = [\n    ('rook', 'torre'),  # a torre\n    ('pawn', 'peão'),\n]\n";
+    std::fs::write(&glossary, own).unwrap();
+    let mut window = translating(None, &ollama);
+    chess(&mut window, "Glossary and Keys...");
+    assert!(has(&window, "Your words: 2"));
+    // Those of the program are only to be seen.
+    tap_check(&mut window, "Show the words of the program too");
+    write_in(&mut window, "Filter", "knight");
+    assert!(has(&window, "knight") && window.query_by_label("Remove").is_none());
+    write_in(&mut window, "Filter", "rook");
+    tap(&mut window, "Remove");
+    assert!(has(&window, "Your words: 1"));
+    tap(&mut window, "Cancel");
+    assert_eq!(std::fs::read_to_string(&glossary).unwrap(), own);
+
+    chess(&mut window, "Glossary and Keys...");
+    write_in(&mut window, "Filter", "rook");
+    tap(&mut window, "Remove");
+    tap(&mut window, "Save");
+    assert!(has(&window, "Glossary and keys saved."));
+    let new = std::fs::read_to_string(&glossary).unwrap();
+    assert_eq!(new, "# meu\nrules = [\n    ('pawn', 'peão'),\n]\n");
+}
+
+fn tap_check(window: &mut Window, label: &str) {
+    window.get_by_role_and_label(Role::CheckBox, label).click();
+    settle(window);
+}
+
+#[test]
+fn a_key_is_kept_with_the_other_settings() {
+    let ollama = Ollama::new("janela-chaves", 0);
+    let settings = ollama.folder.join("translator.json");
+    let was = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(&settings, was.replacen('{', "{\"outra\": [1], ", 1)).unwrap();
+    let mut window = translating(None, &ollama);
+    chess(&mut window, "Glossary and Keys...");
+    tap(&mut window, "Translation services");
+    write_key(&mut window, " abc:fx ");
+    tap(&mut window, "Save");
+    let new: Value = std::fs::read_to_string(&settings).unwrap().parse().unwrap();
+    assert_eq!((new.text("deepl_key"), new.text("provider")), ("abc:fx".into(), "ollama".into()));
+    assert_eq!(new["outra"], json!([1]));
+    assert_eq!(new["ollama"]["model"], "teste");
+    assert!(new.get("google_cloud_key").is_none(), "{new}");
+
+    // What another program writes meanwhile is not lost.
+    chess(&mut window, "Glossary and Keys...");
+    tap(&mut window, "Translation services");
+    write_key(&mut window, "outra");
+    std::fs::write(&settings, "{\"deepl_key\": \"dela\"}").unwrap();
+    tap(&mut window, "Save");
+    assert!(has(&window, "Another program changed"));
+    assert!(std::fs::read_to_string(&settings).unwrap().contains("dela"));
+    tap(&mut window, "Cancel");
+}
+
+#[test]
+fn a_glossary_with_a_mistake_is_left_as_it_is() {
+    let ollama = Ollama::new("janela-erro", 0);
+    let glossary = ollama.folder.join("glossary.txt");
+    std::fs::write(&glossary, "rules = [\n('a' 3),\n]\n").unwrap();
+    let mut window = translating(None, &ollama);
+    chess(&mut window, "Glossary and Keys...");
+    assert!(has(&window, "This file could not be read, and is left as it is:"));
+    assert!(has(&window, "glossary, line 2: expected a text"));
+    tap(&mut window, "Translation services");
+    write_in(&mut window, "Model of Ollama:", "outro");
+    tap(&mut window, "Save");
+    let settings = std::fs::read_to_string(ollama.folder.join("translator.json")).unwrap();
+    assert!(settings.contains("\"outro\""), "{settings}");
+    assert_eq!(std::fs::read_to_string(&glossary).unwrap(), "rules = [\n('a' 3),\n]\n");
 }
 
 /// Does this list, and gives its log.

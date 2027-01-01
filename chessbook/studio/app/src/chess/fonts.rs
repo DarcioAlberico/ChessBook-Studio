@@ -113,14 +113,7 @@ fn sample(profile: &str) -> Sample {
 /// Shows a folder in the program of the system for them.
 pub fn open_folder(folder: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
-    let program = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    std::process::Command::new(program).arg(folder).spawn().map(drop)
+    crate::outside::show(folder)
 }
 
 impl Dialog for Fonts {

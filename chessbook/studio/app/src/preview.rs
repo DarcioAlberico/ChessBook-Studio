@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use eframe::egui::{self, Context, EmbeddedView, FullOutput, Id, Rect, Ui};
+use sigil_chess::json::Value;
 use studio_book::markup::Place;
 use wry::NewWindowResponse;
 use wry::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
@@ -34,6 +35,8 @@ pub enum Event {
     Zoom(Way),
     /// The dialog to print is gone.
     Printed,
+    /// The PDF that was asked for, or why there is none.
+    Pdf(Result<Vec<u8>, String>),
 }
 
 /// What the script of the page says.
@@ -236,6 +239,11 @@ impl Preview {
         self.ready && self.view.print()
     }
 
+    /// Has the page written as a PDF, if it is there already. An event brings it.
+    pub fn write_pdf(&self, ctx: &Context, options: &Value) -> bool {
+        self.ready && self.view.write_pdf(ctx, options)
+    }
+
     pub fn zoom(&mut self, zoom: f32) {
         self.view.zoom(zoom);
     }
@@ -411,6 +419,23 @@ impl View {
         page.print(move || {
             let _ = sender.send(Message::Event(Event::Printed));
         })
+    }
+
+    #[cfg(windows)]
+    fn write_pdf(&self, ctx: &Context, options: &Value) -> bool {
+        let Some(page) = &self.page else { return false };
+        let (ctx, sender) = (ctx.clone(), self.sender.clone());
+        page.write_pdf(options.clone(), move |written| {
+            let _ = sender.send(Message::Event(Event::Pdf(written)));
+            ctx.request_repaint();
+        });
+        true
+    }
+
+    /// The others only have a dialog for it.
+    #[cfg(not(windows))]
+    fn write_pdf(&self, _: &Context, _: &Value) -> bool {
+        false
     }
 
     pub fn zoom(&mut self, zoom: f32) {

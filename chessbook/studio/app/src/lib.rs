@@ -31,6 +31,8 @@ mod open;
 mod outline;
 mod outside;
 pub mod pages;
+#[cfg(windows)]
+mod pdf;
 mod picture;
 mod plugins;
 pub mod prefs;
@@ -1326,7 +1328,10 @@ impl Studio {
                     is_in_page = true;
                 }
                 Event::Zoom(way) => self.zoom_page(way),
+                // A PDF is printed too, and is not there yet.
+                Event::Printed if self.is_writing_pdf() => {}
                 Event::Printed => self.end_printing(),
+                Event::Pdf(written) => self.take_pdf(written),
                 // The source is there in the place of the page.
                 Event::Mark(_) | Event::Spot { .. } if self.printing.is_some() => {}
                 Event::Keys(_) => {}

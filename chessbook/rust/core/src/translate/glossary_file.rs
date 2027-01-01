@@ -10,13 +10,14 @@
 //! Only assignments at the start of a line count, and of those only the ones to
 //! a name this file knows. Anything else a file may hold is passed over.
 
-use std::iter::Peekable;
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::str::Chars;
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::glossary::Rule;
+use super::glossary::{Rule, format_rule};
 use crate::error::{Error, Result};
 use crate::json::{self, Value, json};
 
@@ -46,6 +47,26 @@ pub fn load(path: &str, default_scope: &str) -> Result<Vec<Rule>> {
 /// Fails when there is no list at all. A malformed entry is skipped: one bad
 /// line must not take the other thousand with it.
 pub fn parse(text: &str, default_scope: &str) -> Result<Vec<Rule>> {
+    let found = find(&one_kind_of_line(text), default_scope)?;
+    Ok(found.entries.into_iter().filter_map(|(_, rule)| rule).collect())
+}
+
+fn one_kind_of_line(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// The rules of a file, and where in it they are.
+struct Found {
+    /// That of the rules that name none.
+    scope: String,
+    /// Every entry of the list. A malformed one is no rule.
+    entries: Vec<(Range<usize>, Option<Rule>)>,
+    /// Where the bracket that closes the list is, and whether a comma goes
+    /// before it. A list without brackets has none.
+    close: Option<(usize, bool)>,
+}
+
+fn find(text: &str, default_scope: &str) -> Result<Found> {
     let mut scope = default_scope.to_string();
     let mut entries = None;
     for statement in statements(text)? {
@@ -61,18 +82,170 @@ pub fn parse(text: &str, default_scope: &str) -> Result<Vec<Rule>> {
             }
             // A scope that is no text says nothing about the rules.
             _ if is_scope => {}
-            Ok(value) => entries = Some(value),
+            Ok(found) => entries = Some((found, places(value))),
             Err(error) => return Err(error),
         }
     }
     match entries {
-        Some(Literal::Items(entries)) => Ok(entries
-            .iter()
-            .filter_map(Literal::fields)
-            .filter_map(|fields| Rule::from_entry(&fields, &scope))
-            .collect()),
+        Some((Literal::Items(entries), (places, close))) => {
+            let rule = |entry: &Literal| Rule::from_entry(&entry.fields()?, &scope);
+            let entries = places.into_iter().zip(entries.iter().map(rule)).collect();
+            Ok(Found { scope, entries, close })
+        }
         Some(_) => Err(Error::value("`substituicoes` must be a list of tuples")),
         None => Err(Error::value("glossary has no `substituicoes = [...]` list")),
+    }
+}
+
+/// Where the values of a list are, and its closing bracket with whether there is
+/// a comma before it.
+fn places(list: &[Placed]) -> (Vec<Range<usize>>, Option<(usize, bool)>) {
+    let (mut places, mut depth) = (Vec::new(), 0);
+    let mut present: Option<Range<usize>> = None;
+    let has_brackets = matches!(list, [first, .., last]
+        if matches!(first.token, Token::Sign('(' | '['))
+            && matches!(last.token, Token::Sign(')' | ']'))
+            && closes(list) == list.len() - 1);
+    let inside = if has_brackets { &list[1..list.len() - 1] } else { list };
+    for Placed { token, place, .. } in inside {
+        if depth == 0 && *token == Token::Sign(',') {
+            places.extend(present.take());
+            continue;
+        }
+        match token {
+            Token::Sign('(' | '[' | '{') => depth += 1,
+            Token::Sign(')' | ']' | '}') => depth -= 1,
+            _ => {}
+        }
+        present.get_or_insert(place.clone()).end = place.end;
+    }
+    let has_comma = present.is_none();
+    places.extend(present);
+    let close = list.last().filter(|_| has_brackets).map(|last| (last.place.start, has_comma));
+    (places, close)
+}
+
+/// Which token closes the bracket that the first one opens.
+fn closes(list: &[Placed]) -> usize {
+    let mut depth = 0;
+    let end = list.iter().position(|placed| {
+        match placed.token {
+            Token::Sign('(' | '[' | '{') => depth += 1,
+            Token::Sign(')' | ']' | '}') => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    });
+    end.unwrap_or(list.len())
+}
+
+/// A file whose rules are changed while the rest of it, such as the comments of
+/// whoever wrote it, stays as it is.
+pub struct GlossaryFile {
+    text: String,
+    /// How the file ends its lines.
+    has_returns: bool,
+    scope: String,
+    rules: Vec<(Range<usize>, Rule)>,
+    close: Option<(usize, bool)>,
+}
+
+impl GlossaryFile {
+    pub fn read(text: &str) -> Result<GlossaryFile> {
+        let has_returns = text.contains("\r\n");
+        let text = one_kind_of_line(text);
+        let Found { scope, entries, close } = find(&text, "")?;
+        let rules = entries.into_iter().filter_map(|(place, rule)| Some((place, rule?))).collect();
+        Ok(GlossaryFile { text, has_returns, scope, rules, close })
+    }
+
+    /// The scope of a rule that names none.
+    pub fn scope(&self) -> &str {
+        &self.scope
+    }
+
+    pub fn rules(&self) -> impl Iterator<Item = &Rule> {
+        self.rules.iter().map(|(_, rule)| rule)
+    }
+
+    /// The text of the file with `rules` in it, each with which one of
+    /// [`GlossaryFile::rules`] it was, or `None` for a new one. Those that are
+    /// not among them are gone.
+    pub fn with(&self, rules: &[(Option<usize>, Rule)]) -> Result<String> {
+        let kept: HashMap<usize, &Rule> =
+            rules.iter().filter_map(|(was, rule)| Some(((*was)?, rule))).collect();
+        let mut changes: Vec<(Range<usize>, String)> = Vec::new();
+        for (index, (place, rule)) in self.rules.iter().enumerate() {
+            match kept.get(&index) {
+                Some(new) if *new == rule => {}
+                Some(new) => changes.push((place.clone(), format_rule(new, &self.scope))),
+                None => changes.push((self.whole_of(place), String::new())),
+            }
+        }
+        let new: Vec<&Rule> =
+            rules.iter().filter(|(was, _)| was.is_none()).map(|(_, rule)| rule).collect();
+        let refused = || Error::value("the list of rules is not written as `[...]`");
+        if !new.is_empty() {
+            let (close, has_comma) = self.close.ok_or_else(refused)?;
+            let lines: String = new
+                .iter()
+                .map(|rule| format!("    {},\n", format_rule(rule, &self.scope)))
+                .collect();
+            let line = self.text[..close].rfind('\n').map_or(0, |end| end + 1);
+            let is_alone = self.text[line..close].trim().is_empty() && line > 0;
+            let (at, lines) = if is_alone { (line, lines) } else { (close, format!("\n{lines}")) };
+            // After the last entry, and not after a comment that follows it. One that
+            // goes needs none.
+            let end = self.last_entry_end(close);
+            let goes =
+                changes.iter().any(|(place, new)| new.is_empty() && place.contains(&(end - 1)));
+            if !has_comma && !goes {
+                changes.push((end..end, ",".into()));
+            }
+            changes.push((at..at, lines));
+        }
+        changes.sort_by_key(|(place, _)| (place.start, place.end));
+        let (mut text, mut done) = (String::with_capacity(self.text.len()), 0);
+        for (place, new) in changes {
+            // Two that are taken out may have a comment in common.
+            if place.start > done {
+                text += &self.text[done..place.start];
+            }
+            text += &new;
+            done = done.max(place.end);
+        }
+        text += &self.text[done..];
+        // Nothing of the user's is to be lost to a file written in an odd way.
+        let mut wanted: Vec<&Rule> = rules.iter().map(|(_, rule)| rule).collect();
+        let read = parse(&text, "")?;
+        let mut read: Vec<&Rule> = read.iter().collect();
+        let key = |rule: &&Rule| format!("{rule:?}");
+        wanted.sort_by_key(key);
+        read.sort_by_key(key);
+        if wanted != read {
+            return Err(refused());
+        }
+        Ok(if self.has_returns { text.replace('\n', "\r\n") } else { text })
+    }
+
+    /// Where the last entry before `close` ends, be it a rule or not.
+    fn last_entry_end(&self, close: usize) -> usize {
+        let found = find(&self.text, "").map(|found| found.entries).unwrap_or_default();
+        found.last().map_or(close, |(place, _)| place.end)
+    }
+
+    /// An entry with its comma, and with the whole line when nothing else but a
+    /// comment is in it.
+    fn whole_of(&self, place: &Range<usize>) -> Range<usize> {
+        let text = &self.text;
+        let after = &text[place.end..];
+        let blank = after.len() - after.trim_start_matches([' ', '\t']).len();
+        let end = place.end + if after[blank..].starts_with(',') { blank + 1 } else { 0 };
+        let line = text[..place.start].rfind('\n').map_or(0, |end| end + 1);
+        let rest = text[end..].split('\n').next().unwrap_or_default();
+        let is_alone = text[line..place.start].trim().is_empty()
+            && (rest.trim().is_empty() || rest.trim_start().starts_with('#'));
+        if is_alone { line..(end + rest.len() + 1).min(text.len()) } else { place.start..end }
     }
 }
 
@@ -111,6 +284,8 @@ enum Token {
 struct Placed {
     token: Token,
     line: usize,
+    /// Where in the text it is.
+    place: Range<usize>,
 }
 
 fn unreadable(line: usize, problem: &str) -> Error {
@@ -133,14 +308,17 @@ fn assignment(statement: &[Placed]) -> Option<(Vec<String>, &[Placed])> {
 
 /// Splits a file into statements. Indented ones belong to something this file
 /// format does not have, and are left out.
+/// The lines of `text` end in one letter.
 fn statements(text: &str) -> Result<Vec<Vec<Placed>>> {
-    let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut lexer = Lexer { chars: text.chars().peekable(), line: 1 };
+    let mut lexer = Lexer { chars: Letters(text.chars()), line: 1 };
+    let place = |lexer: &Lexer| text.len() - lexer.chars.0.as_str().len();
     let mut done = Vec::new();
     let mut current: Vec<Placed> = Vec::new();
     let mut open: Vec<(char, usize)> = Vec::new();
     let (mut at_line_start, mut indented) = (true, false);
-    while let Some(c) = lexer.chars.next() {
+    loop {
+        let start = place(&lexer);
+        let Some(c) = lexer.chars.next() else { break };
         let line = lexer.line;
         let started = std::mem::take(&mut at_line_start);
         let token = match c {
@@ -163,7 +341,7 @@ fn statements(text: &str) -> Result<Vec<Vec<Placed>>> {
                 while lexer.chars.next_if(|&c| c != '\n').is_some() {}
                 continue;
             }
-            '\\' if lexer.chars.next_if_eq(&'\n').is_some() => {
+            '\\' if lexer.chars.next_if(|c| *c == '\n').is_some() => {
                 lexer.line += 1;
                 continue;
             }
@@ -176,7 +354,7 @@ fn statements(text: &str) -> Result<Vec<Vec<Placed>>> {
             }
             '\'' | '"' => Token::Text(lexer.string(c, false)?),
             '0'..='9' => Token::Number(lexer.number(c)),
-            '.' if lexer.chars.peek().is_some_and(char::is_ascii_digit) => {
+            '.' if lexer.chars.peek().is_some_and(|c| c.is_ascii_digit()) => {
                 Token::Number(lexer.number(c))
             }
             _ if c == '_' || c.is_alphabetic() => lexer.name(c)?,
@@ -197,7 +375,7 @@ fn statements(text: &str) -> Result<Vec<Vec<Placed>>> {
                 Token::Sign(c)
             }
         };
-        current.push(Placed { token, line });
+        current.push(Placed { token, line, place: start..place(&lexer) });
     }
     if let Some((opened, line)) = open.pop() {
         return Err(unreadable(line, &format!("'{opened}' was never closed")));
@@ -208,8 +386,26 @@ fn statements(text: &str) -> Result<Vec<Vec<Placed>>> {
     Ok(done)
 }
 
+/// The letters still to be read.
+struct Letters<'t>(Chars<'t>);
+
+impl Letters<'_> {
+    fn next(&mut self) -> Option<char> {
+        self.0.next()
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.0.clone().next()
+    }
+
+    fn next_if(&mut self, is_wanted: impl FnOnce(&char) -> bool) -> Option<char> {
+        self.peek().filter(is_wanted)?;
+        self.0.next()
+    }
+}
+
 struct Lexer<'t> {
-    chars: Peekable<Chars<'t>>,
+    chars: Letters<'t>,
     line: usize,
 }
 
@@ -221,7 +417,7 @@ impl Lexer<'_> {
         while let Some(c) = self.chars.next_if(|&c| c == '_' || c.is_alphanumeric() || is_mark(c)) {
             name.push(c);
         }
-        let Some(&quote) = self.chars.peek().filter(|&&c| c == '\'' || c == '"') else {
+        let Some(quote) = self.chars.peek().filter(|&c| c == '\'' || c == '"') else {
             // Python takes the two ways to write an accent for the same name.
             return Ok(Token::Name(name.nfkc().collect()));
         };
@@ -257,8 +453,8 @@ impl Lexer<'_> {
         let opened = self.line;
         let never_closed = || unreadable(opened, "a text was never closed");
         let mut long = false;
-        if self.chars.next_if_eq(&quote).is_some() {
-            if self.chars.next_if_eq(&quote).is_none() {
+        if self.chars.next_if(|c| *c == quote).is_some() {
+            if self.chars.next_if(|c| *c == quote).is_none() {
                 return Ok(String::new());
             }
             long = true;
@@ -562,5 +758,84 @@ b', ''),
             parse("rules = [('it\\'s \"é\"\\n', '\\\\', 'cleanup', 2, 'en>pt')]", "").unwrap();
         let text = super::super::glossary::format_rules(&rules, "pt");
         assert_eq!(parse(&text, "").unwrap(), rules);
+    }
+
+    fn rule(pattern: &str, replacement: &str) -> Rule {
+        let entry = json!([pattern, replacement]);
+        Rule::from_entry(&entry, "pt").unwrap()
+    }
+
+    /// The file after `change` was made to its rules.
+    fn changed(text: &str, change: impl FnOnce(&mut Vec<(Option<usize>, Rule)>)) -> String {
+        let file = GlossaryFile::read(text).unwrap();
+        let mut rules: Vec<_> =
+            file.rules().cloned().enumerate().map(|(index, rule)| (Some(index), rule)).collect();
+        change(&mut rules);
+        file.with(&rules).unwrap()
+    }
+
+    const OWN: &str = "# meu\nescopo = 'pt'\nrules = [\n    # torres\n    ('rook', 'torre'),  # a \
+                       torre\n    ('only',),\n    ('file', 'coluna'), ('rank', 'fileira')  # os \
+                       dois\n]\nx = 1\n";
+
+    #[test]
+    fn a_file_that_does_not_change_stays_as_it_is() {
+        for text in [OWN, TEMPLATE, "rules = ('a', 'b'), ('c', 'd')", "rules = []"] {
+            assert_eq!(changed(text, |_| ()), text);
+        }
+        let windows = OWN.replace('\n', "\r\n");
+        assert_eq!(changed(&windows, |_| ()), windows);
+    }
+
+    #[test]
+    fn a_rule_changes_where_it_is() {
+        let new = changed(OWN, |rules| rules[1].1.replacement = "col.".into());
+        assert_eq!(new, OWN.replace("'coluna'", "'col.'"));
+        let new = changed(OWN, |rules| {
+            rules[2].1.scope = "es".into();
+        });
+        assert_eq!(new, OWN.replace("'fileira')", "'fileira', 'suggestion', 0, 'es')"));
+    }
+
+    #[test]
+    fn a_rule_goes_with_its_line_and_its_comment() {
+        let new = changed(OWN, |rules| drop(rules.remove(0)));
+        assert_eq!(new, OWN.replace("    ('rook', 'torre'),  # a torre\n", ""));
+        let new = changed(OWN, |rules| drop(rules.remove(1)));
+        assert_eq!(new, OWN.replace("('file', 'coluna'),", ""));
+        let new = changed(OWN, Vec::clear);
+        assert!(new.contains("('only',)") && new.contains("# torres") && new.contains("x = 1"));
+        assert_eq!(changed("rules = [('a', 'b')]", Vec::clear), "rules = []");
+    }
+
+    #[test]
+    fn a_new_rule_goes_to_the_end_of_the_list() {
+        let new = changed(OWN, |rules| rules.push((None, rule("knight", "cavalo"))));
+        let end = "('rank', 'fileira'),  # os dois\n    ('knight', 'cavalo'),\n]\nx = 1\n";
+        assert!(new.ends_with(end), "{new}");
+        let add = |rules: &mut Vec<_>| {
+            let own = |rule: Rule| Rule { scope: String::new(), ..rule };
+            rules.push((None, own(rule("it's", "é"))));
+        };
+        for text in ["rules = []", "rules = [('a', 'b')]", "rules = [('a', 'b'),]", "rules = ()"] {
+            let new = changed(text, add);
+            assert_eq!(patterns(&new).last().unwrap(), "it's", "{new}");
+        }
+        // And while the last one is taken out.
+        let new = changed("rules = [('a', 'b')]", |rules| {
+            rules.clear();
+            add(rules);
+        });
+        assert_eq!(patterns(&new), ["it's"]);
+    }
+
+    #[test]
+    fn a_list_without_brackets_takes_no_new_rule() {
+        let file = GlossaryFile::read("rules = ('a', 'b'), ('c', 'd')").unwrap();
+        assert!(file.with(&[(None, rule("x", "y"))]).is_err());
+        // What is left would be a rule, and not a list of them.
+        let file = GlossaryFile::read("rules = (('a', 'b'), ('c', 'd'))").unwrap();
+        let first = file.rules().next().unwrap().clone();
+        assert!(file.with(&[(Some(0), first)]).is_ok());
     }
 }

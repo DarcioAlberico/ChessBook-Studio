@@ -323,9 +323,11 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 
 ## Limites da parte 10.6
 
-- *Salvar Livro Como > PDF* abre o diálogo de impressão do sistema com o livro inteiro, e
-  é nele que se escolhe salvar como PDF. O programa anterior gravava o arquivo direto. Num
-  livro grande, o diálogo demora alguns segundos para aparecer.
+- *Salvar Livro Como > PDF* grava o arquivo direto no Windows. No Linux e no Mac, abre o
+  diálogo de impressão do sistema com o livro inteiro, e é nele que se escolhe salvar como
+  PDF: lá, o navegador que mostra a página não tem como gravar sem perguntar.
+- Os marcadores do PDF vêm dos títulos (`h1` a `h6`) dos capítulos. Um livro sem títulos só
+  tem o marcador do nome dele.
 - A página de exemplo do estilo abre no navegador do sistema, e não numa janela do programa.
 - O diagnóstico é do Python dos plugins. As janelas de xadrez não dependem dele.
 - *Converter Notação da Seleção* e *Regerar Todos os Diagramas* não existem: o primeiro só
@@ -335,8 +337,12 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 
 - Se o serviço para de responder no meio, o livro não muda. O que já foi traduzido fica na
   memória e não é pedido de novo.
-- As chaves do DeepL e do Google Cloud, e o glossário, são editados nos arquivos
-  `translator.json` e `glossary.txt`. *Chaves e glossário* abre a pasta deles.
+- *Glossário e chaves* muda as palavras do glossário e as chaves dos serviços. A prioridade
+  de uma regra só se muda no arquivo `glossary.txt`. As chaves ficam sem cifra em
+  `translator.json`, como antes.
+- Uma regra nova vale também para o que já está na memória de tradução. Uma regra excluída não
+  desfaz o que ela já trocou ali, e as que mexem no original antes do envio só valem para o que
+  ainda não foi traduzido.
 - O motivo de uma falha e o relatório de conferência vêm do núcleo e estão em português em
   qualquer idioma da interface. O que não pôde ser lido de um PGN
   é explicado em português ou, com a interface em outro idioma, em inglês.
