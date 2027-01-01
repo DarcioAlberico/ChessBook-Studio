@@ -1,6 +1,6 @@
 # Licenças — o que este programa distribui, e sob que direito
 
-> Fase 7, item 8 · atualizado em 2026-08-04
+> Fase 7, item 8 · atualizado em 2027-01-01
 
 Este documento cobre o que os pacotes do programa levam. O que veio do Sigil está sob
 a licença dele, em [COPYING.txt](../COPYING.txt).
@@ -76,6 +76,28 @@ de `cargo tree`.
 
 Todas são compatíveis com a GPLv3. Também entra compilada uma cópia reduzida da
 fonte Aileron (CC0), usada só para ler as coordenadas dos diagramas.
+
+O código em `rust/core/src/vision/trained` reescreve em Rust partes do ChessVisionOFF, do
+mesmo autor deste programa: a procura do tabuleiro, as contas da rede e a correção pelas
+regras. Ele entra aqui sob a GPL-3.0-or-later, como o resto.
+
+### A rede que lê diagramas digitalizados
+
+| Componente | Licença | Nota |
+|---|---|---|
+| Pesos da rede `cnn-gray-64-linear` (`rust/core/src/vision/trained/network.f16`) | **GPL-3.0-or-later** | treinados no ChessVisionOFF pelo autor deste programa, que autorizou a distribuição em 2027-01-01 |
+
+- **De onde vêm.** Do arquivo `models/piece_classifier.pt` do ChessVisionOFF (SHA-256
+  `fccd0097537319a228ca48112967cd2698af76af61116b7b7ec32d42a1de10fd`). A rede foi treinada
+  com diagramas recortados de livros de xadrez impressos.
+- **O que entra aqui.** Só os números da rede, em 4,2 MiB (SHA-256
+  `a0118a0537f06505191eae099694ef85285cb77f5aafa149a55919276b9599d4`). Nenhuma imagem,
+  recorte, página, nome de livro ou caminho de pasta vai junto.
+- **Como refazer.** `python chessbook/tools/pack_network.py piece_classifier.pt`. Só essa
+  ferramenta precisa do PyTorch, que não é distribuído.
+
+Os desenhos de peças em `rust/core/src/vision/classic.rs` são deste projeto, sob a mesma
+licença. Eles servem de modelo para a leitura e para os testes.
 
 ### Bibliotecas da interface
 

@@ -26,7 +26,7 @@ que o resto faz diferente do Sigil está no [roteiro](studio/ROADMAP.md).
 | **Salvar Livro Como ▸ Pasta de HTML** | A árvore sem o empacotamento EPUB, com `index.html` na porta. |
 | **Salvar Livro Como ▸ PDF…** | Abre o diálogo de impressão com o livro inteiro; escolha nele salvar como PDF. |
 | **Ler Diagrama de Imagem…** | Uma imagem → FEN, com revisão. |
-| **Ler Todos os Diagramas do Livro…** | Em lote, **do pior para o melhor**. |
+| **Ler Todos os Diagramas do Livro…** | Em lote, **do pior para o melhor**. Só a imagem que você conferiu e aprovou dá lugar ao diagrama. |
 | **Analisar Posição** · **Analisar Partida…** | A opinião de um motor UCI instalado nesta máquina. Ver [Motor](#motor). |
 | **Gerenciar Fontes de Xadrez…** | Quais fontes existem aqui e quais realmente desenham. |
 | **Motor de Xadrez…** | Escolher o motor, também um recém-instalado. |
@@ -207,7 +207,31 @@ uma imagem fornece **apenas** o posicionamento — o lado a jogar e os direitos 
 roque não estão nela e são deduzidos.
 
 Em lote, a lista vem ordenada **do pior para o melhor**: os seis diagramas
-duvidosos de um livro de duzentos ficam no topo.
+duvidosos de um livro de duzentos ficam no topo. Nada vem aprovado. *Conferir…* abre um
+por um, com a imagem ao lado do que foi lido:
+
+- **A posição está certa** (ou `Enter`) aprova e vai ao próximo; **Deixar este como está**
+  passa adiante sem aprovar.
+- *Orientação* gira o tabuleiro sem perder o que você já corrigiu. Sem letras e números em
+  volta, nada na imagem diz de que lado o diagrama é visto: o programa supõe as brancas
+  embaixo e avisa que supôs.
+- Se o tabuleiro foi achado no lugar errado, desenhe um retângulo em volta dele.
+
+*Substituir os aprovados* troca as imagens. Cada troca é um passo do *Desfazer* do capítulo,
+e as imagens continuam no livro.
+
+#### Livros digitalizados
+
+Não há nada para instalar ou escolher. O programa compara cada diagrama com as peças que ele
+mesmo desenha e com as das fontes de xadrez, e passa os outros à rede treinada do
+ChessVisionOFF. Ela lê diagramas impressos de muitos livros, também em páginas tortas,
+escuras, com ruído ou em baixa resolução. Tudo é feito no seu computador.
+
+Se a imagem está de cabeça para baixo e o programa não percebeu, marque *A imagem está de
+cabeça para baixo* na janela de conferir.
+
+Confira também os que não têm casa em âmbar. Em 600 diagramas de teste, a rede leu 572 por
+inteiro, mas 14 dos 28 errados não tinham nenhuma casa marcada.
 
 ---
 

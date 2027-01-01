@@ -9,6 +9,8 @@ mod inspection;
 mod ollama;
 mod plugins;
 mod preferences;
+#[path = "../../../../rust/core/src/vision/trained/sample.rs"]
+mod sample;
 mod translation;
 
 use std::cell::RefCell;
@@ -23,6 +25,7 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use sigil_chess::vision::classic;
 use sigil_chess_io::archive::write_epub;
 use studio_book::Book;
 

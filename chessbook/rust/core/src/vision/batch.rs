@@ -7,7 +7,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::array::Grey;
+use super::array::{Grey, View};
 use super::decode;
 use super::detect::{FenDetection, Hints, detect_fen};
 use super::orient::{Source, facing};
@@ -162,19 +162,28 @@ pub fn scan_images(items: &[Item], orientation: Option<Color>) -> BatchResult {
 }
 
 fn read_item(item: &Item, orientation: Option<Color>) -> Entry {
-    let hints = Hints { orientation, caption: &item.caption };
+    let hints = Hints { orientation, caption: &item.caption, ..Hints::default() };
     Entry::new(&item.bookpath, item.bytes, read_file(&item.path, hints))
+}
+
+/// What reads the diagram in a picture.
+pub type Reader = fn(View, Hints) -> FenDetection;
+
+/// Reads a diagram by comparing it with the pieces this program draws and with
+/// those of the chess fonts.
+pub fn read_by_comparison(view: View, hints: Hints) -> FenDetection {
+    detect_fen(view, hints, load_sets(), true)
 }
 
 /// Reads the diagram in a file. A bad file is data, not a failure.
 pub fn read_file(path: &str, hints: Hints) -> FenDetection {
-    read_picture(decode::open(path), hints)
+    read_picture(decode::open(path), hints, read_by_comparison)
 }
 
 /// Reads the diagram in a picture, if there is one.
-pub fn read_picture(picture: Result<Grey>, hints: Hints) -> FenDetection {
+pub fn read_picture(picture: Result<Grey>, hints: Hints, read: Reader) -> FenDetection {
     match picture {
-        Ok(grey) => detect_fen(grey.view(), hints, load_sets(), true),
+        Ok(grey) => read(grey.view(), hints),
         Err(error) => FenDetection::nothing(Some(format!("the image could not be read: {error}"))),
     }
 }
@@ -197,7 +206,7 @@ fn confidence(read: &FenDetection) -> f64 {
         score *= 0.8;
     }
     score *= match read.orientation_source {
-        Source::Pieces => 0.9,
+        Source::Pieces | Source::Upright => 0.9,
         Source::Default => 0.75,
         _ => 1.0,
     };

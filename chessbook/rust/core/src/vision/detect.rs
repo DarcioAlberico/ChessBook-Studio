@@ -58,12 +58,6 @@ pub struct SquareReading {
     pub runner_up: Option<char>,
 }
 
-impl SquareReading {
-    pub fn is_uncertain(&self) -> bool {
-        self.confidence < CONFIDENT
-    }
-}
-
 /// The result of reading a diagram. `placement` is empty when there is none.
 #[derive(Clone, Debug)]
 pub struct FenDetection {
@@ -78,8 +72,13 @@ pub struct FenDetection {
     /// from the position alone.
     pub board_box: Option<BoardBox>,
     pub orientation: Color,
+    /// Whether the picture itself lies on its head. The squares are those of
+    /// the picture put upright.
+    pub upside_down: bool,
     pub orientation_source: Source,
     pub orientation_confidence: f64,
+    /// A square is uncertain below this confidence.
+    pub sure_from: f64,
     pub side_to_move_source: Source,
     pub side_to_move_evidence: String,
     pub repaired: Vec<String>,
@@ -99,8 +98,10 @@ impl FenDetection {
             template_set: String::new(),
             board_box: None,
             orientation: Color::White,
+            upside_down: false,
             orientation_source: Source::Default,
             orientation_confidence: 0.0,
+            sure_from: CONFIDENT,
             side_to_move_source: Source::Default,
             side_to_move_evidence: String::new(),
             repaired: Vec::new(),
@@ -121,7 +122,7 @@ impl FenDetection {
     }
 
     pub fn uncertain_squares(&self) -> Vec<&str> {
-        let uncertain = self.squares.iter().filter(|square| square.is_uncertain());
+        let uncertain = self.squares.iter().filter(|it| it.confidence < self.sure_from);
         uncertain.map(|square| square.square.as_str()).collect()
     }
 
@@ -154,6 +155,7 @@ impl FenDetection {
                 "width": board.width,
             })),
             "orientation": facing(self.orientation),
+            "upside_down": self.upside_down,
             "orientation_source": self.orientation_source.name(),
             "orientation_confidence": round(self.orientation_confidence, 4),
             "side_to_move_source": self.side_to_move_source.name(),
@@ -172,6 +174,8 @@ impl FenDetection {
 pub struct Hints<'a> {
     /// Who sits at the bottom; worked out from the picture when not given.
     pub orientation: Option<Color>,
+    /// Whether the picture lies on its head. Only the trained reader asks.
+    pub upside_down: Option<bool>,
     /// The text printed beside it, the best evidence of side to move.
     pub caption: &'a str,
 }
@@ -199,15 +203,31 @@ pub fn detect_fen(
     result.confidence = score;
 
     settle_orientation(&mut result, grey, &board, hints.orientation);
-    for (index, reading) in result.squares.iter_mut().enumerate() {
-        reading.square = square_name(index, result.orientation);
-    }
-    result.placement = to_placement(&result.squares, result.orientation);
+    name_squares(&mut result);
     if may_repair {
         repair(&mut result);
     }
 
-    if let Some(found) = side_to_move(hints.caption) {
+    guess_the_rest(&mut result, hints.caption);
+    result
+}
+
+/// Names the squares and puts together the placement.
+fn name_squares(result: &mut FenDetection) {
+    for (index, reading) in result.squares.iter_mut().enumerate() {
+        reading.square = square_name(index, result.orientation);
+    }
+    result.placement = to_placement(&result.squares, result.orientation);
+}
+
+/// Works out from its squares and its orientation what else a reading has.
+pub fn complete(result: &mut FenDetection, caption: &str) {
+    name_squares(result);
+    guess_the_rest(result, caption);
+}
+
+fn guess_the_rest(result: &mut FenDetection, caption: &str) {
+    if let Some(found) = side_to_move(caption) {
         result.side_to_move = found.side;
         result.side_to_move_source = Source::Caption;
         result.side_to_move_evidence = found.evidence;
@@ -220,7 +240,6 @@ pub fn detect_fen(
     if !matches!(result.orientation_source, Source::Coordinates | Source::Given) {
         result.inferred_fields.push("orientation");
     }
-    result
 }
 
 fn settle_orientation(
@@ -573,12 +592,12 @@ fn repair(result: &mut FenDetection) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::super::templates::load_sets;
     use super::*;
 
     /// A board put together from the cells of a template set.
-    fn drawn(placement: &str) -> Grey {
+    pub fn drawn(placement: &str) -> Grey {
         let sets = load_sets();
         let set = &sets[0];
         let pieces = placement.split('/').flat_map(|rank| rank.chars()).flat_map(|c| {
@@ -604,7 +623,7 @@ mod tests {
     #[test]
     fn a_drawn_board_is_read_back() {
         let placement = "r1bq1rk1/pp2ppbp/3p1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R";
-        let hints = Hints { orientation: None, caption: "Black to play" };
+        let hints = Hints { caption: "Black to play", ..Hints::default() };
         let result = detect_fen(drawn(placement).view(), hints, load_sets(), true);
         assert_eq!(result.fen(), format!("{placement} b KQ - 0 1"));
         assert_eq!(result.orientation_source, Source::Pieces);
@@ -631,7 +650,7 @@ mod tests {
         assert_eq!(legal_turn(placement), Some(Color::Black));
         assert_eq!(legal_turn("4k3/8/8/8/8/8/8/4K3"), Some(Color::White));
         assert_eq!(legal_turn("8/8/8/8/8/8/8/4K3"), None);
-        let hints = Hints { orientation: Some(Color::White), caption: "" };
+        let hints = Hints { orientation: Some(Color::White), ..Hints::default() };
         let result = detect_fen(drawn(placement).view(), hints, load_sets(), true);
         assert_eq!(result.fen(), format!("{placement} b - - 0 1"));
         assert!(result.repaired.is_empty() && result.inferred_fields.contains(&"side_to_move"));
@@ -640,7 +659,7 @@ mod tests {
     #[test]
     fn an_illegal_reading_is_reported_and_not_overruled() {
         let placement = "8/8/8/8/8/8/8/K7";
-        let hints = Hints { orientation: Some(Color::Black), caption: "" };
+        let hints = Hints { orientation: Some(Color::Black), ..Hints::default() };
         let result = detect_fen(drawn(placement).view(), hints, load_sets(), true);
         assert_eq!(result.placement, "7K/8/8/8/8/8/8/8");
         assert!(result.repaired.is_empty() && result.warnings.len() == 1);

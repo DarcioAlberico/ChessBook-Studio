@@ -12,6 +12,7 @@
 use std::sync::OnceLock;
 
 use super::array::{Grey, View, dot, mean};
+use super::classic;
 use super::glyph::{self, Font};
 use super::raster::{Canvas, gaussian_blur, resize};
 use crate::board::{Color, Piece};
@@ -206,6 +207,14 @@ fn draw_piece(canvas: &mut Canvas, piece: Piece) -> Option<()> {
     Some(())
 }
 
+/// The pieces of most books, whether or not there is a font here.
+fn classic_drawing() -> Option<Drawing> {
+    let name = || "classic".to_string();
+    Drawing::new(name(), name(), "vector", |piece, is_light| {
+        Some(Grey::from_bytes(classic::SQUARE, classic::SQUARE, &classic::square(piece, is_light)))
+    })
+}
+
 /// A chess font's squares. `None` when the font is not on this machine, or
 /// when its profile is of no use: that must not stop the others.
 fn font_drawing(identifier: &str) -> Option<Drawing> {
@@ -233,6 +242,7 @@ pub fn load_sets() -> &'static [TemplateSet] {
             SCHEMES.iter().filter_map(|&(name, light, dark)| vector_drawing(name, light, dark));
         let fonts = profiles.iter().filter_map(|identifier| font_drawing(identifier));
         vector
+            .chain(classic_drawing())
             .chain(fonts)
             .flat_map(|drawing| BLURS.map(|radius| drawing.softened(radius)))
             .collect()

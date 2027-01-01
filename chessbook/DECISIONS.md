@@ -205,6 +205,39 @@ e uma nota no changelog.
   `TranslateBook` sem idiomas usa os da última tradução feita na janela. Um plugin de fora que
   importe direto um dos módulos que saíram deixa de funcionar.
 
+## D-012 — Diagramas digitalizados lidos pela rede do ChessVisionOFF
+
+- **Status:** aceita (2027-01-01)
+- **Decisão:** o programa lê diagramas digitalizados com a rede treinada do ChessVisionOFF. As
+  contas dela, a procura do tabuleiro na página, a correção pelas regras do xadrez e a
+  escolha do lado de cima foram reescritas em Rust, em `rust/core/src/vision/trained`, sem
+  biblioteca nova.
+- **Os pesos vão junto.** O autor das duas coisas autorizou, em 2027-01-01, levá-los no
+  repositório público e no programa, sob a GPL-3.0-or-later. Eles entram em
+  `network.f16`, com 4,2 MiB: só os números, em 16 bits, que dão as mesmas leituras dos de 32
+  bits nos 600 diagramas de teste. O arquivo original traz também pastas da máquina em que
+  foi treinado, que ficam de fora. A origem está em [LICENSES.md](LICENSES.md).
+- **As fontes continuam.** A rede não conhece as peças que este programa desenha: errou os
+  30 diagramas de teste em todos os modos de desenhar, quase sempre sem marcar dúvida. Por
+  isso a comparação com as fontes vem primeiro, e fica com o que se parece com os desenhos do
+  programa. O resto vai para a rede. Quando ela tem dúvida e as peças são quase iguais às de
+  uma fonte conhecida, vale a fonte.
+- **Por que não só as fontes:** de 600 diagramas de livros impressos, a comparação leu por
+  inteiro 272 com os perfis de fontes do projeto, e a rede, 572. O programa original leu 569.
+- **Um modelo a mais.** As peças de `vision/classic.rs`, no estilo da maioria dos livros, foram
+  desenhadas para este projeto. Com elas entre os modelos, um livro comum não é tomado por um
+  desenho do programa.
+- **Nada é trocado sem conferir.** Em 14 dos 600 a rede errou sem marcar casa duvidosa. Por
+  isso a lista não aprova mais nada sozinha, nem o que foi lido pelas fontes.
+- **Testes:** usam a rede de verdade e tabuleiros desenhados por código. Nenhuma imagem de
+  livro está no repositório.
+- **Alternativas rejeitadas:** ler os pesos de uma pasta do usuário, que foi a primeira versão
+  e deixava a ferramenta sem uso para quem não tem o ChessVisionOFF; uma biblioteca para
+  rodar redes, que pesaria mais do que as poucas contas desta; e chamar o Python do
+  ChessVisionOFF, que exigiria o PyTorch na máquina.
+- **Compatibilidade:** quem trocava todas as imagens com um clique agora aprova uma a uma.
+  `vision.read_diagram` ganha o campo `upside_down`. Os plugins continuam a ler pelas fontes.
+
 ## Como registrar uma nova quebra
 
 1. Descreva o motivo e a alternativa rejeitada.

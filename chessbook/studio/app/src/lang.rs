@@ -376,8 +376,68 @@ const MORE_PORTUGUESE: &[(&str, &str)] = &[
     ("Back to the list", "Voltar à lista"),
     ("Review...", "Conferir..."),
     (
-        "%1 diagram(s) replaced across %2 file(s).\n\nThe original images are still in the book.",
-        "Diagramas substituídos: %1, em %2 arquivo(s).\n\nAs imagens originais continuam no livro.",
+        "%1 diagram(s) replaced across %2 file(s).\n\nThe original images are still in the book. Undo in a file puts its images back, one at a time.",
+        "Diagramas substituídos: %1, em %2 arquivo(s).\n\nAs imagens originais continuam no livro. Desfazer, em cada arquivo, devolve as imagens dele, uma por vez.",
+    ),
+    ("Replace the Approved", "Substituir os aprovados"),
+    ("Leave This One", "Deixar este como está"),
+    (
+        "Least certain first. Compare each with its image and correct it: only what you approve is replaced.",
+        "Primeiro os menos certos. Compare cada um com a imagem e corrija: só o que você aprovar é substituído.",
+    ),
+    (
+        "%1 of %2 images read, %3 with something doubtful. %4 approved for replacement, freeing about %5 KB.",
+        "Imagens lidas: %1 de %2, com alguma dúvida: %3. Aprovados para substituir: %4, liberando cerca de %5 KB.",
+    ),
+    (
+        "Read by the trained network with %2 at the bottom, %3 per cent confident.",
+        "Lido pela rede treinada com %2 embaixo, %3 por cento de confiança.",
+    ),
+    ("The picture is upside down", "A imagem está de cabeça para baixo"),
+    (
+        "this diagram carries no coordinates, so White at the bottom was assumed",
+        "este diagrama não tem coordenadas; supus as brancas embaixo",
+    ),
+    (
+        "this diagram carries no coordinates, so which way round it is was guessed from where the pieces stand",
+        "este diagrama não tem coordenadas; o lado de que é visto foi suposto pelo lugar das peças",
+    ),
+    (
+        "only one side has pieces on this board, so which way round it is cannot be guessed; White at the bottom was assumed",
+        "só um lado tem peças neste tabuleiro, e não se pode saber de que lado é visto; supus as brancas embaixo",
+    ),
+    (
+        "the position read from this diagram is not legal and could not be repaired; check the squares marked uncertain",
+        "a posição lida deste diagrama não é legal e não pôde ser corrigida; confira as casas marcadas como incertas",
+    ),
+    ("no template set matched this diagram", "nenhuma fonte de xadrez se parece com este diagrama"),
+    (
+        "no chessboard pattern was found in this image",
+        "nenhum tabuleiro foi encontrado nesta imagem",
+    ),
+    (
+        "the position read from this diagram is not legal; check it",
+        "a posição lida deste diagrama não é legal; confira",
+    ),
+    (
+        "it is not certain that this picture is the right way up",
+        "não é certo que esta imagem esteja de cabeça para cima",
+    ),
+    (
+        "the pawns stand as if this board were the other way round; check it",
+        "os peões estão como se o tabuleiro fosse visto do outro lado; confira",
+    ),
+    (
+        "this picture shows more than one board, and only one of them was read",
+        "esta imagem mostra mais de um tabuleiro, e só um deles foi lido",
+    ),
+    (
+        "the board is only a small part of this picture; to replace it would lose the rest",
+        "o tabuleiro é só uma parte pequena desta imagem; substituí-la perderia o resto",
+    ),
+    (
+        "the rank and file labels disagree about which way round this diagram is; check it before using the position",
+        "as letras e os números não concordam sobre o lado de que o diagrama é visto; confira antes de usar a posição",
     ),
     ("Classes in HTML Files", "Classes nos arquivos HTML"),
     ("Styles in CSS Files", "Estilos nos arquivos CSS"),

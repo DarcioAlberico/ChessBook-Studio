@@ -29,6 +29,8 @@
   tabuleiro cai entre dois pixels. Era o caso do peão branco em casa clara.
 - Leitura de diagramas: um rei em xeque diz de quem é a vez. Antes, a posição era
   dada como ilegal, e uma peça lida certa podia ser trocada para corrigi-la.
+- Leitura de diagramas: o texto da página perto do tabuleiro não é mais tomado por letras e
+  números de coordenadas, o que girava a posição. Coordenadas em páginas com ruído são lidas.
 - A fonte Chess Alpha ganhou um perfil. Com ela instalada, os diagramas impressos
   nela são lidos, e ela aparece entre as fontes de diagrama do livro.
 
@@ -72,6 +74,13 @@
   Só entra no livro o que o autor marcar.
 - Ler o diagrama de uma imagem, ou de todas as imagens do livro, conferir as casas
   incertas e trocar as imagens pelos diagramas.
+- Ler diagramas de livros digitalizados, também de páginas tortas, escuras, com ruído ou de
+  cabeça para baixo. A rede treinada do ChessVisionOFF vem com o programa, sem nada para
+  instalar ou escolher.
+- Em *Ler todos os diagramas do livro*, nenhuma imagem é mais marcada para troca sozinha. Você
+  confere cada uma ao lado do que foi lido, aprova e passa à próxima. Cada troca pode ser
+  desfeita em separado, com *Desfazer* no capítulo.
+- Girar a posição lida não apaga mais o que você corrigiu nela.
 - Validar o xadrez do livro e ir direto ao problema.
 - Verificar o código dos capítulos, com a lista de erros, a linha de cada um e a
   exportação da lista. Validar as folhas de estilo no W3C, com um botão para cada

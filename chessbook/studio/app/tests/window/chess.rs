@@ -428,29 +428,154 @@ fn a_picture_of_the_book_gives_way_to_the_diagram_it_shows() {
     assert!(window.state().book().unwrap().contains("um.png"), "the picture stays");
 }
 
+const REPLACE: &str = "Replace the Approved";
+
+fn is_disabled(window: &Window, label: &str) -> bool {
+    window.get_by_label(label).accesskit_node().is_disabled()
+}
+
+/// The pictures that can be ticked in the list.
+fn ticks(window: &Window) -> Vec<String> {
+    let boxes = window.query_all_by_role(Role::CheckBox);
+    let names = boxes.filter_map(|node| node.accesskit_node().label());
+    names.filter(|label| label.contains(".png")).collect()
+}
+
+/// Reads every picture of the book, and waits for the last.
+fn read_all(window: &mut Window, said: &str) {
+    tap(window, "Read Diagrams");
+    wait(window, "the readings", |window| has(window, said));
+    wait(window, "the end", |window| window.query_by_label("Stop").is_none());
+}
+
 #[test]
-fn every_picture_is_read_and_only_what_was_read_gives_way() {
+fn every_picture_is_read_and_only_what_the_user_approves_gives_way() {
     let sample = book_with_pictures("todos");
     let mut window = window(Some(&sample.0));
     chess(&mut window, "Read All Diagrams in Book...");
-    tap(&mut window, "Read Diagrams");
-    wait(&mut window, "the readings", |window| has(window, "1 of 2 images read"));
-    wait(&mut window, "the end", |window| window.query_by_label("Stop").is_none());
-    let ticks: Vec<_> = window
-        .get_all_by_role(Role::CheckBox)
-        .filter_map(|node| node.accesskit_node().label())
-        .filter(|label| label.contains(".png"))
-        .collect();
-    assert_eq!(ticks.len(), 1, "what was not read has nothing to tick: {ticks:?}");
-    let is_ticked = window.query_by_label_contains(" 1 ticked for replacement").is_some();
-    if !is_ticked {
-        window.get_by_role_and_label(Role::CheckBox, &ticks[0]).click();
-        settle(&mut window);
-    }
-    tap(&mut window, "Replace Ticked");
+    read_all(&mut window, "1 of 2 images read");
+    assert!(has(&window, " 0 approved for replacement"));
+    assert!(ticks(&window).is_empty(), "nobody has looked at them: {:?}", ticks(&window));
+    assert!(is_disabled(&window, REPLACE));
+    tap(&mut window, "Review...");
+    wait(&mut window, "the picture", |window| has(window, "per cent confident"));
+    tap(&mut window, "The position is right");
+    assert!(has(&window, " 1 approved for replacement"), "it was the last to look at");
+    assert_eq!(ticks(&window).len(), 1);
+    tap(&mut window, REPLACE);
     wait(&mut window, "the end", |window| has(window, "1 diagram(s) replaced across 1 file(s)."));
     assert!(text(&window, "a.xhtml").contains("cb-diagram"));
     assert!(text(&window, "b.xhtml").contains("branco.png"));
+}
+
+/// The chapter with the three diagrams of a book that was scanned.
+fn scanned(name: &str) -> Sample {
+    let sample = Sample::with(
+        name,
+        "<html><body>\n<p><img src=\"um.png\"/></p>\n<p><img src=\"dois.png\"/></p>\n\
+         <p><img src=\"tres.png\"/></p>\n</body></html>",
+        "<html><body/></html>",
+    );
+    let png = |placement: &str, turned: f64| {
+        let pixels = sample::page(placement, 600, turned);
+        let mut png = std::io::Cursor::new(Vec::new());
+        let picture = image::GrayImage::from_raw(600, 600, pixels).unwrap();
+        picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    };
+    let mut book = Book::open(&sample.0).unwrap();
+    let files = [
+        ("um.png", png(SCANNED[0], 0.0)),
+        ("dois.png", png(SCANNED[1], 4.0)),
+        ("tres.png", png(SCANNED[2], -4.0)),
+    ];
+    book.add_built(files.map(|(name, data)| (name.to_string(), data)).into()).unwrap();
+    book.save(&sample.0).unwrap();
+    sample
+}
+
+const SCANNED: [&str; 3] = [
+    "r2q1rk1/pp2bppp/2n1bn2/3p4/3N4/2N1B3/PPP1BPPP/R2Q1RK1",
+    "8/2k5/3p4/p2P1p2/P2P1P2/8/4K3/8",
+    "6k1/5ppp/8/8/8/8/r4PPP/1R4K1",
+];
+
+#[test]
+fn a_scanned_book_is_read_by_the_network_and_put_back_by_undo() {
+    let sample = scanned("digitalizado");
+    let mut window = window(Some(&sample.0));
+    chess(&mut window, "Read All Diagrams in Book...");
+    read_all(&mut window, "3 of 3 images read");
+    assert!(ticks(&window).is_empty() && is_disabled(&window, REPLACE));
+    tap(&mut window, "Review...");
+    // One is left as it is, one approved by the key and one by the button.
+    wait(&mut window, "the first", |window| has(window, "Read by the trained network"));
+    tap(&mut window, "Leave This One");
+    wait(&mut window, "the second", |window| has(window, "Read by the trained network"));
+    press_on(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window, "the third", |window| has(window, "Read by the trained network"));
+    tap(&mut window, "The position is right");
+    assert!(has(&window, " 2 approved for replacement"));
+    let before = text(&window, "a.xhtml");
+    tap(&mut window, REPLACE);
+    wait(&mut window, "the end", |window| has(window, "2 diagram(s) replaced across 1 file(s)."));
+    tap(&mut window, "Close");
+    let figures = |window: &Window| text(window, "a.xhtml").matches("<figure").count();
+    assert_eq!(figures(&window), 2);
+    let after = text(&window, "a.xhtml");
+    let right = SCANNED.iter().filter(|placement| after.contains(&format!("\"{placement} ")));
+    assert_eq!(right.count(), 2, "{after}");
+
+    click(&mut window, "a.xhtml");
+    window.get_by_role(Role::MultilineTextInput).focus();
+    window.run();
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(figures(&window), 1, "each is undone by itself");
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(text(&window, "a.xhtml"), before);
+}
+
+#[test]
+fn a_position_is_turned_around_with_what_was_corrected_in_it() {
+    let sample = scanned("girar");
+    let mut window = window(Some(&sample.0));
+    window.get_by_label_contains("Images").click();
+    settle(&mut window);
+    window.get_by_label("um.png").click();
+    settle(&mut window);
+    chess(&mut window, "Read Diagram from Image...");
+    wait(&mut window, "the reading", |window| has(window, "Read by the trained network"));
+    assert!(has(&window, "Guessed, check these: which way round it is"));
+    let fen = |window: &Window| {
+        let mut fields = window.get_all_by_role(Role::TextInput);
+        fields.find_map(|node| node.value().filter(|text| text.contains('/'))).unwrap()
+    };
+    assert!(fen(&window).starts_with(SCANNED[0]), "{}", fen(&window));
+    // A pawn that was not seen, and then the other side of the board.
+    let corrected = SCANNED[0].replace("3p4/3N4", "3p4/3N3P");
+    let all: Vec<_> = window.get_all_by_role(Role::TextInput).collect();
+    let field = all.into_iter().find(|node| node.value().is_some_and(|text| text.contains('/')));
+    field.unwrap().focus();
+    window.run();
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    window.event(Event::Text(format!("{corrected} b - - 0 1")));
+    window.run();
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let mut lists = window.get_all_by_role(Role::ComboBox);
+    let sides = lists.find(|node| node.value().as_deref() == Some("Detect automatically"));
+    sides.unwrap().click();
+    drop(lists);
+    window.run();
+    window.get_by_label("Black at the bottom").click();
+    settle(&mut window);
+    let turned: String = corrected.chars().rev().collect();
+    assert!(fen(&window).starts_with(&format!("{turned} b ")), "{}", fen(&window));
+    assert!(has(&window, "Read: which way round it is (you said)"));
+    // On its head it is another position.
+    window.get_by_role_and_label(Role::CheckBox, "The picture is upside down").click();
+    window.step();
+    wait(&mut window, "the other reading", |window| !fen(window).starts_with(&turned));
+    assert!(has(&window, "Read by the trained network"));
 }
 
 #[test]

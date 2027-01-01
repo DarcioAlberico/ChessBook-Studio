@@ -194,7 +194,13 @@ A etapa 13 traz para o programa o que só os plugins de xadrez em Python faziam:
 |---|---|---|
 | 13. Xadrez sem plugins | *Pôr diagramas nas marcas* `[[FEN: ...]]`; traduzir o livro numa lista de automação; recuperar um livro traduzido que perdeu as partidas; o instalador não leva mais plugins | feita |
 
-Com ela saíram do projeto os seis plugins de xadrez e 21 módulos do Sigil em Python que só
+A etapa 14 lê os diagramas de livros digitalizados ([D-012](../DECISIONS.md)):
+
+| Etapa | O que entra | Situação |
+|---|---|---|
+| 14. Diagramas digitalizados | A rede treinada do ChessVisionOFF, em Rust e dentro do programa; conferir cada diagrama ao lado da imagem antes da troca; desfazer uma troca por vez | feita |
+
+Com a etapa 13 saíram do projeto os seis plugins de xadrez e 21 módulos do Sigil em Python que só
 o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
 
 ## Limites da parte 10.1
@@ -354,3 +360,40 @@ o programa em C++ usava. O último commit com eles é o `9930fe9ae`.
   livro novo dele.
 - O que uma lista fez num capítulo pode ser desfeito nele. Os desenhos que entraram no livro
   ficam.
+
+## Limites da etapa 14
+
+- As medidas são de 600 diagramas separados para teste no ChessVisionOFF, todos já
+  recortados: 572 lidos por inteiro. As páginas tortas, escuras, com ruído e em baixa resolução foram feitas por
+  código, a partir de 100 deles:
+
+  | Página | Tabuleiros certos em 100 | No ChessVisionOFF |
+  |---|---|---|
+  | Só o tabuleiro | 96 | 78 |
+  | Com moldura e coordenadas | 98 | 96 |
+  | Página com texto | 98 | 96 |
+  | Torta, 2 graus | 97 | 97 |
+  | Torta, 5 graus | 97 | 98 |
+  | Em perspectiva | 91 | 85 |
+  | Casas de 25 pixels | 95 | 94 |
+  | Casas de 16 pixels | 89 | 86 |
+  | Com ruído | 90 | 89 |
+  | Papel escuro | 95 | 94 |
+  | Torta, escura, com ruído e pequena | 86 | 87 |
+  | De cabeça para baixo | 98 | 96 |
+
+- Páginas digitalizadas de verdade, inteiras, não foram medidas: não há um conjunto delas com
+  as posições conferidas.
+- O leitor também foi medido com 636 diagramas digitais. Acertou 411 dos 420 desenhados pelo
+  programa e 178 dos 216 feitos com 18 fontes de xadrez. Não lê a Chess Lucena nem a Chess
+  Magnetic, e lê a Magnetic errado sem marcar dúvida.
+- O programa ainda não carrega os perfis de fontes que vêm no pacote; só os plugins os usam.
+  Sem eles, os números são 571 dos 600, 412 dos 420 e 90 dos 216. O defeito é anterior a esta
+  etapa.
+- Um diagrama visto pelas pretas e sem coordenadas é lido como se as brancas estivessem
+  embaixo. Em 58 de 60, a posição saiu girada; o aviso sobre os peões apareceu em 36 deles. A
+  janela sempre diz que o lado foi suposto.
+- De uma imagem com mais de um tabuleiro, só um é lido, com um aviso. Trocar a imagem perderia
+  os outros.
+- A leitura de um diagrama leva pouco mais de um segundo de processador, e até cinco quando
+  a primeira tentativa deixa dúvida.

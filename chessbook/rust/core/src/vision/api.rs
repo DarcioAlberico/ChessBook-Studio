@@ -103,7 +103,7 @@ fn read(args: &Value) -> Value {
         }
     };
     let caption = args.text("caption");
-    let hints = Hints { orientation: orientation(args), caption: &caption };
+    let hints = Hints { orientation: orientation(args), caption: &caption, ..Hints::default() };
     let own: Vec<TemplateSet> = args.list("template_sets").iter().map(template_set).collect();
     let sets = if own.is_empty() { load_sets() } else { &own };
     detection_fields(&detect_fen(grey.view(), hints, sets, args.flag_or("repair", true)))

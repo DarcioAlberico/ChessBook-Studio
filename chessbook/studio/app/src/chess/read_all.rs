@@ -1,15 +1,17 @@
-//! Every picture of the book read, worst first, for the ones that were read
-//! well to give way to drawings.
+//! Every picture of the book read, worst first, for the ones the user has
+//! compared with what was read to give way to drawings. None does by itself:
+//! also a reading without a doubtful square may be wrong.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use eframe::egui::{Context, ProgressBar, Ui};
+use eframe::egui::{Button, Context, Key, Modifiers, ProgressBar, Ui};
 use sigil_chess::board::Color;
 use sigil_chess::vision::batch::{Entry, read_picture};
 use sigil_chess::vision::decode::decode;
-use sigil_chess::vision::detect::Hints;
+use sigil_chess::vision::detect::{FenDetection, Hints};
 use sigil_chess::vision::orient::Source;
+use sigil_chess::vision::trained::read_by_both;
 use studio_book::{Book, Kind, path};
 
 use super::core::{Job, News};
@@ -25,8 +27,10 @@ struct Row {
     path: String,
     bytes: i64,
     rank: f64,
-    /// The position and who is at the bottom of the picture.
-    read: Option<(String, Color)>,
+    found: FenDetection,
+    /// The position the user found right and who is at the bottom of the
+    /// picture.
+    approved: Option<(String, Color)>,
     needs_review: bool,
     is_ticked: bool,
     texts: [String; 4],
@@ -46,7 +50,7 @@ impl Row {
         if found.ok() && found.orientation_source != Source::Coordinates {
             notes.push(words.get("orientation guessed").to_string());
         }
-        notes.extend(found.warnings.first().cloned());
+        notes.extend(found.warnings.first().map(|warning| words.get(warning).to_string()));
         let confidence = if found.ok() {
             format!("{:.0}%", entry.review_rank() * 100.0)
         } else {
@@ -58,13 +62,24 @@ impl Row {
             path: entry.bookpath.clone(),
             bytes: entry.bytes,
             rank: entry.review_rank(),
-            read: found.ok().then(|| (found.fen(), found.orientation)),
+            found: found.clone(),
+            approved: None,
             needs_review: entry.needs_review(),
-            // A doubtful one is not to be put in the book unless someone says
-            // so.
-            is_ticked: found.ok() && !entry.needs_review(),
+            is_ticked: false,
             texts: [name, confidence, notes.join("; "), size],
         }
+    }
+
+    fn approve(&mut self, words: &Words, fen: String, side: Color, found: FenDetection) {
+        (self.approved, self.found) = (Some((fen, side)), found);
+        (self.needs_review, self.is_ticked) = (false, true);
+        self.texts[1] = words.get("checked").to_string();
+        self.texts[2] = words.get("reviewed").to_string();
+    }
+
+    /// Whether there is something to approve.
+    fn waits(&self) -> bool {
+        self.found.ok() && self.approved.is_none()
     }
 }
 
@@ -79,10 +94,11 @@ pub struct ReadAll {
     job: Option<Job<Told>>,
     is_replacing: bool,
     chosen: Option<usize>,
-    /// The one that is looked at closely.
-    review: Option<(usize, Reader)>,
+    /// The picture that is looked at closely.
+    review: Option<(String, Reader)>,
     begins: bool,
-    opens: Option<usize>,
+    /// The one to look at next.
+    opens: Option<String>,
 }
 
 fn pictures(book: &Book) -> Vec<(String, Vec<u8>)> {
@@ -102,7 +118,7 @@ fn read_all(
             let Some((path, data)) = pictures.get(next.fetch_add(1, Ordering::Relaxed)) else {
                 break;
             };
-            let found = read_picture(decode(data, path), Hints { orientation: None, caption: "" });
+            let found = read_picture(decode(data, path), Hints::default(), read_by_both);
             tell(Entry::new(path, data.len() as i64, found));
         }
     };
@@ -121,12 +137,12 @@ impl ReadAll {
     }
 
     fn summary(&self, words: &Words) -> String {
-        let read = self.rows.iter().filter(|row| row.read.is_some()).count();
+        let read = self.rows.iter().filter(|row| row.found.ok()).count();
         let flagged = self.rows.iter().filter(|row| row.needs_review).count();
         let ticked = self.rows.iter().filter(|row| row.is_ticked);
         let bytes: i64 = ticked.clone().map(|row| row.bytes).sum();
-        let said = "%1 of %2 images read, %3 need a look. %4 ticked for replacement, freeing \
-                    about %5 KB.";
+        let said = "%1 of %2 images read, %3 with something doubtful. %4 approved for \
+                    replacement, freeing about %5 KB.";
         let said = words.with(said, &read.to_string()).replace("%2", &self.count.to_string());
         said.replace("%3", &flagged.to_string())
             .replace("%4", &ticked.count().to_string())
@@ -147,26 +163,40 @@ impl ReadAll {
         }
     }
 
+    /// The first after this row that waits for the user.
+    fn next(&self, from: usize) -> Option<String> {
+        self.rows.iter().skip(from).find(|row| row.waits()).map(|row| row.path.clone())
+    }
+
     fn review(&mut self, ui: &mut Ui, words: &Words) {
-        let Some((index, reader)) = &mut self.review else { return };
-        ui.weak(&self.rows[*index].path);
+        let Some((path, reader)) = &mut self.review else { return };
+        ui.weak(path.as_str());
         reader.show(ui, words);
-        let (mut is_over, mut is_right) = (false, false);
+        let (mut is_over, mut is_right, mut is_skipped) = (false, false, false);
         ui.horizontal(|ui| {
             let can_use = reader.fen().is_some();
-            let button = eframe::egui::Button::new(words.get("The position is right"));
-            is_right = ui.add_enabled(can_use, button).clicked();
+            // For the one who has hundreds of them to go through.
+            let is_free = ui.memory(|memory| memory.focused().is_none());
+            let is_pressed = can_use
+                && is_free
+                && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+            let button = Button::new(words.get("The position is right"));
+            let button = ui.add_enabled(can_use, button).on_hover_text("Enter");
+            is_right = button.clicked() || is_pressed;
+            is_skipped = ui.button(words.get("Leave This One")).clicked();
             is_over = ui.button(words.get("Back to the list")).clicked();
         });
-        if is_right && let Some(fen) = reader.fen() {
-            let row = &mut self.rows[*index];
-            row.read = Some((fen, reader.side()));
-            (row.needs_review, row.is_ticked) = (false, true);
-            row.texts[1] = words.get("checked").to_string();
-            row.texts[2] = words.get("reviewed").to_string();
+        if !(is_right || is_skipped || is_over) {
+            return;
         }
-        if is_right || is_over {
-            self.review = None;
+        let Some((path, reader)) = self.review.take() else { return };
+        let Some(index) = self.rows.iter().position(|row| row.path == path) else { return };
+        self.chosen = Some(index);
+        if is_right && let (Some(fen), Some(found)) = (reader.fen(), reader.found()) {
+            self.rows[index].approve(words, fen, reader.side(), found.clone());
+        }
+        if !is_over {
+            self.opens = self.next(index + 1);
         }
     }
 }
@@ -177,7 +207,7 @@ impl Dialog for ReadAll {
     }
 
     fn accept_label(&self) -> Option<&'static str> {
-        Some("Replace Ticked")
+        Some("Replace the Approved")
     }
 
     fn can_accept(&self) -> bool {
@@ -196,7 +226,9 @@ impl Dialog for ReadAll {
         if self.review.is_some() {
             return self.review(ui, words);
         }
-        ui.label(words.get("Least certain first. Double-click a row to review and correct it."));
+        let said = "Least certain first. Compare each with its image and correct it: only what \
+                    you approve is replaced.";
+        ui.label(words.get(said));
         ui.horizontal(|ui| {
             if self.is_reading() {
                 if ui.button(words.get("Stop")).clicked() {
@@ -217,33 +249,35 @@ impl Dialog for ReadAll {
         table::rows(ui, "pictures", height, rows.len(), |ui, index| {
             let row = &mut rows[index];
             let texts = row.texts.each_ref().map(String::as_str);
-            // What was not read is nothing to put in the book.
-            let tick = row.read.is_some().then_some(&mut row.is_ticked);
+            // What nobody looked at is nothing to put in the book.
+            let tick = row.approved.is_some().then_some(&mut row.is_ticked);
             let response = table::row(ui, &COLUMNS, &texts, *chosen == Some(index), tick);
             if response.clicked() {
                 *chosen = Some(index);
             }
             if response.double_clicked() {
-                *opens = Some(index);
+                *opens = Some(row.path.clone());
             }
         });
         ui.horizontal(|ui| {
-            let can_review = self.chosen.is_some();
-            let button = eframe::egui::Button::new(words.get("Review..."));
-            if ui.add_enabled(can_review, button).clicked() {
-                self.opens = self.chosen;
+            let chosen = self.chosen.map(|index| self.rows[index].path.clone());
+            let next = chosen.or_else(|| self.next(0));
+            let button = Button::new(words.get("Review..."));
+            if ui.add_enabled(next.is_some(), button).clicked() {
+                self.opens = next;
             }
             ui.label(self.summary(words));
         });
     }
 
     fn follow_up(&mut self, studio: &mut Studio, ctx: &Context) -> Result<(), String> {
-        if let Some(index) = self.opens.take().filter(|_| !self.is_replacing) {
-            // Rows that come in would move the one that is looked at.
-            self.job = None;
-            let path = &self.rows[index].path;
-            let data = studio.book().and_then(|book| Some(book.bytes(path)?.to_vec()));
-            self.review = Some((index, Reader::new(data.unwrap_or_default(), path)));
+        if let Some(path) = self.opens.take().filter(|_| !self.is_replacing)
+            && let Some(row) = self.rows.iter().find(|row| row.path == path)
+        {
+            let data = studio.book().and_then(|book| Some(book.bytes(&path)?.to_vec()));
+            let reader = Reader::new(data.unwrap_or_default(), &path);
+            let fen = row.approved.as_ref().map(|(fen, _)| fen.clone());
+            self.review = Some((path, reader.knowing(row.found.clone(), fen)));
         }
         if std::mem::take(&mut self.begins)
             && let Some(book) = studio.book()
@@ -278,7 +312,7 @@ impl Dialog for ReadAll {
         let options = studio.chess.diagram.clone();
         let mut ticked: Vec<(String, String, Color)> = Vec::new();
         for row in self.rows.iter().filter(|row| row.is_ticked) {
-            if let Some((fen, side)) = &row.read {
+            if let Some((fen, side)) = &row.approved {
                 ticked.push((row.path.clone(), fen.clone(), *side));
             }
         }
@@ -296,16 +330,16 @@ impl Dialog for ReadAll {
 
 impl ReadAll {
     fn finish(&mut self, studio: &mut Studio, ctx: &Context, done: Replaced) -> Result<(), String> {
-        let (pictures, references) = (done.pictures, done.references);
+        let (pictures, files) = (done.pictures, done.files);
         if pictures == 0 {
             studio.say("No diagrams were replaced.");
             return Ok(());
         }
         studio.take_replaced(ctx, done)?;
         let said = "%1 diagram(s) replaced across %2 file(s).\n\nThe original images are still in \
-                    the book.";
+                    the book. Undo in a file puts its images back, one at a time.";
         let said = studio.words.with(said, &pictures.to_string());
-        studio.question = Some(Question::Notice(said.replace("%2", &references.to_string())));
+        studio.question = Some(Question::Notice(said.replace("%2", &files.to_string())));
         Ok(())
     }
 }

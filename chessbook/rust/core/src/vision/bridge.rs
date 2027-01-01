@@ -2,10 +2,9 @@
 
 use super::api;
 use super::array::Grey;
-use super::batch::{read_file, scan_images};
+use super::batch::{Reader, read_by_comparison, read_file, scan_images};
 use super::decode;
-use super::detect::{FenDetection, Hints, detect_fen};
-use super::templates::load_sets;
+use super::detect::{FenDetection, Hints};
 use crate::bridge::refusal;
 use crate::error::{Error, Result};
 use crate::json::{Get, Value, integer_of, json, text_of};
@@ -26,9 +25,10 @@ fn read_diagram(request: &Value) -> Result<Value> {
         return Ok(refusal("no image was given to read"));
     };
     let caption = request.some_text("caption").unwrap_or_default();
-    let hints = Hints { orientation: api::orientation(request), caption: &caption };
+    let hints =
+        Hints { orientation: api::orientation(request), caption: &caption, ..Hints::default() };
     let detection = if request.flag("region") {
-        read_region(&decode::open(&path)?, request.field("region"), hints)?
+        read_region(&decode::open(&path)?, request.field("region"), hints, read_by_comparison)?
     } else {
         read_file(&path, hints)
     };
@@ -37,7 +37,12 @@ fn read_diagram(request: &Value) -> Result<Value> {
 
 /// Reads the part of a picture that `region` says, or the whole of it when that
 /// is too small to hold a board.
-pub fn read_region(grey: &Grey, region: &Value, hints: Hints) -> Result<FenDetection> {
+pub fn read_region(
+    grey: &Grey,
+    region: &Value,
+    hints: Hints,
+    read: Reader,
+) -> Result<FenDetection> {
     let left = side(region, "left", 0)?.max(0);
     let top = side(region, "top", 0)?.max(0);
     let far = |start: i64, size: i64, limit: usize| start.saturating_add(size).min(limit as i64);
@@ -51,7 +56,7 @@ pub fn read_region(grey: &Grey, region: &Value, hints: Hints) -> Result<FenDetec
     } else {
         grey.view()
     };
-    let mut detection = detect_fen(view, hints, load_sets(), true);
+    let mut detection = read(view, hints);
     if let Some(board) = &mut detection.board_box {
         // The caller draws the box on the whole picture, not on the crop.
         board.top += top;

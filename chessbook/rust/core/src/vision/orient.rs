@@ -42,6 +42,8 @@ pub enum Source {
     Coordinates,
     Pieces,
     Caption,
+    /// The pieces stand upright, and books put White at the bottom.
+    Upright,
     #[default]
     Default,
 }
@@ -53,6 +55,7 @@ impl Source {
             Source::Coordinates => "coordinates",
             Source::Pieces => "pieces",
             Source::Caption => "caption",
+            Source::Upright => "upright",
             Source::Default => "default",
         }
     }
@@ -116,16 +119,21 @@ fn from_coordinates(grey: View, board: &BoardBox) -> Option<OrientationReading> 
     let below = grey.height.saturating_sub(bottom);
     let after = grey.width.saturating_sub(right);
     use Direction::{Horizontal, Vertical};
-    // A book may put its labels on either side.
+    // A book may put its labels on either side, but never far off: what is
+    // further is the text of the page.
+    let (high, wide) = (board.height * 3 / 16, board.width * 3 / 16);
+    let (left, top) = (before.saturating_sub(wide), above.saturating_sub(high));
     let margins = [
-        (Vertical, grey.crop(board.top, 0, board.height, before)),
-        (Vertical, grey.crop(board.top, right, board.height, after)),
-        (Horizontal, grey.crop(bottom, board.left, below, board.width)),
-        (Horizontal, grey.crop(0, board.left, above, board.width)),
+        (Vertical, true, grey.crop(board.top, left, board.height, before - left)),
+        (Vertical, false, grey.crop(board.top, right, board.height, after.min(wide))),
+        (Horizontal, false, grey.crop(bottom, board.left, below.min(high), board.width)),
+        (Horizontal, true, grey.crop(top, board.left, above - top, board.width)),
     ];
     let votes: Vec<(Color, f64)> = margins
         .into_iter()
-        .filter_map(|(direction, margin)| sequence_vote(&labels(margin, direction)?, direction))
+        .filter_map(|(direction, is_before, margin)| {
+            sequence_vote(&labels(margin, direction, is_before)?, direction)
+        })
         .collect();
     let first = votes.first()?.0;
     let weight = |color| {
@@ -152,15 +160,17 @@ fn from_coordinates(grey: View, board: &BoardBox) -> Option<OrientationReading> 
 
 type Label = Option<Vec<f64>>;
 
-/// The marks in a margin that line up with the eight squares beside it.
-fn labels(margin: View, direction: Direction) -> Option<[Label; 8]> {
+/// The marks in a margin that line up with the eight squares beside it: those
+/// nearest to the board that can be labels. `is_before` is whether the margin
+/// ends at the board rather than begins there.
+fn labels(margin: View, direction: Direction, is_before: bool) -> Option<[Label; 8]> {
     let is_vertical = direction == Direction::Vertical;
     let (thickness, length) =
         if is_vertical { (margin.width, margin.height) } else { (margin.height, margin.width) };
     if thickness < 6 || length < 32 {
         return None;
     }
-    let limit = background(margin) - INK;
+    let limit = ink_limit(margin);
     let mut inked = vec![0_usize; thickness];
     for (row, levels) in margin.rows().enumerate() {
         for (column, level) in levels.iter().enumerate() {
@@ -170,27 +180,49 @@ fn labels(margin: View, direction: Direction) -> Option<[Label; 8]> {
     // A line inked along much of its length is the board's own: its frame, or
     // the blurred edge of its dark squares, which are half of it. Left in, it
     // would stretch every label beside it to the height of its band.
-    let is_label = |&count: &usize| count > 0 && (count as f64 / length as f64) < 0.4;
-    let first = inked.iter().position(is_label)?;
-    let last = inked.iter().rposition(is_label)?;
-    let thickness = last - first + 1;
-    let strip = if is_vertical {
-        margin.crop(0, first, length, thickness)
-    } else {
-        margin.crop(first, 0, thickness, length)
-    };
-    Some(std::array::from_fn(|index| {
-        let (start, stop) = (index * length / 8, (index + 1) * length / 8);
-        normalise_label(if is_vertical {
-            strip.crop(start, 0, stop - start, thickness)
-        } else {
-            strip.crop(0, start, thickness, stop - start)
+    let is_label = |&count: &usize| (0.005..0.4).contains(&(count as f64 / length as f64));
+    let mut lines: Vec<(usize, usize)> = Vec::new();
+    for place in (0..thickness).filter(|place| is_label(&inked[*place])) {
+        match lines.last_mut() {
+            Some((_, end)) if *end == place => *end += 1,
+            _ => lines.push((place, place + 1)),
+        }
+    }
+    if is_before {
+        lines.reverse();
+    }
+    let marks = |(first, end): (usize, usize)| -> [Label; 8] {
+        std::array::from_fn(|index| {
+            let (start, stop) = (index * length / 8, (index + 1) * length / 8);
+            let band = if is_vertical {
+                margin.crop(start, first, stop - start, end - first)
+            } else {
+                margin.crop(first, start, end - first, stop - start)
+            };
+            normalise_label(band, (stop - start) as f64 * LARGEST)
         })
-    }))
+    };
+    lines.into_iter().map(marks).find(|marks| marks.iter().flatten().count() >= FEWEST)
 }
 
-/// How much darker than the background a pixel of ink is.
+/// How many of the eight labels have to be seen for them to be a sequence.
+const FEWEST: usize = 4;
+
+/// The most of its square's side that a label takes up. What is larger is a
+/// piece of a line of text.
+const LARGEST: f64 = 0.7;
+
+/// How much darker than the background a pixel of ink is at least, and what
+/// part of the way to the darkest there is: the grain of a scan is darker too.
 const INK: f64 = 25.0;
+const INKED: f64 = 0.4;
+
+/// The level below which a pixel is ink.
+fn ink_limit(patch: View) -> f64 {
+    let background = background(patch);
+    let darkest = quantile(&mut patch.values().collect::<Vec<_>>(), 0.01);
+    background - INK.max((background - darkest) * INKED)
+}
 
 fn background(patch: View) -> f64 {
     quantile(&mut patch.values().collect::<Vec<_>>(), 0.9)
@@ -198,12 +230,12 @@ fn background(patch: View) -> f64 {
 
 /// Crops a mark to its own ink and pads it to a square, so that a 1 and an 8
 /// are compared as shapes at one scale.
-fn normalise_label(band: View) -> Label {
+fn normalise_label(band: View, largest: f64) -> Label {
     if band.is_empty() {
         return None;
     }
-    let background = background(band);
-    let is_ink = |level: &f64| *level < background - INK;
+    let (background, limit) = (background(band), ink_limit(band));
+    let is_ink = |level: &f64| *level < limit;
     if band.values().filter(is_ink).count() < 4 {
         return None;
     }
@@ -213,7 +245,7 @@ fn normalise_label(band: View) -> Label {
     let height = (0..band.height).rev().find(inked_row)? + 1 - top;
     let left = (0..band.width).find(inked_column)?;
     let width = (0..band.width).rev().find(inked_column)? + 1 - left;
-    if height.min(width) < 2 {
+    if height.min(width) < 2 || height.max(width) as f64 > largest {
         return None;
     }
     let side = height.max(width);
@@ -239,15 +271,15 @@ fn sequence_vote(labels: &[Label; 8], direction: Direction) -> Option<(Color, f6
         Direction::Vertical => RANKS.chars().rev().collect(),
         Direction::Horizontal => FILES.chars().collect(),
     };
-    let (mut white, mut black, mut seen) = (0.0, 0.0, 0);
+    let (mut white, mut black, mut seen) = (0.0, 0.0, 0_u32);
     for (index, label) in labels.iter().enumerate() {
         let Some(label) = label else { continue };
         seen += 1;
         white += likeness(label, letters[index]);
         black += likeness(label, letters[7 - index]);
     }
-    if seen < 4 {
-        return None; // too few to call it a sequence
+    if seen == 0 {
+        return None;
     }
     let (white, black) = (white / f64::from(seen), black / f64::from(seen));
     if white.max(black) < LEGIBLE {
@@ -312,7 +344,7 @@ fn draw_references(data: &[u8]) -> Option<Vec<(char, Vec<f64>)>> {
     let corner = (GLYPH as i32, GLYPH as i32 / 2);
     let labels = RANKS.chars().chain(FILES.chars()).filter_map(|character| {
         let drawn = font.draw(character, GLYPH * 3, GLYPH * 3, corner);
-        Some((character, normalise_label(drawn.view())?))
+        Some((character, normalise_label(drawn.view(), f64::INFINITY)?))
     });
     Some(labels.collect())
 }
@@ -383,8 +415,39 @@ mod tests {
         for y in (0..400).filter(|y| y / 50 % 2 == 1) {
             blurred.data[y * 480 + 79] = 211.0;
         }
-        let margin = |page: &Grey| labels(page.view().crop(0, 0, 400, 80), Direction::Vertical);
+        let margin =
+            |page: &Grey| labels(page.view().crop(0, 0, 400, 80), Direction::Vertical, true);
         assert_eq!(margin(&blurred), margin(&page));
+    }
+
+    #[test]
+    fn the_grain_of_a_scan_does_not_hide_the_labels() {
+        let mut page = page_with_ranks();
+        let mut grain = 7_u32;
+        for level in &mut page.data {
+            grain = grain.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *level = (*level * 0.8 + f64::from(grain >> 26) - 32.0).clamp(0.0, 255.0);
+        }
+        let reading = detect_orientation(page.view(), &BOARD, None);
+        assert_eq!((reading.bottom, reading.source), (Color::White, Source::Coordinates));
+    }
+
+    #[test]
+    fn the_text_of_the_page_is_no_row_of_labels() {
+        // Lines of letters close together, above and below the board.
+        let font = Font::new(SPARE_FACE, 24, false).unwrap();
+        let mut page = Grey::new(600, 600, vec![255.0; 360_000]);
+        for top in [40, 70, 510, 540] {
+            for (place, character) in "hgfedcba".chars().cycle().take(42).enumerate() {
+                let letter = font.draw(character, 28, 14, (0, 0));
+                for (y, levels) in letter.view().rows().enumerate() {
+                    let start = (top + y) * 600 + place * 14;
+                    page.data[start..start + 14].copy_from_slice(levels);
+                }
+            }
+        }
+        let board = BoardBox { top: 100, left: 100, height: 400, width: 400 };
+        assert_eq!(detect_orientation(page.view(), &board, None).source, Source::Default);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Diagrams read out of pictures: the picture with the board marked in it and
 //! the position that was read, for the user to correct.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -9,16 +9,16 @@ use eframe::egui::{
     TextureOptions, Ui, Vec2, pos2, vec2,
 };
 use sigil_chess::board::{Color, parse_square};
-use sigil_chess::core::fen::EMPTY_BOARD_FEN;
+use sigil_chess::core::fen::{EMPTY_BOARD_FEN, infer_castling_from_placement};
 use sigil_chess::json::json;
 use sigil_chess::layout::figure::replace_image;
 use sigil_chess::render::svg::{RenderOptions, RenderResult, render_svg};
 use sigil_chess::vision::array::Grey;
-use sigil_chess::vision::batch::read_picture;
 use sigil_chess::vision::bridge::read_region;
 use sigil_chess::vision::decode::decode;
 use sigil_chess::vision::detect::{FenDetection, Hints};
 use sigil_chess::vision::orient::Source;
+use sigil_chess::vision::trained::{self, read_by_both};
 use studio_book::{Book, Kind, path};
 
 use super::board::{BoardView, Mode};
@@ -28,6 +28,7 @@ use super::pane::fen_field;
 use super::settings::{check, choose};
 use crate::dialogs::{Dialog, Opened};
 use crate::lang::Words;
+use crate::search::Change;
 use crate::{Ask, Question, Studio};
 
 /// How near the edge of the rectangle a drag takes that edge, in points.
@@ -44,7 +45,7 @@ const SIDES: [(&str, &str); 3] = [
 
 enum Told {
     Picture(ColorImage, Arc<Grey>),
-    Read(FenDetection),
+    Read(Box<FenDetection>),
 }
 
 /// What of the rectangle a drag takes along: each of its sides, or all four.
@@ -57,6 +58,8 @@ struct Grab {
 /// A picture and what is read of it.
 pub struct Reader {
     data: Option<(Arc<Vec<u8>>, String)>,
+    /// What was read of it before, and the position the user made of that.
+    known: Option<(FenDetection, Option<String>)>,
     grey: Option<Arc<Grey>>,
     picture: Option<TextureHandle>,
     job: Option<Job<Told>>,
@@ -64,6 +67,8 @@ pub struct Reader {
     region: Rect,
     grab: Option<Grab>,
     side: String,
+    /// Whether the picture is upside down, once the user says so or not.
+    upside_down: Option<bool>,
     found: Option<FenDetection>,
     board: BoardView,
     draft: Option<String>,
@@ -87,12 +92,14 @@ impl Reader {
         board.load(EMPTY_BOARD_FEN);
         Reader {
             data: Some((data.into(), name.into())),
+            known: None,
             grey: None,
             picture: None,
             job: None,
             region: Rect::ZERO,
             grab: None,
             side: SIDES[0].0.into(),
+            upside_down: None,
             found: None,
             board,
             draft: None,
@@ -100,6 +107,11 @@ impl Reader {
             has_position: false,
             wants_reading: false,
         }
+    }
+
+    /// The same with what was read of the picture before.
+    pub fn knowing(self, found: FenDetection, fen: Option<String>) -> Reader {
+        Reader { known: Some((found, fen)), ..self }
     }
 
     /// The position, once there is one.
@@ -114,6 +126,11 @@ impl Reader {
         let placement = fen.split(' ').next().unwrap_or_default();
         let turn = if self.board.board().turn.is_white() { "w" } else { "b" };
         Some(format!("{placement} {turn} {rights} - 0 1"))
+    }
+
+    /// What was read.
+    pub fn found(&self) -> Option<&FenDetection> {
+        self.found.as_ref()
     }
 
     /// Who is at the bottom of the picture.
@@ -132,19 +149,43 @@ impl Reader {
         is_read
     }
 
+    /// Turns the position around with what the user has changed in it, now that
+    /// they say who is at the bottom of the picture.
+    fn face(&mut self, bottom: Color) {
+        let Some(found) = &mut self.found else { return };
+        found.orientation_source = Source::Given;
+        found.warnings.retain(|warning| warning != trained::OTHER_WAY);
+        if std::mem::replace(&mut found.orientation, bottom) == bottom {
+            return;
+        }
+        let fen = self.board.fen();
+        let mut fields = fen.split(' ');
+        // The same squares from the last to the first.
+        let placement: String = fields.next().unwrap_or_default().chars().rev().collect();
+        let turn = fields.next().unwrap_or("w");
+        let rights = infer_castling_from_placement(&placement);
+        self.put(&format!("{placement} {turn} {rights} - 0 1"));
+        self.board.is_flipped = !bottom.is_white();
+        self.board.doubtful.iter_mut().for_each(|at| *at = 63 - *at);
+    }
+
     fn hear(&mut self, ctx: &Context) {
         if let Some((data, name)) = self.data.take() {
+            let is_known = self.known.is_some();
             let limit = ctx.input(|input| input.max_texture_side);
             self.job = Some(Job::start(ctx, move |teller| {
                 let grey = match decode(&data, &name) {
                     Ok(grey) => Arc::new(grey),
                     Err(error) => {
                         let nothing = FenDetection::nothing(Some(error.message));
-                        return teller.tell(Told::Read(nothing));
+                        return teller.tell(Told::Read(nothing.into()));
                     }
                 };
                 teller.tell(Told::Picture(pixels(&data, &grey, limit), grey.clone()));
-                teller.tell(Told::Read(read(&grey, None, None)));
+                if !is_known {
+                    let found = read(&grey, None, Hints::default());
+                    teller.tell(Told::Read(found.into()));
+                }
             }));
         }
         let news = self.job.as_ref().map(Job::news);
@@ -154,26 +195,40 @@ impl Reader {
                 self.picture = Some(texture);
                 self.region = whole(&grey);
                 self.grey = Some(grey);
+                if let Some((found, fen)) = self.known.take() {
+                    (self.job, self.upside_down) = (None, Some(found.upside_down));
+                    self.take(found);
+                    if fen.is_some_and(|fen| self.put(&fen)) {
+                        self.board.doubtful.clear();
+                    }
+                }
             }
             Some(News::Some(Told::Read(found))) => {
                 self.job = None;
-                self.take(found);
+                self.take(*found);
             }
             Some(News::Done) => self.job = None,
             Some(News::Waiting) | None => {}
         }
         if let Some(grey) = self.grey.as_ref().filter(|_| std::mem::take(&mut self.wants_reading)) {
-            let side = match self.side.as_str() {
-                "white" => Some(Color::White),
-                "black" => Some(Color::Black),
-                _ => None,
-            };
+            let (orientation, upside_down) = (self.given(), self.upside_down);
             // The whole picture is no choice: the board is looked for in it.
             let region = Some(self.region).filter(|region| *region != whole(grey));
             let grey = grey.clone();
             self.job = Some(Job::start(ctx, move |teller| {
-                teller.tell(Told::Read(read(&grey, region, side)))
+                let hints = Hints { orientation, upside_down, caption: "" };
+                let found = read(&grey, region, hints);
+                teller.tell(Told::Read(found.into()))
             }));
+        }
+    }
+
+    /// Who is at the bottom, if the user says it.
+    fn given(&self) -> Option<Color> {
+        match self.side.as_str() {
+            "white" => Some(Color::White),
+            "black" => Some(Color::Black),
+            _ => None,
         }
     }
 
@@ -245,8 +300,21 @@ impl Reader {
             let label = ui.label(words.get("Orientation:"));
             let before = self.side.clone();
             choose(ui, words, "side", &mut self.side, SIDES).labelled_by(label.id);
-            self.wants_reading |= self.side != before;
+            if self.side == before {
+                return;
+            }
+            match self.given().filter(|_| self.has_position) {
+                Some(bottom) => self.face(bottom),
+                None => self.wants_reading = true,
+            }
         });
+        if let Some(found) = &self.found {
+            let mut is_over = self.upside_down.unwrap_or(found.upside_down);
+            let name = "The picture is upside down";
+            if check(ui, words, self.job.is_none(), &mut is_over, name).changed() {
+                (self.upside_down, self.wants_reading) = (Some(is_over), true);
+            }
+        }
     }
 
     /// Has a drag change the rectangle. Says whether it is over, and changed
@@ -312,8 +380,7 @@ fn pixels(data: &[u8], grey: &Grey, limit: usize) -> ColorImage {
     ColorImage::from_rgba_unmultiplied(size, &pixels)
 }
 
-fn read(grey: &Grey, region: Option<Rect>, side: Option<Color>) -> FenDetection {
-    let hints = Hints { orientation: side, caption: "" };
+fn read(grey: &Grey, region: Option<Rect>, hints: Hints) -> FenDetection {
     let found = match region {
         Some(region) => {
             let number = |number: f32| number.round() as i64;
@@ -321,9 +388,9 @@ fn read(grey: &Grey, region: Option<Rect>, side: Option<Color>) -> FenDetection 
                 "left": number(region.left()), "top": number(region.top()),
                 "width": number(region.width()), "height": number(region.height()),
             });
-            read_region(grey, &region, hints)
+            read_region(grey, &region, hints, read_by_both)
         }
-        None => return read_picture(Ok(grey.clone()), hints),
+        None => return read_by_both(grey.view(), hints),
     };
     found.unwrap_or_else(|error| FenDetection::nothing(Some(error.message)))
 }
@@ -380,11 +447,15 @@ fn report(words: &Words, found: &FenDetection) -> Vec<String> {
         let said =
             "No board was found in this image. Draw a rectangle around the board to read it.";
         return std::iter::once(words.get(said).to_string())
-            .chain(found.warnings.clone())
+            .chain(found.warnings.iter().map(|warning| words.get(warning).to_string()))
             .collect();
     }
     let side = if found.orientation.is_white() { "White" } else { "Black" };
-    let said = "Read as %1 with %2 at the bottom, %3 per cent confident.";
+    let said = if found.template_set == trained::NAME {
+        "Read by the trained network with %2 at the bottom, %3 per cent confident."
+    } else {
+        "Read as %1 with %2 at the bottom, %3 per cent confident."
+    };
     let said = words.with(said, &found.template_set).replace("%2", words.get(side));
     let mut lines = vec![said.replace("%3", &format!("{:.0}", found.confidence * 100.0))];
 
@@ -411,7 +482,7 @@ fn report(words: &Words, found: &FenDetection) -> Vec<String> {
         let said = "%1 square(s) marked in amber were not certain.";
         lines.push(words.with(said, &uncertain.to_string()));
     }
-    lines.extend(found.warnings.iter().cloned());
+    lines.extend(found.warnings.iter().map(|warning| words.get(warning).to_string()));
     let legal = "Corrected to make the position legal — %1";
     lines.extend(found.repaired.iter().map(|repair| words.with(legal, repair)));
     lines
@@ -459,7 +530,7 @@ impl Dialog for ReadDiagram {
             let pictures = vec![(path.clone(), drawn.clone())];
             let Some(book) = studio.book() else { return Ok(()) };
             let done = Replacing::of(book, pictures).run();
-            let files = done.references;
+            let files = done.files;
             if files > 0 {
                 studio.take_replaced(ctx, done)?;
                 let said = "Image replaced by the diagram in %1 file(s).";
@@ -487,11 +558,13 @@ pub struct Replacing {
 
 /// What came of it.
 pub struct Replaced {
-    chapters: BTreeMap<String, String>,
+    /// The chapters after each picture of theirs, for the user to undo them one
+    /// by one.
+    steps: Vec<(String, Vec<Change>)>,
     drawings: BTreeMap<String, String>,
     pub pictures: usize,
-    /// In how many chapters, each counted once for every picture.
-    pub references: usize,
+    /// In how many chapters.
+    pub files: usize,
 }
 
 impl Replacing {
@@ -509,40 +582,46 @@ impl Replacing {
         }
     }
 
-    pub fn run(self) -> Replaced {
-        let mut done = Replaced {
-            chapters: BTreeMap::new(),
-            drawings: BTreeMap::new(),
-            pictures: 0,
-            references: 0,
-        };
+    pub fn run(mut self) -> Replaced {
+        let mut done =
+            Replaced { steps: Vec::new(), drawings: BTreeMap::new(), pictures: 0, files: 0 };
         for (picture, drawn, place) in self.pictures {
             let name = path::name(&picture);
             if name == path::name(&place) {
                 continue;
             }
             let names = [name.to_string(), path::encode(name)];
-            let mut references = 0;
-            for (chapter, text) in &self.chapters {
-                let text = done.chapters.get(chapter).unwrap_or(text);
+            let before = done.steps.len();
+            for (chapter, text) in &mut self.chapters {
                 // Most chapters do not show it, and to look closely takes time.
                 if !names.iter().any(|name| text.contains(name)) {
                     continue;
                 }
                 let new = replace_image(text, &names, &drawing_for(&drawn, &place, chapter));
                 if new != *text {
-                    done.chapters.insert(chapter.clone(), new);
-                    references += 1;
+                    done.steps.push((chapter.clone(), vec![changed(text, &new)]));
+                    *text = new;
                 }
             }
-            if references > 0 {
+            if done.steps.len() > before {
                 done.pictures += 1;
-                done.references += references;
                 done.drawings.insert(place, drawn.svg);
             }
         }
+        let files: BTreeSet<&String> = done.steps.iter().map(|(chapter, _)| chapter).collect();
+        done.files = files.len();
         done
     }
+}
+
+/// What is another in the new text.
+fn changed(old: &str, new: &str) -> Change {
+    let same = |(one, other): &(char, char)| one == other;
+    let start: usize =
+        old.chars().zip(new.chars()).take_while(same).map(|(it, _)| it.len_utf8()).sum();
+    let ends = old[start..].chars().rev().zip(new[start..].chars().rev());
+    let end: usize = ends.take_while(same).map(|(it, _)| it.len_utf8()).sum();
+    (start..old.len() - end, new[start..new.len() - end].into())
 }
 
 /// Where the drawing is in the book, or goes.
@@ -561,16 +640,19 @@ impl Studio {
     }
 
     pub(crate) fn take_replaced(&mut self, ctx: &Context, done: Replaced) -> Result<(), String> {
-        let Replaced { chapters, drawings, .. } = done;
+        let Replaced { steps, drawings, .. } = done;
         self.alter(ctx, &BTreeMap::new(), |book| {
             let drawings = drawings.into_iter().filter(|(path, _)| !book.contains(path));
             let drawings = drawings.map(|(path, svg)| (path, svg.into_bytes())).collect();
-            book.add_built(drawings)?;
-            for (path, text) in &chapters {
-                book.set_text(path, text);
+            book.add_built(drawings)
+        })?;
+        if let Some(open) = &mut self.open {
+            for step in steps {
+                open.apply(&[step]);
             }
-            Ok(())
-        })
+            open.settle(ctx.input(|input| input.time));
+        }
+        Ok(())
     }
 
     pub(crate) fn read_diagram(&mut self) {
@@ -588,9 +670,11 @@ impl Studio {
             };
             (data, name)
         };
-        let dialog =
-            ReadDiagram { reader: Reader::new(data, &name), is_replacing: path.is_some(), path };
-        self.dialog = Some(Opened::new(dialog));
+        self.dialog = Some(Opened::new(ReadDiagram {
+            reader: Reader::new(data, &name),
+            is_replacing: path.is_some(),
+            path,
+        }));
     }
 }
 
@@ -638,9 +722,12 @@ mod tests {
         ]);
         let drawn = draw(&RenderOptions::default(), STARTING_FEN, Color::Black).unwrap();
         let done = Replacing::of(&book, vec![("O/i/a 1.png".into(), drawn)]).run();
-        assert_eq!((done.pictures, done.references, done.drawings.len()), (1, 1, 1));
-        assert_eq!(done.chapters.keys().collect::<Vec<_>>(), ["O/t/1.xhtml"]);
-        assert!(done.chapters["O/t/1.xhtml"].contains("<figure class=\"cb-diagram\""));
+        assert_eq!((done.pictures, done.files, done.drawings.len()), (1, 1, 1));
+        let [(chapter, changes)] = &done.steps[..] else { panic!("one chapter shows it") };
+        assert_eq!(chapter, "O/t/1.xhtml");
+        let [(range, new)] = &changes[..] else { panic!("in one place") };
+        assert!(new.contains("class=\"cb-diagram\""), "{new}");
+        assert!(!book.text(chapter).unwrap()[..range.start].contains("<img"));
         assert!(done.drawings.keys().next().unwrap().starts_with("O/i/dg_"));
     }
 
